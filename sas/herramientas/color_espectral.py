@@ -99,6 +99,31 @@ def _interp(nombre, wl):
     return np.interp(wl, w[o], v[o], left=0.0, right=0.0)
 
 
+def _cadena(filtros):
+    """(R, G, B) a partir de un atajo ('astrodon_e'), de la familia tal como sale en listaCurvas ('ASTRODON_E-SERIES',
+    sin el _R/_G/_B) o de una lista [R, G, B]. IC 434 (28 nov 2026): el modelo pasó 'ASTRODON_E-SERIES' de listaCurvas
+    y sólo valían los atajos."""
+    if not isinstance(filtros, str):
+        fil = tuple(filtros)
+        if len(fil) == 3:
+            return fil
+        raise RuntimeError("filtros: una lista de tres curvas [R, G, B] de listaCurvas(tipo='FILTER').")
+    s = filtros.strip()
+    if s.lower() in CADENAS:
+        return CADENAS[s.lower()]
+    t = _curvas()
+    k = s.upper().replace(" ", "_")
+    for base in (k, k.rstrip("_"), k.rsplit("_", 1)[0] if k[-2:] in ("_R", "_G", "_B") else k):
+        tri = tuple(f"{base}_{c}" for c in "RGB")
+        if all(x in t for x in tri):
+            return tri
+    familias = sorted({x[:-2] for x, v in t.items() if v[0].upper() == "FILTER" and x[-2:] == "_R"
+                       and all(f"{x[:-2]}_{c}" in t for c in "GB")})
+    raise RuntimeError(f"filtros '{filtros}': no hay curvas R, G y B con ese nombre. Vale un atajo {list(CADENAS)}, "
+                       f"una familia de SASP_data.fits ({', '.join(familias[:12])}{'…' if len(familias) > 12 else ''}) "
+                       "o una lista [R, G, B] de listaCurvas(tipo='FILTER').")
+
+
 def _respuestas(filtros, sensor, lp=None):
     wl = np.arange(3500.0, 10500.0, 5.0)
     qe = _interp(sensor, wl) if sensor else np.ones_like(wl)
@@ -470,9 +495,7 @@ def calibrarColorEspectral(ctx, vista=None, filtros="astrodon_e", sensor="IMX571
     p = H._p(d.image).astype(np.float32)
     if p.shape[0] != 3:
         raise RuntimeError("La calibración de color necesita una imagen RGB de tres canales.")
-    fil = CADENAS.get(str(filtros).lower()) if isinstance(filtros, str) else tuple(filtros)
-    if not fil or len(fil) != 3:
-        raise RuntimeError(f"filtros: {list(CADENAS)} o [R, G, B] de listaCurvas(tipo='FILTER').")
+    fil = _cadena(filtros)
     wcs = _wcs(d)
     forma = p.shape[1:]
     antes = H._color(d)
