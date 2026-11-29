@@ -1058,15 +1058,24 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.5, 0.7
     peso_max = np.clip((Hr - _hc - _hs) / (2 * _hs), 0, 1).astype(np.float32)
 
     def medir(q):
+        # IC 434 (29 nov 2026): con las celdas de cielo del RGB de partida la dominante salía 2,3 % y fondoCandidatos midió
+        # 15 % en la mezcla (las celdas más oscuras ya eran otras, en el polvo teñido). Se mide también con las celdas de
+        # cielo de la imagen mezclada, como fondoCandidatos, y vale la peor.
+        def _dom(v):
+            return 100.0 * (max(v) - min(v)) / max(float(np.mean(v)), 1e-9)
         rgb = M.cielo_por_canal(q, cel)
-        dom = 100.0 * (max(rgb) - min(rgb)) / max(float(np.mean(rgb)), 1e-9)
+        try:
+            rgb2 = M.cielo_por_canal(q, M.cielo(q)["_celdas"])
+        except Exception:
+            rgb2 = rgb
+        dom = max(_dom(rgb), _dom(rgb2))
         L = q.mean(axis=0)
         cie = float(np.median(L[cielo_px]))
         ruido = 1.4826 * float(np.median(np.abs(L[cielo_px] - cie)))
         zo = obj_px if obj_px.any() else np.ones(L.shape, bool)
         sr, sg = (float(np.median(q[c][zo])) - rgb[c] for c in (0, 1))
         sb = float(np.median(q[2][zo])) - rgb[2]
-        return {"nebulosa_rojo": sr, "nebulosa_azul": sb, "ruido_cielo": ruido, "dominante_cielo_pct": dom,
+        return {"cielo_rgb": [round(v, 4) for v in (rgb2 if _dom(rgb2) >= _dom(rgb) else rgb)], "nebulosa_rojo": sr, "nebulosa_azul": sb, "ruido_cielo": ruido, "dominante_cielo_pct": dom,
                 "objeto_rg": sr / sg if sg > 1e-6 else None, "sat_objeto": float(M.saturacion(q)[zo].mean())}
 
     m0 = medir(p)
@@ -1138,7 +1147,7 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.5, 0.7
         x["metricas"] = {"nebulosa_halfa_ganada_pct": _r(gan_h, 1), "nebulosa_oiii_ganada_pct": _r(gan_o, 1),
                          "ruido_cielo_x": _r(ruido_x, 3), "dominante_cielo_pct": _r(m["dominante_cielo_pct"], 1),
                          "objeto_rg_x": _r(rg_x, 2) if rg_x is not None else None,
-                         "sat_objeto": _r(m["sat_objeto"], 3)}
+                         "sat_objeto": _r(m["sat_objeto"], 3), "cielo_rgb": m.get("cielo_rgb")}
         x["no_cumple"] = fal
     margen = _MARGEN_RG.get(_tipo_amplio(tipo), 1.6)
     # Aporta si sube la nebulosa (≥ 5 %) o si baja el ruido del cielo (≤ ×0,90): igualado al rojo, el Hα de banda estrecha
