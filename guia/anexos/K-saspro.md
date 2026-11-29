@@ -238,6 +238,9 @@ Mezcla HOO en lineal y un solo estirado (*Guía:* se estira cada capa y la palet
 5. `ruidoCandidatos` → `contrasteCandidatos` → `saturacionCandidatos`.
 6. Estrellas RGB: `estirarEstrellas` → `recombinarEstrellas` (screen, factor 1) → `exportarFinal`.
 
-**Diferencias con el esquema que quedan.** La normalización lineal es propia (cielo y p99 o mediana del objeto), no el
-script *NarrowbandNormalization* de PixInsight, que no está en `PROCESOS` (mirar con `ayudaProceso` si SASpro lo trae).
+**Narrowband Normalization.** SASpro 2.x la trae (Procesar > Narrowband Normalization: port de las fórmulas de Bill
+Blanshan y Mike Cranfield, las mismas que usa el esquema). `paletasCandidatos` la añade sola como candidatos
+`NBN_HOO` y `NBN_HOO_oiii` (azul y verde 0,6) en modo lineal, y `NBN_SHO` con SII; `nbn_sas` dice si está. Su modo
+lineal es una ganancia con rodilla suave: si un candidato sale con `sigue_lineal: false`, estirarlo suave o elegir la
+HOO de Bernhard propia. Comparar las dos en la galería.
 El GHS de `estirarCandidatos` es un candidato con pivote en el cielo; el del esquema se ajusta a mano.

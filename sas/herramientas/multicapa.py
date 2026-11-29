@@ -1200,6 +1200,29 @@ def _tonos(p, m):
     return float(np.degrees(np.sqrt(-2 * np.log(max(rb, 1e-9)))))
 
 
+def _nbn_sas(Ha, O, S, escenario, modo, **kw):
+    """Narrowband Normalization de SASpro (port de las fórmulas de Bill Blanshan y Mike Cranfield, ruta V2 por
+    defecto): mono 2-D en 0–1 → RGB (3, H, W). modo 0 = lineal (ganancia con rodilla suave, sin curva de medios),
+    1 = estirada. None si esta versión de SASpro no la trae."""
+    try:
+        from setiastro.saspro.imageops.narrowband_normalization import NBNParams, normalize_narrowband
+    except Exception:
+        return None
+    pr = NBNParams(scenario=escenario, mode=int(modo), lightness=0, blackpoint=0.25, hlrecover=1.0, hlreduct=1.0,
+                   brightness=1.0, **kw)
+    out = normalize_narrowband(np.asarray(Ha, np.float32), np.asarray(O, np.float32),
+                               None if S is None else np.asarray(S, np.float32), pr)
+    return np.clip(np.moveaxis(np.asarray(out, np.float32), -1, 0), 0, 1)
+
+
+def _nbn_disponible():
+    try:
+        from setiastro.saspro.imageops.narrowband_normalization import normalize_narrowband  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
 def _normalizar_lineal(o, ha, cielo_px=None, obj_px=None, modo="p99"):
     """Normalización de banda estrecha EN LINEAL (la idea de NarrowbandNormalization de los esquemas de Bernhard):
     la raya débil se lleva al cielo del Hα y se escala para que su señal (p99 o mediana del objeto, menos el cielo) sea
@@ -1274,6 +1297,11 @@ def paletasCandidatos(ctx, ha, oiii, sii=None, vista=None, paletas=None, dominan
     else:
         todas["Natural"] = ("Natural sin Hβ (R = 0,85·Hα + 0,15·SII; G = 0,85·OIII + 0,15·Hα; B = OIII)",
                             lambda: (Rn, 0.85 * Oan + 0.15 * Ha, Oan))
+    # 29 nov 2026: Narrowband Normalization de SASpro (Blanshan/Cranfield), modo estirado, si esta versión la trae.
+    if _nbn_disponible():
+        todas["NBN_HOO"] = ("Narrowband Normalization de SASpro HOO", lambda: tuple(_nbn_sas(Ha, O, None, "HOO", 1)))
+        if S is not None:
+            todas["NBN_SHO"] = ("Narrowband Normalization de SASpro SHO", lambda: tuple(_nbn_sas(Ha, O, S, "SHO", 1)))
     # Nombres flexibles (25 nov 2026: «SHO suave» con espacio se perdía en silencio): sin distinguir mayúsculas, con
     # espacio o guion como «_»; los que no existen se dicen en el resultado.
     claves = {k.lower(): k for k in todas}
@@ -1392,6 +1420,15 @@ def _paletas_lineales(ctx, dh, Ha, O, S, vista, paletas, dominante_max, normaliz
         factores["sii"] = _r(fs, 2)
         todas["SHO"] = ("SHO lineal", lambda: (Sa, Ha, Oa))
         todas["SHO_suave"] = ("SHO lineal suave (G = 0,7·Hα + 0,3·OIII)", lambda: (Sa, 0.7 * Ha + 0.3 * Oa, Oa))
+    # 29 nov 2026: SASpro 2.x trae Narrowband Normalization (Blanshan/Cranfield; la que usa el esquema de Bernhard).
+    # Modo lineal: ganancia con rodilla suave, sin curva de medios; puede dejar la paleta fuera de lineal (se avisa).
+    nbn = _nbn_disponible()
+    if nbn:
+        todas["NBN_HOO"] = ("Narrowband Normalization de SASpro HOO (lineal)", lambda: tuple(_nbn_sas(Ha, O, None, "HOO", 0)))
+        todas["NBN_HOO_oiii"] = ("Narrowband Normalization de SASpro HOO, OIII realzado (lineal, azul 0,6)",
+                                 lambda: tuple(_nbn_sas(Ha, O, None, "HOO", 0, green_boost=0.6, blue_boost=0.6)))
+        if S is not None:
+            todas["NBN_SHO"] = ("Narrowband Normalization de SASpro SHO (lineal)", lambda: tuple(_nbn_sas(Ha, O, S, "SHO", 0)))
     claves = {k.lower(): k for k in todas}
     elegir, desconocidas = [], []
     for k in (paletas or list(todas)):
@@ -1431,7 +1468,18 @@ def _paletas_lineales(ctx, dh, Ha, O, S, vista, paletas, dominante_max, normaliz
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: la del esquema. Es lineal: tras aplicarCandidato, estirar UNA vez la paleta "
                        "con estirarCandidatos (GHS) y seguir con ruido, contraste y saturación. La elección es estética.")
-    r.update(lineal=True, normalizacion=modo, factores_normalizacion=factores, vista_paleta=H._nombre(d))
+    for x in r["candidatos"]:
+        try:
+            q = np.load(H.TRABAJO / f"{x['id']}.npy", mmap_mode="r")
+            q = H._p(q)
+            x["sigue_lineal"] = bool(M.lineal(np.asarray(q[:, ::8, ::8])))
+        except Exception:
+            pass
+        if x.get("sigue_lineal") is False:
+            x.setdefault("aviso", "ya no es lineal (la normalización la ha subido): estirarCandidatos con forzar o un "
+                                  "estirado suave; o elige otra")
+    r.update(lineal=True, normalizacion=modo, factores_normalizacion=factores, vista_paleta=H._nombre(d),
+             nbn_sas=nbn)
     if desconocidas:
         r["paletas_desconocidas"] = f"No existen en lineal: {', '.join(desconocidas)}. Disponibles: {', '.join(todas)}."
     r["leyenda"] = ("Mezcla lineal (esquema HOO de Bernhard): cada raya normalizada al Hα (factores_normalizacion), cielo "
