@@ -1865,6 +1865,6 @@ def haLuminanciaCandidatos(ctx, ha, vista=None, mezclas=(0.2, 0.3, 0.4), suaviza
 LISTA_MULTICAPA = {"alinearMasters": alinearMasters, "revisarRecorte": revisarRecorte,
                    "medirContinuo": medirContinuo, "restarContinuo": restarContinuo,
                    "desmezclarDualBand": desmezclarDualBand,
-                   "combinarCandidatos": combinarCandidatos, "combinarRGB": combinarRGB, "unirCapas": unirCapas,
+                   "combinarCandidatos": combinarCandidatos, "combinarEstiradoCandidatos": combinarEstiradoCandidatos, "combinarRGB": combinarRGB, "unirCapas": unirCapas,
                    "paletasCandidatos": paletasCandidatos, "componerHDR": componerHDR,
                    "haLuminanciaCandidatos": haLuminanciaCandidatos}
