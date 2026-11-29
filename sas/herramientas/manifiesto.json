@@ -145,6 +145,10 @@
       "type": "boolean",
       "description": "Autoestirado enlazado (conserva el color). Por defecto: por canal si es lineal."
      },
+     "estirar": {
+      "type": "boolean",
+      "description": "Forzar el autoestirado (true) o ver tal cual (false). Por defecto se decide solo; una capa de estrellas ya estirada tiene el fondo negro y parece lineal: si la previa sale blanca, false. Los candidatos de estirarCandidatos y estirarEstrellas ya se ven tal cual."
+     },
      "fichero": {
       "type": "string",
       "description": "SALIDA: ruta absoluta del JPG (opcional). No es la imagen que se mira: la previa es de la vista; para ver otro fichero, abrirImagen primero."

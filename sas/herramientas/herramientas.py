@@ -380,7 +380,7 @@ def estadisticas(ctx, vista=None, rect=None, bordes=None):
     return r
 
 
-def previa(ctx, vista=None, lado=1600, rect=None, enlazado=None, fichero=None, candidato=None):
+def previa(ctx, vista=None, lado=1600, rect=None, enlazado=None, fichero=None, candidato=None, estirar=None):
     """JPG para ver la imagen sin tocarla: autoestirado (STF) si es lineal, tal cual si ya está estirada.
     enlazado: por defecto por canal si es lineal (un master sin calibrar sale con dominante con el estirado enlazado).
     Con candidato=<id>, la previa del candidato de la última comparación en vez de la vista."""
@@ -401,7 +401,9 @@ def previa(ctx, vista=None, lado=1600, rect=None, enlazado=None, fichero=None, c
     x0, y0, x1, y1 = _rect(rect, w, h)
     q = p[:, y0:y1, x0:x1]
     q = _reducir(q, lado)
-    lin = M.lineal(p[:, ::8, ::8])
+    lin = M.lineal(p[:, ::8, ::8]) and not (candidato and _ya_estirado(candidato))
+    if estirar is not None:             # a mano: False = tal cual (p. ej. una capa de estrellas ya estirada)
+        lin = bool(estirar)
     if enlazado is None:
         enlazado = not lin
     if lin:
@@ -1238,6 +1240,17 @@ def _estirar_con(q, ps):
     return out
 
 
+# Comparaciones cuyo resultado YA está estirado: sus previas se ven tal cual. Una capa de estrellas estirada tiene la
+# mediana casi en 0 (fondo negro), M.lineal la daba por lineal y la previa la volvía a estirar: salía blanca
+# (IC 434, 29 nov 2026: «las previas de la herramienta salen blancas» con estrellas_5 y _6, y el chat se puso a
+# escribir scripts para verlas).
+_GRUPOS_ESTIRADOS = {"estirado", "estrellas"}
+
+
+def _ya_estirado(cid):
+    return str(cid).rsplit("_", 1)[0] in _GRUPOS_ESTIRADOS
+
+
 def _galeria(r, base_p, modo=None, lado=800, original=True):
     """Miniaturas de cada candidato (<id>.jpg) y de lo que quita (<id>_quita.jpg), más la imagen de partida
     (r["original"]). Si es lineal, TODAS con el mismo estirado (el de la de partida; en gradiente, el del recomendado,
@@ -1277,7 +1290,7 @@ def _galeria(r, base_p, modo=None, lado=800, original=True):
         try:
             completo = _p(np.load(TRABAJO / f"{c['id']}.npy", mmap_mode="r"))
             q = _reducir(completo, lado)
-            lin = M.lineal(q)                   # tras estirar, los candidatos ya no son lineales: se ven tal cual
+            lin = M.lineal(q) and not _ya_estirado(c["id"])   # tras estirar ya no son lineales: se ven tal cual
             c["previa"] = _jpg(_estirar_con(q, ps) if (ps and lin) else (M.autoestirar(q) if lin else q),
                                TRABAJO / f"{c['id']}.jpg", 85)
             if zona:
