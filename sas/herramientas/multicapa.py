@@ -1142,6 +1142,15 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.5, 0.7
         if x not in suaves:
             x["aviso"] = f"el R/G del objeto cambia ×{x['metricas']['objeto_rg_x']} (margen ×{margen} para este tipo)"
     ok = suaves or ok
+    # IC 434 (29 nov 2026): con verde ×0,5 el R/G del objeto bajó a ×0,96–0,98 y se recomendó una versión naranja parda.
+    # En una nebulosa (emisión Hα), meter Hα no debe dejar el objeto MENOS rojo que el RGB: se prefieren las que no lo hacen.
+    if O is None and _tipo_amplio(tipo) in (None, "emision"):
+        rojas = [x for x in ok if (x["metricas"].get("objeto_rg_x") or 1.0) >= 1.0]
+        for x in ok:
+            if x not in rojas:
+                x["aviso"] = (f"el R/G del objeto baja ×{x['metricas']['objeto_rg_x']}: el verde vuelve naranja la nebulosa "
+                              "de Hα")
+        ok = rojas or ok
     r["margen_rg_x"] = margen
     if ok:
         mejor = max(ok, key=_valor)
