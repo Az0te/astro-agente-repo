@@ -1083,6 +1083,11 @@ class MotorClaude:
             if ev.get("type") == "system" and ev.get("session_id"):
                 self.sesion = ev["session_id"]          # ya al empezar: si el turno se corta, «sigue» retoma esta sesión
             if ev.get("type") == "assistant":
+                uso = ev.get("message", {}).get("usage") or {}
+                ctx = sum(int(uso.get(k, 0) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                             "cache_creation_input_tokens"))
+                if ctx:                             # el «usage» final suma todas las llamadas; éste es el contexto real
+                    fin["contexto"] = ctx
                 for c in ev.get("message", {}).get("content", []):
                     if c.get("type") == "text" and c.get("text", "").strip():
                         emitir({"tipo": "texto", "texto": c["text"]})
@@ -1276,6 +1281,7 @@ TEXTOS = {
         "hasta_final": "Hasta el final", "hasta_final_tip": "El modelo encadena los pasos de la guía sin preguntar «¿sigo?» y sólo se para si algo no cumple, falla o necesita tu decisión.",
         "elegir": "Elegir este", "recomendado": "recomendado", "pedir_elegir": "aplica el candidato {id}",
         "contexto": " · contexto ~{n} tok",
+        "aviso_ctx": "⚠ El contexto va por ~{n} tokens y cada llamada lo vuelve a leer entero (gasta cuota y es más lento). Si cambias de tarea, pulsa «Limpiar»: lo hecho en SASpro se queda.",
         "informe": "Guardar informe", "informe_tip": "Guarda la conversación como un HTML autónomo (tablas, galerías y miniaturas incluidas) junto a la exportación o en ~/.setiastropilot/informes.",
         "informe_ok": "Informe guardado: {f}", "informe_mal": "No he podido guardar el informe: {e}",
     },
@@ -1308,6 +1314,7 @@ TEXTOS = {
         "hasta_final": "To the end", "hasta_final_tip": "The model chains the guide's steps without asking “shall I go on?” and only stops if something fails, doesn't pass or needs your decision.",
         "elegir": "Choose this", "recomendado": "recommended", "pedir_elegir": "apply candidate {id}",
         "contexto": " · context ~{n} tok",
+        "aviso_ctx": "⚠ The context is at ~{n} tokens and every call reads it all again (uses quota and is slower). If you move to another task, press «Clear»: what was done in SASpro stays.",
         "informe": "Save report", "informe_tip": "Saves the conversation as a self-contained HTML (tables, galleries and thumbnails included) next to the export or in ~/.setiastropilot/informes.",
         "informe_ok": "Report saved: {f}", "informe_mal": "Couldn't save the report: {e}",
     },
@@ -2001,6 +2008,7 @@ class Ventana(QMainWindow):
             return
         if self.motor:
             self.motor.limpiar()
+        self.escalon_ctx = -1
         if registro_sesion:
             self.metricas = registro_sesion.Metricas()
         self.chat.clear()
@@ -2161,6 +2169,15 @@ class Ventana(QMainWindow):
             c = self.T("local") if coste == 0 else (f" · {coste:.4f} $" if coste is not None else "")
             ctx = self.T("contexto", n=_n(ev["contexto"])) if ev.get("contexto") else ""
             self.poner(f'<div class="pie">{html.escape(self.T("turno", e=_n(e), s=_n(s), c=c, t=ev.get("segundos", 0)) + ctx)}</div>')
+            # Aviso de contexto grande (29 nov 2026, Rafael): con ~175k cada respuesta salía a ~11 $ nominales.
+            # Una vez al pasar el umbral (100k, ajuste «aviso_contexto») y otra cada 50k más.
+            umbral = int(self.ajustes.get("aviso_contexto", 100000) or 0)
+            n_ctx = int(ev.get("contexto") or 0)
+            if umbral and n_ctx >= umbral:
+                escalon = (n_ctx - umbral) // 50000
+                if escalon > getattr(self, "escalon_ctx", -1):
+                    self.escalon_ctx = escalon
+                    self.poner(f'<div class="err">{html.escape(self.T("aviso_ctx", n=_n(n_ctx)))}</div>')
             self.pintar_total()
             self.ocupado = False
             if self.panel:
