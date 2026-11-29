@@ -957,7 +957,7 @@
       "items": {
        "type": "number"
       },
-      "description": "Proporciones de Hα en la luminancia de lo débil (por defecto [0.2, 0.3, 0.4])."
+      "description": "Proporciones de Hα en la luminancia de lo débil, cada una mayor que 0 y como mucho 0.8 (por defecto [0.2, 0.3, 0.4])."
      },
      "suavizar": {
       "type": "number",
