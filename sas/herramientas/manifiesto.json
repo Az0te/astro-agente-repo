@@ -879,11 +879,11 @@
       "items": {
        "type": "number"
       },
-      "description": "Fracciones k de Hα en el rojo (por defecto 0,5 / 0,7 / 0,85)."
+      "description": "Fracciones k de Hα en el rojo (por defecto 0,5 / 0,7 / 0,85; en nebulosas rojas, 0,7 / 0,85 / 1,0)."
      },
      "verde": {
       "type": "number",
-      "description": "Parte del Hα que va también al verde (0 = nada; 0,3–0,7 del esquema, tira al naranja). Con verde > 0 sale además la mezcla del medio sin verde."
+      "description": "Parte del Hα que va también al verde (0 = nada, lo normal en nebulosas de emisión rojas; 0,3–0,7 del esquema de Bernhard vuelve la nebulosa naranja). Con verde > 0 sale además la mezcla del medio sin verde."
      },
      "maximo": {
       "type": "boolean",
