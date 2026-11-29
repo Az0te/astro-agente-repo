@@ -23,18 +23,38 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | L8 Astrometría | `resolverAstrometria` (resolvedor de SASpro con su índice Gaia; ASTAP o astrometry.net si están configurados) |
 | L9 Gradiente | **`gradienteCandidatos`** (ABE polinomio 1 y 2, ABE con RBF, GraXpert IA, SyQon DeepGradient) → `aplicarCandidato` |
 | L10 Combinación | `combinarRGB` (mono con rueda) en su sitio; la inyección, **`combinarCandidatos`** → `aplicarCandidato`, con la RGB ya calibrada (tras L12) y antes de separar estrellas: como en Siril, la herramienta mide el continuo en las estrellas y las deja fuera ([Anexo I](I-siril.md)) **Ruta de paleta** (24 nov 2026, igual que en PixInsight): `alinearMasters` lee el tiempo total y el filtro de cada master (PCL:TotalExposureTime, LIVETIME o EXPTIME × NCOMBINE) y devuelve `ruta_paso10`; con la banda estrecha ≥ 4 veces la RGB, `combinarCandidatos` se niega en nebulosas salvo `motivo` (emisión y reflexión, o el usuario pide color RGB), `paletasCandidatos` deja de negarse y `exportarFinal` pide la paleta aplicada. En NO lineal (RGB y Hα estirados y sin estrellas, [receta HaRGB](#flujos-bernhard)): **`combinarEstiradoCandidatos`**. |
+| L11 Deconvolución de corrección | **`deconvolucionCandidatos`** → `aplicarCandidato` con el candidato **«solo corrección»** (BXT *correct only*), no el recomendado: va **antes del color** para que la calibración mida estrellas corregidas. En la RGB y en cada capa de banda estrecha, por su lado |
 | L12 Color | **`calibrarColorEspectral`** (espectrofotométrica sin ventana, el cálculo del SFCC: Gaia DR3 local, espectros XP de la biblioteca de SASpro hasta G 11,5 y, si no bastan, el catálogo de Siril con plantilla por Teff, que no lleva el enrojecimiento; curvas de filtros y sensor de SASP_data; `no_cumple` con pocas estrellas o dispersión > 25 %). Sin catálogo: `neutralizarFondo` → `calibrarColor` (White Balance con las estrellas). Todas devuelven el cielo por canal antes y después |
+| L13 Deconvolución completa | **`deconvolucionCandidatos(correct_only: false)`** sobre la versión ya corregida y calibrada → `aplicarCandidato` con el recomendado (o ninguno, si no gana a no hacer nada). En la RGB y en cada capa de banda estrecha |
+| L14 Ruido suave | **`ruidoCandidatos(fuerzas: [0.2, 0.3], nxt_fuerzas: [0.2, 0.3], dobles: [])`** antes de separar estrellas, solo si la capa es ruidosa (RGB corta, p. ej. ≤ 30 min por canal) → `aplicarCandidato`; la pasada principal es la de L15 sobre la starless. Nunca antes de la deconvolución |
 | L15 Estrellas | `separarEstrellas` (StarNet, DarkStar o SyQon; `syqon_cli` = SyQon Axiom Mini de SyQon Studio, solo estirada) |
+| L16 Continuo | Con `combinarCandidatos` (L10) el continuo se mide dentro, en las estrellas: no hace falta otro paso. Con capas separadas (HOO, paleta): `medirContinuo` con las capas **con** estrellas → `restarContinuo` en las starless |
 | NL1 Estirado | **`estirarCandidatos`** (estadístico, GHS y MTF propio) → `aplicarCandidato` |
 | NL2 Paletas | **`paletasCandidatos`** (capas estiradas; pasa ha, oiii, sii y hb: la Natural usa las cuatro. Con capas lineales sin estrellas, mezcla lineal normalizada para estirar una vez: [receta HOO](#flujos-bernhard)) → `aplicarCandidato` |
 | NL3 Verde | `quitarVerde` (SCNR propio que sólo baja el verde; `metodo: sas` para el de SASpro) |
 | NL4 Máscaras | `crearMascara` (luminancia, cielo, estrellas, color, estructura, objeto, rango, crominancia; `fuente` para sacarla de otra vista), `combinarMascaras`, `ajustarMascara`, `aplicarConMascara`; y el parámetro `mascara` en las comparaciones (ver abajo) |
 | NL5 Realces | **`nucleoCandidatos`** (galaxias), **`contrasteCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato`, en ese orden |
-| L14 / NL6 Ruido | **`ruidoCandidatos`** (Cosmic Clarity y NoiseX a 0,3 / 0,5 / 0,7 y en dos pasadas 0,5×2 / 0,7×2; Cosmic Clarity fuerte solo en el cielo, SyQon Prism en lineal, GraXpert si se pide; gana el que más quita con < 10 % de detalle perdido; en capas débiles, el que deja ~30 % del ruido; ver [criterios](#ruido)) → `aplicarCandidato` |
+| L15 / NL6 Ruido | **`ruidoCandidatos`** (Cosmic Clarity y NoiseX a 0,3 / 0,5 / 0,7 y en dos pasadas 0,5×2 / 0,7×2; Cosmic Clarity fuerte solo en el cielo, SyQon Prism en lineal, GraXpert si se pide; gana el que más quita con < 10 % de detalle perdido; en capas débiles, el que deja ~30 % del ruido; ver [criterios](#ruido)) → `aplicarCandidato` |
 | NL7 Nitidez | **`nitidezCandidatos`** (Cosmic Clarity sharpen) → `aplicarCandidato` |
 | NL8 Estrellas | **`estirarEstrellas`** (de la vista de estrellas; arcsinh a varios p90 y + Halo-B-Gon; `mas_pequenas` si se ven grandes) → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas` (starless + vista de estrellas, screen) |
 | NL10 Exportación | `exportarFinal` (cielo 0,01–0,10; con un cometa hasta 0,13, objetivo ~0,10: [Anexo D](D-flujos-por-tipo-objeto.md#cometas)) |
+
+**Orden en SASpro con RGB + Hα (u OIII) inyectado** (el de la tabla del SKILL.md, con sus herramientas; un paso que no
+gana a no hacer nada se salta y se dice):
+
+1. `combinarRGB` → `resolverAstrometria` (si la RGB no la trae).
+2. RGB y cada raya, por su lado: `gradienteCandidatos` → `aplicarCandidato`.
+3. RGB y cada raya: `deconvolucionCandidatos` → el candidato **solo corrección** (L11).
+4. RGB sola: `calibrarColorEspectral` (o `neutralizarFondo` → `calibrarColor`) (L12).
+5. RGB y cada raya: `deconvolucionCandidatos(correct_only: false)` (L13).
+6. `combinarCandidatos(ha, vista: <RGB>, motivo…)` con las capas **con** estrellas (mide el continuo en ellas) (L10/L16).
+7. Si la combinada es ruidosa: `ruidoCandidatos` suave (L14).
+8. `separarEstrellas` → `ruidoCandidatos` en la starless lineal (L15) → `guardarImagen` (checkpoint L17).
+9. No lineal: `estirarCandidatos` → `fondoCandidatos` → `contrasteCandidatos` → `saturacionCandidatos` → estrellas
+   (`estirarEstrellas`, `halosCandidatos` si hay estrellas muy brillantes) → `recombinarEstrellas` → `exportarFinal`.
+
+Para el HaRGB y el HOO de Bernhard (combinación en no lineal o paleta lineal), sus recetas: [flujos de Bernhard](#flujos-bernhard).
 
 **Siempre disponibles:** `ping`, `vistas`, `imagen`, `cabecera`, `estadisticas`, `previa` (también de un candidato y de un recorte), `registro`, `abrirImagen`, `guardarImagen`, `duplicarVista`, `activarVista`, `cerrarVista`, `deshacer`, `rehacer`, `procesoSAS`, `ayudaProceso`, `estado` (trabajos largos).
 
