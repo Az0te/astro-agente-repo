@@ -852,6 +852,68 @@
    }
   },
   {
+   "nombre": "combinarEstiradoCandidatos",
+   "fichero": "multicapa.py",
+   "nivel": "lectura",
+   "timeout_s": 1800,
+   "paso": "lineal/10-combinacion-rgb-nb.md",
+   "descripcion": "Hα (y OIII) en el RGB YA ESTIRADO y sin estrellas, como «Combine Ha with RGB» del esquema HaRGB v2.2E de Bernhard: el RGB starless y el Hα starless, estirados cada uno con estirarCandidatos, se igualan (cielo y p99 del canal que reciben) y se mezclan R' = (1−k)·R + k·Hα a varias mezclas (0,3 / 0,5 / 0,7), con verde > 0 también en el verde (naranja del esquema, G = 0,3–0,7·Hα), por máximo max(R, Hα) y, con OIII, en verde y azul. Mide nebulosa ganada, ruido y dominante del cielo, R/G del objeto y saturación; recomienda. Se niega con el RGB o las capas lineales (para eso combinarCandidatos). La vista NO cambia (aplicarCandidato). Con la ruta de paleta pide motivo, como combinarCandidatos.",
+   "resumen": "HaRGB de Bernhard: Hα en el RGB ya estirado y sin estrellas; no cambia la vista.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "ha": {
+      "type": "string",
+      "description": "Vista de la capa Hα ESTIRADA y sin estrellas (alineada)."
+     },
+     "oiii": {
+      "type": "string",
+      "description": "Vista de la capa OIII estirada y sin estrellas (opcional)."
+     },
+     "vista": {
+      "type": "string",
+      "description": "El RGB estirado y sin estrellas. Sin ella, la activa."
+     },
+     "mezclas": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Fracciones k de Hα en el rojo (por defecto 0,3 / 0,5 / 0,7)."
+     },
+     "verde": {
+      "type": "number",
+      "description": "Parte del Hα que va también al verde (0 = nada; 0,3–0,7 del esquema, tira al naranja)."
+     },
+     "maximo": {
+      "type": "boolean",
+      "description": "Añadir el candidato max(R, Hα) (por defecto sí)."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa",
+       "cumulo",
+       "galaxia",
+       "nebulosa_oscura"
+      ],
+      "description": "Tipo de objeto (margen del R/G; en galaxias no se aplica la ruta de paleta)."
+     },
+     "motivo": {
+      "type": "string",
+      "description": "Por qué se mete el Hα en el RGB aunque toque paleta (p. ej. receta HaRGB pedida por el usuario)."
+     },
+     "forzar": {
+      "type": "boolean",
+      "description": "Saltar la negativa de la ruta de paleta."
+     }
+    },
+    "required": [
+     "ha"
+    ]
+   }
+  },
+  {
    "nombre": "combinarRGB",
    "fichero": "multicapa.py",
    "nivel": "vista",
@@ -888,7 +950,7 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/02-lrgb-paleta.md",
-   "descripcion": "NL2 paletas de banda estrecha con capas YA ESTIRADAS y alineadas (vistas mono: ha, oiii y opcionales sii y hb; de desmezclarDualBand/unirCapas y estirarCandidatos de cada una): HOO, HOO suave, HOO con OIII realzado, HOO dinámica, SHO, SHO suave, HSO, Foraxx y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band, pasa TODAS las rayas). Mide dominante del cielo, verde residual, saturación y separación de tonos, y recomienda la que más separa los tonos con el cielo neutro (una que sólo falla por verde vale, con quitarVerde forzar: true después). La paleta va en 'vista' (RGB del mismo tamaño) o en una vista nueva «paleta». La vista NO cambia (aplicarCandidato). Si las capas tienen estrellas, la paleta también: no recombines estrellas después.",
+   "descripcion": "NL2 paletas de banda estrecha con capas YA ESTIRADAS y alineadas (vistas mono: ha, oiii y opcionales sii y hb; de desmezclarDualBand/unirCapas y estirarCandidatos de cada una): HOO, HOO suave, HOO con OIII realzado, HOO dinámica, SHO, SHO suave, HSO, Foraxx y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band, pasa TODAS las rayas). Mide dominante del cielo, verde residual, saturación y separación de tonos, y recomienda la que más separa los tonos con el cielo neutro (una que sólo falla por verde vale, con quitarVerde forzar: true después). La paleta va en 'vista' (RGB del mismo tamaño) o en una vista nueva «paleta». La vista NO cambia (aplicarCandidato). Si las capas tienen estrellas, la paleta también: no recombines estrellas después. También con capas LINEALES (esquema HOO v4.1E de Bernhard, 29 nov 2026): Hα y OIII (y SII) lineales y sin estrellas se normalizan en lineal al Hα (normalizar: p99 o difusa; factores en factores_normalizacion) y se mezclan HOO, HOO suave, HOO de Bernhard (G = 0,3·Hα + 0,7·OIII), SHO y SHO suave; la paleta queda LINEAL: aplicarCandidato y después estirarCandidatos una sola vez.",
    "resumen": "NL2: compara paletas HOO, SHO, Foraxx y Natural (con Hβ); no cambia la vista. Pasa todas las rayas que haya.",
    "params": {
     "type": "object",
@@ -899,15 +961,15 @@
      },
      "ha": {
       "type": "string",
-      "description": "Vista de la capa Hα estirada."
+      "description": "Vista de la capa Hα estirada (o lineal sin estrellas, para la mezcla lineal; todas igual)."
      },
      "oiii": {
       "type": "string",
-      "description": "Vista de la capa OIII estirada."
+      "description": "Vista de la capa OIII estirada (o lineal sin estrellas, para la mezcla lineal; todas igual)."
      },
      "sii": {
       "type": "string",
-      "description": "Vista de la capa SII estirada (opcional: SHO, Foraxx y Natural)."
+      "description": "Vista de la capa SII estirada (opcional: SHO, Foraxx y Natural) (o lineal sin estrellas, para la mezcla lineal; todas igual)."
      },
      "hb": {
       "type": "string",
@@ -933,6 +995,14 @@
         "SHO_suave"
        ]
       }
+     },
+     "normalizar": {
+      "type": "string",
+      "enum": [
+       "p99",
+       "difusa"
+      ],
+      "description": "Solo con capas lineales: cómo se iguala cada raya al Hα (p99 = la parte brillante; difusa = la mediana del objeto, sube más el OIII débil)."
      }
     },
     "required": [

@@ -1005,6 +1005,122 @@ def combinarCandidatos(ctx, ha, oiii=None, vista=None, intensidades=(0.5, 0.75, 
     return H._galeria(r, p, "diferencia")
 
 
+def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.3, 0.5, 0.7), verde=0.0, maximo=True,
+                               tipo=None, motivo=None, forzar=False, ruido_max=1.25):
+    """Hα (y OIII) en el RGB YA ESTIRADO, sin estrellas (29 nov 2026, «Combine Ha with RGB» del esquema HaRGB v2.2E de
+    Bernhard): las capas estiradas por separado se igualan al canal que reciben (mismo cielo y mismo recorrido
+    cielo→p99) y se mezclan: R' = (1−k)·R + k·Hα, y con verde > 0 también G' = (1−verde·k)·G + verde·k·Hα (el naranja
+    del esquema); con OIII, G y B igual con k/2 y k. Con maximo, además R' = max(R, Hα). La vista no cambia:
+    aplicarCandidato(id)."""
+    _negar_inyeccion(motivo, forzar, tipo)
+    d = H._doc(ctx, vista)
+    p = H._p(d.image)
+    if p.shape[0] != 3:
+        raise RuntimeError("combinarEstiradoCandidatos necesita el RGB en color (vista).")
+    if M.lineal(p[:, ::8, ::8]):
+        raise RuntimeError("El RGB parece lineal: en lineal se usa combinarCandidatos; esta herramienta es para el RGB y "
+                           "el Hα ya estirados (cada uno con estirarCandidatos).")
+    Ha = _capa(ctx, ha, p.shape[1:])
+    O = _capa(ctx, oiii, p.shape[1:]) if oiii else None
+    for nom, capa in (("Hα", Ha), ("OIII", O)):
+        if capa is not None and M.lineal(capa[None, ::8, ::8]):
+            raise RuntimeError(f"La capa {nom} parece lineal: estírala antes (estirarCandidatos) o usa combinarCandidatos "
+                               "con todo lineal.")
+    z = M.zonas_objeto_cielo(p)
+    cielo_px, obj_px = z["cielo_px"], z["obj_px"]
+    Hr = _igualar(Ha, p[0], cielo_px).astype(np.float32)
+    Ob = _igualar(O, p[2], cielo_px).astype(np.float32) if O is not None else None
+    Og = _igualar(O, p[1], cielo_px).astype(np.float32) if O is not None else None
+    cel = z["medidas"]["_celdas"]
+
+    def medir(q):
+        rgb = M.cielo_por_canal(q, cel)
+        dom = 100.0 * (max(rgb) - min(rgb)) / max(float(np.mean(rgb)), 1e-9)
+        L = q.mean(axis=0)
+        cie = float(np.median(L[cielo_px]))
+        ruido = 1.4826 * float(np.median(np.abs(L[cielo_px] - cie)))
+        zo = obj_px if obj_px.any() else np.ones(L.shape, bool)
+        sr, sg = (float(np.median(q[c][zo])) - rgb[c] for c in (0, 1))
+        sb = float(np.median(q[2][zo])) - rgb[2]
+        return {"nebulosa_rojo": sr, "nebulosa_azul": sb, "ruido_cielo": ruido, "dominante_cielo_pct": dom,
+                "objeto_rg": sr / sg if sg > 1e-6 else None, "sat_objeto": float(M.saturacion(q)[zo].mean())}
+
+    m0 = medir(p)
+
+    def hacer(k, g, b, mx):
+        def f(q):
+            q = q.astype(np.float32).copy()
+            r0 = q[0].copy()
+            q[0] = (1 - k) * r0 + k * Hr
+            if mx:
+                q[0] = np.maximum(q[0], Hr)
+            if g:
+                q[1] = (1 - g * k) * q[1] + g * k * Hr
+            if b and Ob is not None:
+                q[1] = (1 - 0.5 * b) * q[1] + 0.5 * b * Og
+                q[2] = (1 - b) * q[2] + b * Ob
+            return np.clip(q, 0, 1)
+        return f
+
+    variantes = [(f"Hα en el rojo, mezcla {k:g}" + (f" y en el verde ×{verde:g}" if verde else ""), k, verde, 0.0, False)
+                 for k in mezclas]
+    if maximo:
+        variantes.append(("Hα en el rojo por máximo (max(R, Hα))", 0.0, 0.0, 0.0, True))
+    if O is not None:
+        variantes += [(f"Hα mezcla {k:g} + OIII en verde y azul {k:g}", k, verde, k, False) for k in mezclas]
+    lista = [(n, "combinar_estirado", {}, (lambda q, f=hacer(k, g, b, mx): f(q))) for n, k, g, b, mx in variantes]
+
+    def metricas(q):
+        return {k: (_r(v, 6) if isinstance(v, float) else v) for k, v in medir(q).items()}
+
+    r = H._comparar(ctx, d, "combinacion", lista, metricas)
+    for x, (_, k, g, b, mx) in zip(r["candidatos"], variantes):
+        m = x["metricas"]
+        gan_h = 100.0 * (m["nebulosa_rojo"] / max(m0["nebulosa_rojo"], 1e-9) - 1)
+        gan_o = 100.0 * (m["nebulosa_azul"] / max(m0["nebulosa_azul"], 1e-9) - 1) if b else 0.0
+        ruido_x = m["ruido_cielo"] / max(m0["ruido_cielo"], 1e-12)
+        rg_x = (m["objeto_rg"] / m0["objeto_rg"]) if m0["objeto_rg"] and m.get("objeto_rg") and m0["objeto_rg"] > 0 else None
+        fal = []
+        if ruido_x > ruido_max:
+            fal.append(f"el ruido del cielo sube ×{_r(ruido_x, 2)} (> ×{ruido_max})")
+        if m["dominante_cielo_pct"] >= 5 and m["dominante_cielo_pct"] > m0["dominante_cielo_pct"] + 1:
+            fal.append(f"dominante del cielo {_r(m['dominante_cielo_pct'], 1)} % (antes {_r(m0['dominante_cielo_pct'], 1)} %)")
+        if rg_x is not None and (rg_x > 2.5 or rg_x < 0.4):
+            fal.append(f"el R/G de la nebulosa cambia ×{_r(rg_x, 2)} (máx ×2,5): el Hα domina el color")
+        x["metricas"] = {"nebulosa_halfa_ganada_pct": _r(gan_h, 1), "nebulosa_oiii_ganada_pct": _r(gan_o, 1),
+                         "ruido_cielo_x": _r(ruido_x, 3), "dominante_cielo_pct": _r(m["dominante_cielo_pct"], 1),
+                         "objeto_rg_x": _r(rg_x, 2) if rg_x is not None else None,
+                         "sat_objeto": _r(m["sat_objeto"], 3)}
+        x["no_cumple"] = fal
+    margen = _MARGEN_RG.get(_tipo_amplio(tipo), 1.6)
+    ok = [x for x in r["candidatos"] if not x["no_cumple"]
+          and x["metricas"]["nebulosa_halfa_ganada_pct"] + x["metricas"]["nebulosa_oiii_ganada_pct"] >= 5]
+    suaves = [x for x in ok if (x["metricas"].get("objeto_rg_x") or 1.0) <= margen]
+    for x in ok:
+        if x not in suaves:
+            x["aviso"] = f"el R/G del objeto cambia ×{x['metricas']['objeto_rg_x']} (margen ×{margen} para este tipo)"
+    ok = suaves or ok
+    r["margen_rg_x"] = margen
+    if ok:
+        mejor = max(ok, key=lambda x: x["metricas"]["nebulosa_halfa_ganada_pct"] + x["metricas"]["nebulosa_oiii_ganada_pct"])
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: la nebulosa gana un {mm['nebulosa_halfa_ganada_pct']} % en el rojo"
+                       + (f" y un {mm['nebulosa_oiii_ganada_pct']} % en el azul" if mm["nebulosa_oiii_ganada_pct"] else "")
+                       + f", ruido del cielo ×{mm['ruido_cielo_x']}, R/G del objeto ×{mm['objeto_rg_x']}. Mírala en la "
+                       "galería: la cantidad de Hα es estética.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = "Ninguna cumple o ninguna aporta (≥ 5 % de nebulosa): ver no_cumple; sigue con el RGB tal cual."
+    r["leyenda"] = ("Mezcla en NO lineal (esquema HaRGB de Bernhard): Hα y RGB estirados por separado y sin estrellas; "
+                    "el Hα se iguala al rojo (cielo y p99) antes de mezclar. Las estrellas RGB se recombinan al final. "
+                    "La vista NO ha cambiado: aplicarCandidato(id).")
+    aviso = _aviso_sin_usar([_fuente(ctx, d), _fuente(ctx, ha), _fuente(ctx, oiii)])
+    if aviso:
+        r["aviso_masters"] = aviso
+    return H._galeria(r, p, "diferencia")
+
+
 def combinarRGB(ctx, r, g, b, nombre="RGB"):
     """Paso 10 lineal (mono con rueda): tres vistas mono alineadas (rojo, verde, azul) -> vista RGB nueva, en lineal y
     sin escalar ningún canal (el color lo pone después calibrarColor)."""
@@ -1084,21 +1200,41 @@ def _tonos(p, m):
     return float(np.degrees(np.sqrt(-2 * np.log(max(rb, 1e-9)))))
 
 
+def _normalizar_lineal(o, ha, cielo_px=None, obj_px=None, modo="p99"):
+    """Normalización de banda estrecha EN LINEAL (la idea de NarrowbandNormalization de los esquemas de Bernhard):
+    la raya débil se lleva al cielo del Hα y se escala para que su señal (p99 o mediana del objeto, menos el cielo) sea
+    la del Hα. Es afín: la mezcla sigue lineal y se estira una sola vez después. Factor entre 0,5 y 8."""
+    m = cielo_px if cielo_px is not None and cielo_px.any() else np.ones(o.shape, bool)
+    mo, mh = float(np.median(o[m])), float(np.median(ha[m]))
+    if modo == "difusa" and obj_px is not None and obj_px.any():
+        so, sh = float(np.median(o[obj_px])) - mo, float(np.median(ha[obj_px])) - mh
+    else:
+        so = float(np.percentile(o[::4, ::4], 99)) - mo
+        sh = float(np.percentile(ha[::4, ::4], 99)) - mh
+    f = min(8.0, max(0.5, sh / max(so, 1e-7)))
+    return np.clip(mh + (o - mo) * f, 0, 1).astype(np.float32), f
+
+
 def paletasCandidatos(ctx, ha, oiii, sii=None, vista=None, paletas=None, dominante_max=5.0, verde_max=5.0, hb=None,
-                      forzar=False):
+                      forzar=False, normalizar="p99"):
     """NL2: compone paletas de banda estrecha con capas YA ESTIRADAS (vistas mono alineadas: ha, oiii y opcionales sii
     y hb) y las compara. La paleta se pone en 'vista' (RGB del mismo tamaño) o, si no se da o es mono, en una vista RGB
-    nueva «paleta». La vista no cambia hasta aplicarCandidato(id)."""
+    nueva «paleta». La vista no cambia hasta aplicarCandidato(id).
+    Con capas LINEALES (29 nov 2026, esquema HOO v4.1E de Bernhard): las rayas se normalizan en lineal al Hα
+    (normalizar: p99 o difusa) y la paleta sale lineal, para estirarla UNA vez con estirarCandidatos (GHS)."""
     _negar_paleta(forzar, ha, oiii, vista)
     dh = H._doc(ctx, ha)
     Ha = H._p(dh.image)
     Ha = Ha[0] if Ha.shape[0] == 1 else Ha.mean(axis=0)
     forma = Ha.shape
-    if M.lineal(Ha[None, ::8, ::8]):
-        raise RuntimeError("La capa Hα parece lineal: las paletas se componen con capas ya estiradas (estirarCandidatos "
-                           "de cada capa antes).")
     O = _capa(ctx, oiii, forma)
     S = _capa(ctx, sii, forma) if sii else None
+    lin_h, lin_o = M.lineal(Ha[None, ::8, ::8]), M.lineal(O[None, ::8, ::8])
+    if lin_h != lin_o:
+        raise RuntimeError("Hα y OIII deben estar las dos lineales (mezcla lineal y un estirado) o las dos estiradas: "
+                           f"Hα {'lineal' if lin_h else 'estirada'}, OIII {'lineal' if lin_o else 'estirada'}.")
+    if lin_h:
+        return _paletas_lineales(ctx, dh, Ha, O, S, vista, paletas, dominante_max, normalizar, ha, oiii, sii)
     d = H._doc(ctx, vista) if vista else None
     if d is None or H._p(d.image).shape[0] != 3 or H._p(d.image).shape[1:] != forma:
         m = dict(H._meta(dh))
@@ -1227,6 +1363,83 @@ def paletasCandidatos(ctx, ha, oiii, sii=None, vista=None, paletas=None, dominan
     r["regla_guia"] = ("Paleta sólo si el usuario la pide o si no hay RGB útil. Si hay RGB que aporta color real (nebulosa de "
                        "emisión con reflexión: polvo azul junto a estrellas brillantes, que sólo da el RGB), la guía pide "
                        "inyectar la banda estrecha en el RGB calibrado con combinarCandidatos, no paleta.")
+    return H._galeria(r, H._p(d.image), original=False)
+
+
+def _paletas_lineales(ctx, dh, Ha, O, S, vista, paletas, dominante_max, normalizar, ha, oiii, sii):
+    """Paletas en LINEAL (esquema HOO v4.1E de Bernhard): normalización lineal de las rayas al Hα, mezcla, cielo
+    neutro restando el cielo de cada canal hasta la media, y la paleta queda lineal para estirarla una vez."""
+    forma = Ha.shape
+    d = H._doc(ctx, vista) if vista else None
+    if d is None or H._p(d.image).shape[0] != 3 or H._p(d.image).shape[1:] != forma:
+        m = dict(H._meta(dh))
+        m.pop("file_path", None)
+        m.update(display_name="paleta_lineal", mono=False)
+        base = np.ascontiguousarray(np.repeat(Ha[:, :, None], 3, axis=2))
+        d = H._base(ctx.open_new_document(base, metadata=m, name="paleta_lineal"))
+    z = M.zonas_objeto_cielo(np.stack([Ha, Ha, Ha]))
+    cpx, opx = z["cielo_px"], z["obj_px"]
+    modo = "difusa" if str(normalizar).lower().startswith("dif") else "p99"
+    Oa, fo = _normalizar_lineal(O, Ha, cpx, opx, modo)
+    factores = {"oiii": _r(fo, 2)}
+    todas = {
+        "HOO": ("HOO lineal (R = Hα, G = B = OIII normalizado)", lambda: (Ha, Oa, Oa)),
+        "HOO_suave": ("HOO lineal suave (G = 0,6·Hα + 0,4·OIII)", lambda: (Ha, 0.6 * Ha + 0.4 * Oa, Oa)),
+        "HOO_bernhard": ("HOO lineal de Bernhard (G = 0,3·Hα + 0,7·OIII)", lambda: (Ha, 0.3 * Ha + 0.7 * Oa, Oa)),
+    }
+    if S is not None:
+        Sa, fs = _normalizar_lineal(S, Ha, cpx, opx, modo)
+        factores["sii"] = _r(fs, 2)
+        todas["SHO"] = ("SHO lineal", lambda: (Sa, Ha, Oa))
+        todas["SHO_suave"] = ("SHO lineal suave (G = 0,7·Hα + 0,3·OIII)", lambda: (Sa, 0.7 * Ha + 0.3 * Oa, Oa))
+    claves = {k.lower(): k for k in todas}
+    elegir, desconocidas = [], []
+    for k in (paletas or list(todas)):
+        kk = claves.get(str(k).strip().lower().replace(" ", "_").replace("-", "_"))
+        if kk and kk not in elegir:
+            elegir.append(kk)
+        elif not kk:
+            desconocidas.append(str(k))
+    if not elegir:
+        elegir = list(todas)
+    cel = z["medidas"]["_celdas"]
+    mo = opx if opx.any() else np.ones(forma, bool)
+
+    def neutra(q):
+        rgb = M.cielo_por_canal(q, cel)
+        mc = float(np.mean(rgb))
+        return np.clip(np.stack([q[c] - rgb[c] + mc for c in range(q.shape[0])]), 0, 1).astype(np.float32)
+
+    def medir(q):
+        rgb = M.cielo_por_canal(q, cel)
+        dom = 100.0 * (max(rgb) - min(rgb)) / max(float(np.mean(rgb)), 1e-9)
+        sr = [float(np.median(q[c][mo])) - rgb[c] for c in range(3)]
+        return {"dominante_cielo_pct": _r(dom, 1),
+                "senal_objeto_rgb": [_r(x, 6) for x in sr],
+                "oiii_frente_ha": _r(sr[2] / max(sr[0], 1e-9), 2), **M.recortes(q)}
+
+    lista = [(todas[k][0], f"paleta_{k}", {},
+              (lambda q, fn=todas[k][1]: neutra(np.clip(np.stack(fn()).astype(np.float32), 0, 1)))) for k in elegir]
+    r = H._comparar(ctx, d, "paleta", lista, medir)
+    for x in r["candidatos"]:
+        x["no_cumple"] = ([f"cielo teñido: dominante {x['metricas']['dominante_cielo_pct']} % >= {dominante_max} %"]
+                          if x["metricas"]["dominante_cielo_pct"] >= dominante_max else [])
+    ok = [x for x in r["candidatos"] if not x["no_cumple"]] or r["candidatos"]
+    if ok:
+        # Sin tonos que medir en lineal: se recomienda la de Bernhard (o la primera elegida); la elección es estética.
+        mejor = next((x for x in ok if "Bernhard" in x["metodo"]), ok[0])
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: la del esquema. Es lineal: tras aplicarCandidato, estirar UNA vez la paleta "
+                       "con estirarCandidatos (GHS) y seguir con ruido, contraste y saturación. La elección es estética.")
+    r.update(lineal=True, normalizacion=modo, factores_normalizacion=factores, vista_paleta=H._nombre(d))
+    if desconocidas:
+        r["paletas_desconocidas"] = f"No existen en lineal: {', '.join(desconocidas)}. Disponibles: {', '.join(todas)}."
+    r["leyenda"] = ("Mezcla lineal (esquema HOO de Bernhard): cada raya normalizada al Hα (factores_normalizacion), cielo "
+                    "neutro por canal. oiii_frente_ha: señal del azul / señal del rojo en el objeto. La vista NO ha "
+                    "cambiado: aplicarCandidato(id) y luego estirarCandidatos.")
+    aviso = _aviso_sin_usar([_fuente(ctx, ha), _fuente(ctx, oiii), _fuente(ctx, sii)])
+    if aviso:
+        r["aviso_masters"] = aviso + " (El RGB de banda ancha entra después, para las estrellas.)"
     return H._galeria(r, H._p(d.image), original=False)
 
 

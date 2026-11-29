@@ -22,11 +22,11 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | L7 Dual band | `desmezclarDualBand` de cada dual band; `unirCapas` para las capas de la misma raya (OIII de HaO3 + SO3, SII de SHb + SO3) |
 | L8 Astrometría | `resolverAstrometria` (resolvedor de SASpro con su índice Gaia; ASTAP o astrometry.net si están configurados) |
 | L9 Gradiente | **`gradienteCandidatos`** (ABE polinomio 1 y 2, ABE con RBF, GraXpert IA, SyQon DeepGradient) → `aplicarCandidato` |
-| L10 Combinación | `combinarRGB` (mono con rueda) en su sitio; la inyección, **`combinarCandidatos`** → `aplicarCandidato`, con la RGB ya calibrada (tras L12) y antes de separar estrellas: como en Siril, la herramienta mide el continuo en las estrellas y las deja fuera ([Anexo I](I-siril.md)) **Ruta de paleta** (24 nov 2026, igual que en PixInsight): `alinearMasters` lee el tiempo total y el filtro de cada master (PCL:TotalExposureTime, LIVETIME o EXPTIME × NCOMBINE) y devuelve `ruta_paso10`; con la banda estrecha ≥ 4 veces la RGB, `combinarCandidatos` se niega en nebulosas salvo `motivo` (emisión y reflexión, o el usuario pide color RGB), `paletasCandidatos` deja de negarse y `exportarFinal` pide la paleta aplicada. |
+| L10 Combinación | `combinarRGB` (mono con rueda) en su sitio; la inyección, **`combinarCandidatos`** → `aplicarCandidato`, con la RGB ya calibrada (tras L12) y antes de separar estrellas: como en Siril, la herramienta mide el continuo en las estrellas y las deja fuera ([Anexo I](I-siril.md)) **Ruta de paleta** (24 nov 2026, igual que en PixInsight): `alinearMasters` lee el tiempo total y el filtro de cada master (PCL:TotalExposureTime, LIVETIME o EXPTIME × NCOMBINE) y devuelve `ruta_paso10`; con la banda estrecha ≥ 4 veces la RGB, `combinarCandidatos` se niega en nebulosas salvo `motivo` (emisión y reflexión, o el usuario pide color RGB), `paletasCandidatos` deja de negarse y `exportarFinal` pide la paleta aplicada. En NO lineal (RGB y Hα estirados y sin estrellas, [receta HaRGB](#flujos-bernhard)): **`combinarEstiradoCandidatos`**. |
 | L12 Color | **`calibrarColorEspectral`** (espectrofotométrica sin ventana, el cálculo del SFCC: Gaia DR3 local, espectros XP de la biblioteca de SASpro hasta G 11,5 y, si no bastan, el catálogo de Siril con plantilla por Teff, que no lleva el enrojecimiento; curvas de filtros y sensor de SASP_data; `no_cumple` con pocas estrellas o dispersión > 25 %). Sin catálogo: `neutralizarFondo` → `calibrarColor` (White Balance con las estrellas). Todas devuelven el cielo por canal antes y después |
 | L15 Estrellas | `separarEstrellas` (StarNet, DarkStar o SyQon; `syqon_cli` = SyQon Axiom Mini de SyQon Studio, solo estirada) |
 | NL1 Estirado | **`estirarCandidatos`** (estadístico, GHS y MTF propio) → `aplicarCandidato` |
-| NL2 Paletas | **`paletasCandidatos`** (capas estiradas; pasa ha, oiii, sii y hb: la Natural usa las cuatro) → `aplicarCandidato` |
+| NL2 Paletas | **`paletasCandidatos`** (capas estiradas; pasa ha, oiii, sii y hb: la Natural usa las cuatro. Con capas lineales sin estrellas, mezcla lineal normalizada para estirar una vez: [receta HOO](#flujos-bernhard)) → `aplicarCandidato` |
 | NL3 Verde | `quitarVerde` (SCNR propio que sólo baja el verde; `metodo: sas` para el de SASpro) |
 | NL4 Máscaras | `crearMascara` (luminancia, cielo, estrellas, color, estructura, objeto, rango, crominancia; `fuente` para sacarla de otra vista), `combinarMascaras`, `ajustarMascara`, `aplicarConMascara`; y el parámetro `mascara` en las comparaciones (ver abajo) |
 | NL5 Realces | **`nucleoCandidatos`** (galaxias), **`contrasteCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato`, en ese orden |
@@ -171,75 +171,73 @@ capa de estrellas, Hα estirado, HaO3 lineal) y en imágenes sintéticas:
 <a id="flujos-bernhard"></a>
 ## Flujos HaRGB y HOO con estrellas RGB (esquemas de Philippe Bernhard, 29 nov 2026)
 
-Dos recetas para seguir paso a paso cuando el usuario pide «flujo HaRGB» o «flujo HOO». Vienen de los esquemas
-*Simplified processing of HaRGB images with RGB stars v2.2E* y *Complete processing of HOO images with RGB stars –
-linear combination v4.1E*, escritos para PixInsight; aquí cada paso va con la herramienta de SASpro. Siguen valiendo
-los criterios de las fichas: en los pasos con `*Candidatos` se compara y se elige con `aplicarCandidato`, y los valores
-son de partida. Se guarda un `.xisf` al cerrar cada rama.
+Dos recetas para seguir **tal cual** cuando el usuario pide «flujo HaRGB» o «flujo HOO» (o «flujo de Bernhard»). Vienen
+de los esquemas *Simplified processing of HaRGB images with RGB stars v2.2E* y *Complete processing of HOO images with
+RGB stars – linear combination v4.1E*, hechos para PixInsight; aquí cada paso lleva su herramienta de SASpro. **Sustituyen
+el orden general de la guía** (como los flujos del [Anexo D](D-flujos-por-tipo-objeto.md)): no se añaden los pasos que
+el esquema no tiene. Cada paso dice en qué cambia frente al orden general (*Guía:*), para poder comparar las dos rutas
+con los mismos datos. Siguen valiendo los criterios de las fichas: en los `*Candidatos` se compara y se elige con
+`aplicarCandidato`, y los valores son de partida. Se guarda un `.xisf` al cerrar cada rama.
 
-**Preparación común (las dos recetas).** Masters apilados en la misma rejilla (`apilarCandidatos` con `referencia`) o
-`alinearMasters`, que además da `ruta_paso10`. Con la banda estrecha ≥ 4 veces la RGB, la herramienta trata la imagen
-como paleta: `combinarCandidatos` pide `motivo` (el usuario pide el color RGB) y `exportarFinal` pide `forzar: true`
-si al final no se aplicó `paletasCandidatos`. En estas recetas el color de la nebulosa sale del Hα (y del OIII) metido
-en la RGB, así que el `motivo` es «receta HaRGB/HOO con estrellas RGB pedida por el usuario».
+**Ruta de paleta.** Con la banda estrecha ≥ 4 veces la RGB (`ruta_paso10` de `alinearMasters`), la receta HaRGB pide
+`motivo: "receta HaRGB de Bernhard pedida por el usuario"` en las combinaciones y `exportarFinal(forzar: true)`. La HOO
+compone una paleta: con un master RGB alineado, `paletasCandidatos` pide `forzar: true` (el usuario pidió la paleta).
 
 ### Receta 1: HaRGB con estrellas RGB (v2.2E)
 
-Rama RGB (lineal):
+Rama RGB, en lineal:
 
 1. `combinarRGB` (R, G, B mono) si no viene ya en color.
 2. `gradienteCandidatos` → `aplicarCandidato`.
-3. `neutralizarFondo`.
-4. `deconvolucionCandidatos` solo corrección (equivale a BXT *correct only*) → `aplicarCandidato`.
-5. `resolverAstrometria` → `calibrarColorEspectral` (sin catálogo: `calibrarColor`).
-6. `deconvolucionCandidatos` completa (estrellas y nebulosa) → `aplicarCandidato`.
-7. `separarEstrellas`: quedan la RGB starless y las **estrellas RGB** (se guardan para el final).
-8. `ruidoCandidatos` en la RGB starless (NXT 0,3–0,5) → `aplicarCandidato`.
+3. `neutralizarFondo` (*Guía:* va dentro del color, L12, después de la deconvolución de corrección; aquí, antes).
+4. `deconvolucionCandidatos` solo corrección (BXT *correct only*) → `aplicarCandidato`.
+5. `resolverAstrometria` → `calibrarColorEspectral` (sin catálogo, `calibrarColor`).
+6. `deconvolucionCandidatos` completa → `aplicarCandidato`.
+7. `separarEstrellas` → RGB starless + **estrellas RGB**, que se guardan para el final (*Guía:* se combina antes con
+   la banda estrecha y se separa una sola vez).
+8. `ruidoCandidatos` en la RGB starless (NXT 0,3–0,5) → `aplicarCandidato` (*Guía:* hay además una pasada suave antes de
+   separar, L14; aquí no).
+9. `estirarCandidatos` (GHS en el esquema; comparar con el estadístico) → `aplicarCandidato`.
 
-Rama Hα (lineal):
+Rama Hα, en lineal y por su lado:
 
-9. `gradienteCandidatos` → `deconvolucionCandidatos` → `separarEstrellas` (las estrellas del Hα se descartan) →
-   `ruidoCandidatos` (0,3–0,5; capa débil: el que deja ~30 % del ruido).
+10. `gradienteCandidatos` → `deconvolucionCandidatos` → `separarEstrellas` (sus estrellas se tiran: las estrellas son
+    las RGB) → `ruidoCandidatos` (0,3–0,5; capa débil, el que deja ~30 % del ruido) → `estirarCandidatos`. No se resta
+    continuo (*Guía:* L16 o la medida en estrellas de `combinarCandidatos`).
 
-Combinación y acabado:
+Combinación, en NO lineal (*Guía:* en lineal con `combinarCandidatos`; sin checkpoint L17 en el esquema):
 
-10. **Hα en la RGB (RHaGB)**: `combinarCandidatos` con las dos starless lineales y `sin_estrellas: true`
-    (Hα en el rojo; en el esquema G = 0,3–0,7·Hα opcional para tirar al naranja, que es lo que mide la herramienta en
-    sus candidatos) → `aplicarCandidato`. Opcional, Hα como luminancia (HaLRGB): después del estirado,
-    `haLuminanciaCandidatos` (0,2 / 0,3 / 0,4).
-11. `estirarCandidatos` (GHS en el esquema; comparar con el estadístico) → `aplicarCandidato`.
-12. `ruidoCandidatos` estirado si queda grano → `contrasteCandidatos` → `saturacionCandidatos` (el *boost*).
-13. Estrellas RGB: `estirarEstrellas` (Star Stretch 3–5 del esquema ≈ arcsinh p90 0,07–0,10; `mas_pequenas` si se
-    ven grandes) → `aplicarCandidato`.
-14. `recombinarEstrellas` (screen, factor 1; 1,5 solo si se ven apagadas: en IC 434 dio un 1,87 % de aporte) →
+11. **Hα en la RGB estirada**: `combinarEstiradoCandidatos(ha: <Hα estirado>, vista: <RGB estirada>, verde: 0,5)`:
+    R' = (1−k)·R + k·Hα con k 0,3 / 0,5 / 0,7, el verde con 0,5·k del Hα (el G = 0,3–0,7·Hα del esquema; `verde: 0`
+    para no tocarlo) y max(R, Hα) → `aplicarCandidato`. Opcional, HaLRGB: `haLuminanciaCandidatos` (0,2 / 0,3 / 0,4).
+12. `ruidoCandidatos` (NXT suave, 0,15–0,35 en estirada) → `contrasteCandidatos` → `saturacionCandidatos` (el *boost*).
+13. Estrellas RGB: `estirarEstrellas` (Star Stretch 3–5 del esquema ≈ arcsinh p90 0,07–0,10; `mas_pequenas` si se ven
+    grandes) → `aplicarCandidato`.
+14. `recombinarEstrellas` (screen, factor 1; 1,5 solo si se ven apagadas, en IC 434 dio 1,87 % de aporte) →
     `exportarFinal`.
 
 ### Receta 2: HOO con estrellas RGB, combinación lineal (v4.1E)
 
-Rama RGB: pasos 1–8 de la receta 1 (las estrellas RGB se guardan; la RGB starless sirve para medir el continuo).
+Rama RGB: pasos 1–8 de la receta 1, sin estirar (paso 9 no): la RGB solo da las estrellas y la medida del continuo.
 
-Ramas Hα y OIII (lineal), cada una por separado:
+Ramas Hα y OIII, en lineal y cada una por su lado:
 
-1. `gradienteCandidatos` → `deconvolucionCandidatos` → `separarEstrellas` → `ruidoCandidatos` (0,3–0,5).
+1. `gradienteCandidatos` → `deconvolucionCandidatos` → `medirContinuo` **con estrellas** (Hα frente al canal R de la RGB,
+   OIII frente al G) → `separarEstrellas` (estrellas fuera) → `ruidoCandidatos` (0,3–0,5).
+2. `restarContinuo` en las capas starless con el factor medido (OIII con canal G). Si hace falta una vista mono de R o G
+   de la RGB: `pixelMath`.
 
-Continuo:
+Mezcla HOO en lineal y un solo estirado (*Guía:* se estira cada capa y la paleta se compone estirada):
 
-2. `medirContinuo` **con estrellas** (antes de separarlas, o con los masters con estrellas): canal R de la RGB para
-   el Hα y canal G para el OIII.
-3. `restarContinuo` en las capas starless con el factor medido (OIII con canal G). Se puede sacar R o G de la RGB con
-   `pixelMath` si hace falta una vista mono.
-
-Mezcla HOO y acabado:
-
-4. **Mezcla HOO.** El esquema mezcla en lineal (R = Hα, G y B = OIII, con *Narrowband Normalization*) y estira una
-   sola vez con GHS. En SASpro hoy: estirar Hα y OIII con `estirarCandidatos` (cada uno su candidato) y mezclar con
-   `paletasCandidatos` (HOO) → `aplicarCandidato`. Las dos diferencias con el esquema están en *Huecos* abajo.
+3. `paletasCandidatos(ha: <Hα lineal starless>, oiii: <OIII lineal starless>, forzar: true)`: con las capas lineales hace
+   la **normalización lineal** (la idea de *NarrowbandNormalization*: el OIII al cielo del Hα y escalado a su señal,
+   `normalizar: p99`, o `difusa` si el OIII débil queda corto; el factor sale en `factores_normalizacion`) y compone HOO,
+   HOO suave y **HOO de Bernhard** (R = Hα, G = 0,3·Hα + 0,7·OIII, B = OIII; la recomendada) con el cielo neutro. La
+   paleta queda **lineal** → `aplicarCandidato`.
+4. `estirarCandidatos` **una vez** sobre la paleta (GHS) → `aplicarCandidato`.
 5. `ruidoCandidatos` → `contrasteCandidatos` → `saturacionCandidatos`.
-6. Estrellas RGB: `estirarEstrellas` → `recombinarEstrellas` (screen, factor 1) → `exportarFinal` (con la paleta
-   aplicada no pide `forzar`).
+6. Estrellas RGB: `estirarEstrellas` → `recombinarEstrellas` (screen, factor 1) → `exportarFinal`.
 
-**Huecos frente a los esquemas (pendiente, opción B).**
-
-- `paletasCandidatos` solo mezcla capas ya estiradas; el esquema HOO mezcla en lineal y estira una vez.
-- *Narrowband Normalization* no está en `PROCESOS`; mirar con `ayudaProceso` si SASpro 2.0.1 la trae antes de
-  inventarla.
+**Diferencias con el esquema que quedan.** La normalización lineal es propia (cielo y p99 o mediana del objeto), no el
+script *NarrowbandNormalization* de PixInsight, que no está en `PROCESOS` (mirar con `ayudaProceso` si SASpro lo trae).
+El GHS de `estirarCandidatos` es un candidato con pivote en el cielo; el del esquema se ajusta a mano.
