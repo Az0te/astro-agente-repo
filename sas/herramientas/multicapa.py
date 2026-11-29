@@ -1071,12 +1071,19 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.5, 0.7
 
     m0 = medir(p)
 
+    # IC 434 (29 nov 2026): donde el Hα es mucho más oscuro que el R (polvo, halo de Alnitak, que es luz de estrella en
+    # banda ancha) cambiar el rojo por el Hα dejaba G+B: cian. El Hα no baja el rojo más de 2σ del ruido del cielo del R:
+    # en el cielo (diferencias de ruido) la mezcla sigue promediando y bajando el ruido; en el polvo y el halo, no tiñe.
+    _r_cielo = p[0][_m]
+    _sr = 1.4826 * float(np.median(np.abs(_r_cielo - np.median(_r_cielo))))
+
     def hacer(k, g, b, mx, modo="p99"):
-        Hr = HR[modo]
+        Hr0 = HR[modo]
 
         def f(q):
             q = q.astype(np.float32).copy()
             r0 = q[0].copy()
+            Hr = np.maximum(Hr0, r0 - 2.0 * _sr)
             q[0] = (1 - k) * r0 + k * Hr
             if mx:   # el máximo, siempre con el Hα igualado por p99 (con el de «cielo» sería casi todo Hα)
                 Hp = HR["p99"]
