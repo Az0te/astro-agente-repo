@@ -648,7 +648,16 @@ def _aviso_sin_usar(usadas):
         for v in usadas:
             if v:
                 raices |= _raices(v, e)
-        usados = [a for a in e["alineados"] if any(a in r for r in raices)]
+        # IC 434 (29 nov 2026): la capa «IC_434_Ha_3nm» (título de SASpro con OBJECT y FILTER), ya sin estrellas y
+        # estirada, salía de ic_434_ha_3nm_55x300s_alin_rec y el aviso decía que ese master no entraba. Además del
+        # nombre exacto se compara una clave sin mayúsculas, separadores, tiempos (55x300s) ni sufijos de alineado.
+        def _clave(t):
+            t = re.sub(r"_?(alin(_rec)?|rec|starless|estrellas|stars|estirad[oa]|lineal)(?=_|$)", "", str(t).lower())
+            t = re.sub(r"\d+x\d+(\.\d+)?s", "", t)
+            return re.sub(r"[^a-z0-9]", "", t)
+        claves = {_clave(r) for r in raices}
+        usados = [a for a in e["alineados"]
+                  if any(a in r for r in raices) or (len(_clave(a)) >= 4 and any(_clave(a) in c for c in claves))]
         if not usados:                  # no se sabe de dónde salen (otra sesión, ficheros sueltos): sin aviso
             return None
         faltan = [a for a in e["alineados"] if a not in usados]
@@ -1005,8 +1014,8 @@ def combinarCandidatos(ctx, ha, oiii=None, vista=None, intensidades=(0.5, 0.75, 
     return H._galeria(r, p, "diferencia")
 
 
-def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.3, 0.5, 0.7), verde=0.0, maximo=True,
-                               tipo=None, motivo=None, forzar=False, ruido_max=1.25):
+def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.5, 0.7, 0.85), verde=0.0, maximo=True,
+                               igualar="ambos", tipo=None, motivo=None, forzar=False, ruido_max=1.25):
     """Hα (y OIII) en el RGB YA ESTIRADO, sin estrellas (29 nov 2026, «Combine Ha with RGB» del esquema HaRGB v2.2E de
     Bernhard): las capas estiradas por separado se igualan al canal que reciben (mismo cielo y mismo recorrido
     cielo→p99) y se mezclan: R' = (1−k)·R + k·Hα, y con verde > 0 también G' = (1−verde·k)·G + verde·k·Hα (el naranja
@@ -1028,7 +1037,15 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.3, 0.5
                                "con todo lineal.")
     z = M.zonas_objeto_cielo(p)
     cielo_px, obj_px = z["cielo_px"], z["obj_px"]
-    Hr = _igualar(Ha, p[0], cielo_px).astype(np.float32)
+    # IC 434 (29 nov 2026): igualado al rojo por cielo y p99, el Hα de 4,5 h quedaba tan brillante como el R y la mezcla
+    # ganaba −2 a +1 % de nebulosa. Por defecto ahora sólo se lleva su cielo al del rojo (cada capa ya viene estirada por
+    # su lado, como en el esquema de Bernhard) y conserva su brillo; "p99" deja el igualado anterior (más señal/ruido,
+    # casi sin brillo); "ambos" (por defecto) saca las dos.
+    _m = cielo_px if cielo_px.any() else np.ones(Ha.shape, bool)
+    HR = {"p99": _igualar(Ha, p[0], cielo_px).astype(np.float32),
+          "cielo": np.clip(Ha - float(np.median(Ha[_m])) + float(np.median(p[0][_m])), 0, 1).astype(np.float32)}
+    modos = ["cielo", "p99"] if igualar not in ("cielo", "p99") else [igualar]
+    Hr = HR["p99"]
     Ob = _igualar(O, p[2], cielo_px).astype(np.float32) if O is not None else None
     Og = _igualar(O, p[1], cielo_px).astype(np.float32) if O is not None else None
     cel = z["medidas"]["_celdas"]
@@ -1054,13 +1071,16 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.3, 0.5
 
     m0 = medir(p)
 
-    def hacer(k, g, b, mx):
+    def hacer(k, g, b, mx, modo="p99"):
+        Hr = HR[modo]
+
         def f(q):
             q = q.astype(np.float32).copy()
             r0 = q[0].copy()
             q[0] = (1 - k) * r0 + k * Hr
-            if mx:
-                q[0] = q[0] + peso_max * np.maximum(Hr - q[0], 0)
+            if mx:   # el máximo, siempre con el Hα igualado por p99 (con el de «cielo» sería casi todo Hα)
+                Hp = HR["p99"]
+                q[0] = q[0] + peso_max * np.maximum(Hp - q[0], 0)
             if g:
                 q[1] = (1 - g * k) * q[1] + g * k * Hr
             if b and Ob is not None:
@@ -1069,23 +1089,27 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.3, 0.5
             return np.clip(q, 0, 1)
         return f
 
-    variantes = [(f"Hα en el rojo, mezcla {k:g}" + (f" y en el verde ×{verde:g}" if verde else ""), k, verde, 0.0, False)
-                 for k in mezclas]
-    if verde:
-        # Testigo sin verde (IC 434: con el verde del esquema el rojo de la nebulosa se volvió marrón anaranjado).
-        kt = sorted(mezclas)[len(mezclas) // 2]
-        variantes.append((f"Hα en el rojo, mezcla {kt:g}, sin verde (testigo)", kt, 0.0, 0.0, False))
+    variantes = []
+    _et = {"cielo": "Hα con su brillo", "p99": "Hα igualado al R (p99)"}
+    for modo in modos:
+        et = _et[modo] + ", " if len(modos) > 1 else "Hα "
+        variantes += [(f"{et}mezcla {k:g} en el rojo" + (f" y en el verde ×{verde:g}" if verde else ""), k, verde, 0.0,
+                       False, modo) for k in mezclas]
+        if verde:
+            # Sin verde (IC 434: con el verde del esquema el rojo de la nebulosa se volvió marrón anaranjado).
+            kt = sorted(mezclas)[len(mezclas) // 2]
+            variantes.append((f"{et}mezcla {kt:g} en el rojo, sin verde", kt, 0.0, 0.0, False, modo))
     if maximo:
-        variantes.append(("Hα en el rojo por máximo (max(R, Hα) fuera del cielo)", 0.0, 0.0, 0.0, True))
+        variantes.append(("Hα en el rojo por máximo (max(R, Hα) fuera del cielo)", 0.0, 0.0, 0.0, True, "p99"))
     if O is not None:
-        variantes += [(f"Hα mezcla {k:g} + OIII en verde y azul {k:g}", k, verde, k, False) for k in mezclas]
-    lista = [(n, "combinar_estirado", {}, (lambda q, f=hacer(k, g, b, mx): f(q))) for n, k, g, b, mx in variantes]
+        variantes += [(f"Hα mezcla {k:g} + OIII en verde y azul {k:g}", k, verde, k, False, modos[-1]) for k in mezclas]
+    lista = [(n, "combinar_estirado", {}, (lambda q, f=hacer(k, g, b, mx, mo): f(q))) for n, k, g, b, mx, mo in variantes]
 
     def metricas(q):
         return {k: (_r(v, 6) if isinstance(v, float) else v) for k, v in medir(q).items()}
 
     r = H._comparar(ctx, d, "combinacion", lista, metricas)
-    for x, (_, k, g, b, mx) in zip(r["candidatos"], variantes):
+    for x, (_, k, g, b, mx) in zip(r["candidatos"], [v[:5] for v in variantes]):
         m = x["metricas"]
         gan_h = 100.0 * (m["nebulosa_rojo"] / max(m0["nebulosa_rojo"], 1e-9) - 1)
         gan_o = 100.0 * (m["nebulosa_azul"] / max(m0["nebulosa_azul"], 1e-9) - 1) if b else 0.0
@@ -1131,9 +1155,10 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.3, 0.5
         r["recomendado"] = None
         r["motivo"] = ("Ninguna cumple o ninguna aporta (≥ 5 % de nebulosa o ruido del cielo ≤ ×0,90): ver no_cumple; sigue "
                        "con el RGB tal cual.")
-    r["leyenda"] = ("Mezcla en NO lineal (esquema HaRGB de Bernhard): Hα y RGB estirados por separado y sin estrellas; "
-                    "el Hα se iguala al rojo (cielo y p99) antes de mezclar, así que aporta sobre todo menos ruido y más "
-                    "detalle, no más brillo; se recomienda por nebulosa ganada + 50 × (1 − ruido). El máximo sólo actúa "
+    r["leyenda"] = ("Mezcla en NO lineal (esquema HaRGB de Bernhard): Hα y RGB estirados por separado y sin estrellas; " +
+                    ("«con su brillo»: el Hα sólo se lleva al cielo del rojo y sube la nebulosa (vigila el R/G); «igualado al R "
+                     "(p99)»: mismo cielo y p99 que el rojo, apenas sube la nebulosa y sobre todo baja el ruido; ") +
+                    "se recomienda por nebulosa ganada + 50 × (1 − ruido). El máximo sólo actúa "
                     "fuera del cielo (> 1–3σ del Hα). Las estrellas RGB se recombinan al final. "
                     "La vista NO ha cambiado: aplicarCandidato(id).")
     aviso = _aviso_sin_usar([_fuente(ctx, d), _fuente(ctx, ha), _fuente(ctx, oiii)])

@@ -228,8 +228,11 @@ Rama Hα, en lineal y por su lado:
 Combinación, en NO lineal (*Guía:* en lineal con `combinarCandidatos`; sin checkpoint L17 en el esquema):
 
 11. **Hα en la RGB estirada**: `combinarEstiradoCandidatos(ha: <Hα estirado>, vista: <RGB estirada>, verde: 0,5)`:
-    R' = (1−k)·R + k·Hα con k 0,3 / 0,5 / 0,7, el verde con 0,5·k del Hα (el G = 0,3–0,7·Hα del esquema; `verde: 0`
-    para no tocarlo) y max(R, Hα) → `aplicarCandidato`. Opcional, HaLRGB: `haLuminanciaCandidatos` (0,2 / 0,3 / 0,4).
+    R' = (1−k)·R + k·Hα con k 0,5 / 0,7 / 0,85, el verde con 0,5·k del Hα (el G = 0,3–0,7·Hα del esquema; `verde: 0`
+    para no tocarlo; con verde sale también la mezcla del medio sin verde) y max(R, Hα) → `aplicarCandidato`. Dos series:
+    Hα **con su brillo** (sólo se iguala el cielo; sube la nebulosa, vigilar R/G) e Hα **igualado al R por p99** (apenas
+    sube la nebulosa, sobre todo baja el ruido). En una nebulosa roja de Hα (IC 434) el verde la vuelve naranja parda:
+    mirar la previa antes de elegir. Opcional, HaLRGB: `haLuminanciaCandidatos` (0,2 / 0,3 / 0,4).
 12. `ruidoCandidatos` (NXT suave, 0,15–0,35 en estirada) → `contrasteCandidatos` → `saturacionCandidatos` (el *boost*).
 13. Estrellas RGB: `estirarEstrellas` (Star Stretch 3–5 del esquema ≈ arcsinh p90 0,07–0,10; `mas_pequenas` si se ven
     grandes) → `aplicarCandidato`.
