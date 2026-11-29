@@ -76,7 +76,23 @@ def _doc(ctx, vista=None):
             d = ctx.get_document_by_view_name(str(vista))
         if d is None:
             nombres = ", ".join(_nombre(x) for x in _docs(ctx)) or "ninguna"
-            raise RuntimeError(f"No hay ninguna vista '{vista}'. Abiertas: {nombres}.")
+            # IC 434 (29 nov 2026): tres vistas «desaparecidas» sin que ninguna herramienta las cerrara. Para saber si
+            # siguen en SASpro sin imagen cargada o con otro nombre, se listan también las ventanas y los documentos sin
+            # imagen.
+            extra = []
+            try:
+                dm = getattr(ctx.app, "doc_manager", None)
+                sin = [_nombre(x) for x in (dm.all_documents() if dm is not None and hasattr(dm, "all_documents") else [])
+                       if getattr(x, "image", None) is None]
+                if sin:
+                    extra.append(f"documentos sin imagen: {', '.join(sin)}")
+                ventanas = [str(v.get("name") or v.get("uid")) for v in ctx.list_views()]
+                if ventanas:
+                    extra.append(f"ventanas: {', '.join(ventanas)}")
+            except Exception:
+                pass
+            raise RuntimeError(f"No hay ninguna vista '{vista}'. Abiertas: {nombres}."
+                               + (f" ({'; '.join(extra)})" if extra else ""))
     else:
         d = _activo(ctx)
         if d is None:
