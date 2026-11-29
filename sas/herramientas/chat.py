@@ -24,8 +24,9 @@ from pathlib import Path
 
 from PyQt6.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QFont, QKeySequence, QPalette, QShortcut, QTextCursor
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                             QMainWindow, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
+                             QInputDialog, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox,
+                             QTextBrowser, QVBoxLayout, QWidget)
 
 AQUI = Path(__file__).resolve().parent                  # sas/herramientas
 SAS = AQUI.parent                                       # sas/
@@ -882,6 +883,98 @@ class MotorLocal:
                 "empujones": empujones})
 
 
+# --- Modelo de Claude: «auto (pesos N)» como en el Lite de PixInsight (29 nov 2026, Rafael: «en pix había un botón de
+# configuración donde seleccionar por pesos N qué modelo elegir, sonnet u opus; aquí en SASpro no lo veo»).
+# En el chat no hay pestaña de pasos: el paso se deduce de palabras del mensaje. Si no se reconoce ninguno se sigue
+# con el modelo del turno anterior (cambiar de modelo a mitad de sesión rompe la caché del prompt), y en el primer
+# turno se usa el superior, como el prompt libre del Lite.
+CLAUDE_AUTO = "auto (pesos N)"
+CLAUDE_MODELOS = [CLAUDE_AUTO, "", "sonnet", "opus", "haiku"]       # "" = el que tenga configurado la CLI
+N_DEFECTO, INFERIOR_DEFECTO, SUPERIOR_DEFECTO = 95, "sonnet", "opus"
+PESOS_INTERNOS = {
+    "lineal/01-analisis-del-objeto.md": 86, "lineal/02-inventario.md": 97, "lineal/04-preprocesado.md": 84,
+    "lineal/06-hdr-composition.md": 100, "lineal/08-plate-solve.md": 100, "lineal/09-correccion-gradiente.md": 87,
+    "lineal/10-combinacion-rgb-nb.md": 95, "lineal/12-spcc.md": 95, "lineal/13-bxt-completo.md": 95,
+    "lineal/14-noisex-suave.md": 95, "lineal/15-starx.md": 95, "lineal/16-linearfit-continuo.md": 95,
+    "no-lineal/01-estirado.md": 95, "no-lineal/02-lrgb-paleta.md": 95, "no-lineal/03-scnr.md": 89,
+    "no-lineal/04-mascaras.md": 89, "no-lineal/05-boost.md": 89, "no-lineal/06-noisex.md": 89,
+    "no-lineal/07-nitidez.md": 89, "no-lineal/08-estrellas.md": 89, "no-lineal/09-recombinacion.md": 89,
+    "no-lineal/10-recorte-exportacion.md": 89, "no-lineal/11-dossier.md": 80, "completa": 80}
+# (paso, expresión) en español e inglés y con nombres de herramientas. Si casan varios, manda la nota más baja.
+PASOS_PALABRAS = [
+    ("completa", r"\b(todo el procesado|procesado complet|hasta el final|de principio a fin|full process|end to end)"),
+    ("no-lineal/11-dossier.md", r"\b(dossier|dosier|informe final|documento final)"),
+    ("lineal/01-analisis-del-objeto.md", r"\b(anali[sz]a\w* (el |del )?objeto|documentarobjeto|simbad|wikipedia|qu[eé] objeto)"),
+    ("lineal/02-inventario.md", r"\b(inventario|inventory|cu[aá]ntos subs)"),
+    ("lineal/04-preprocesado.md", r"\b(apila\w*|stack\w*|calibra\w* (los )?subs|darks?|flats?|preprocesad)"),
+    ("lineal/06-hdr-composition.md", r"\bhdr\b"),
+    ("lineal/08-plate-solve.md", r"\b(astrometr|plate.?solv)"),
+    ("lineal/09-correccion-gradiente.md", r"\b(gradiente|gradient|fondocandidatos|fondo del cielo|background)"),
+    ("lineal/10-combinacion-rgb-nb.md", r"\b(combinarrgb|combinar (los )?canales|ha.?luminancia|halum|inyectar)"),
+    ("lineal/12-spcc.md", r"\b(spcc|sfcc|calibra\w* (el )?color|color calibration|calibrarcolor)"),
+    ("lineal/13-bxt-completo.md", r"\b(deconvol|bxt|blurx)"),
+    ("lineal/14-noisex-suave.md", r"\b(ruido|noise|denois)"),
+    ("lineal/15-starx.md", r"\b(separa\w* (las )?estrellas|starless|starx|sin estrellas|star removal)"),
+    ("lineal/16-linearfit-continuo.md", r"\b(continuo|continuum)"),
+    ("no-lineal/01-estirado.md", r"\b(estira\w*|stretch\w*|ghs)"),
+    ("no-lineal/02-lrgb-paleta.md", r"\b(paleta|palette|sho|hoo|foraxx)\b"),
+    ("no-lineal/03-scnr.md", r"\b(verde|green|scnr)"),
+    ("no-lineal/04-mascaras.md", r"\b(m[aá]scara|mask)"),
+    ("no-lineal/05-boost.md", r"\b(contraste|contrast|saturaci|saturat|curvas|curves)"),
+    ("no-lineal/07-nitidez.md", r"\b(nitidez|sharpen|enfoc)"),
+    ("no-lineal/08-estrellas.md", r"\b(reduc\w* (las )?estrellas|halos?|star reduction)"),
+    ("no-lineal/09-recombinacion.md", r"\b(recombin|unir capas|screen)"),
+    ("no-lineal/10-recorte-exportacion.md", r"\b(recort|crop|exporta\w*|export)"),
+]
+
+
+def pesos_base():
+    """Tabla paso → nota (sonnet_vs_opus) de guia/porcentajes_skill.json, como plPesosBase del Lite; si no se puede
+    leer, la tabla interna. Devuelve (tabla, fuente)."""
+    f = REPO / "guia" / "porcentajes_skill.json"
+    try:
+        t = {}
+        for k, v in json.loads(f.read_text(encoding="utf-8")).get("procesos", {}).items():
+            v = (v or {}).get("sonnet_vs_opus")
+            if not isinstance(v, (int, float)):
+                continue
+            c = k.split("(")[0].strip()
+            if "/" in c and not c.endswith(".md"):
+                c += ".md"
+            t[c] = min(t.get(c, 999), round(v))
+        if t:
+            return t, str(f)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return dict(PESOS_INTERNOS), "tabla interna"
+
+
+def paso_del_texto(texto):
+    """El paso de la guía que parece pedir el mensaje (el de nota más baja si casan varios), o None."""
+    t = (texto or "").lower()
+    tabla = pesos_base()[0]
+    casan = [p for p, rx in PASOS_PALABRAS if re.search(rx, t)]
+    return min(casan, key=lambda p: tabla.get(p, 0)) if casan else None
+
+
+def elegir_modelo_claude(aj, texto, anterior=None):
+    """(modelo para --model, motivo). modelo "" = el por defecto de la CLI."""
+    elegido = aj.get("claude_modelo", CLAUDE_AUTO)
+    if elegido != CLAUDE_AUTO:
+        return elegido, ("elegido a mano" if elegido else "el por defecto de la CLI")
+    n = int(aj.get("umbral_n", N_DEFECTO))
+    bajo = aj.get("claude_inferior") or INFERIOR_DEFECTO
+    alto = aj.get("claude_superior") or SUPERIOR_DEFECTO
+    paso = paso_del_texto(texto)
+    if not paso:
+        return (anterior, "sin paso reconocido: sigue el del turno anterior") if anterior else \
+               (alto, "sin paso reconocido: modelo superior")
+    nota = pesos_base()[0].get(paso)
+    if nota is None:
+        return alto, f"{paso} sin nota: modelo superior"
+    return (bajo, f"{paso}: {nota} > {n}") if nota > n else (alto, f"{paso}: {nota} ≤ {n}")
+
+
 class MotorClaude:
     """Claude Code por línea de comandos: usa el MCP setiastropilot (que va al puente). Sesión con --resume."""
 
@@ -890,10 +983,12 @@ class MotorClaude:
         self.proc = None
         self.funcs = manifiesto()
         self.carpetas = set()
+        self.modelo_usado = None            # para «auto (pesos N)»: sin paso reconocido se sigue con éste
 
     def limpiar(self):
         self.sesion = None
         self.carpetas = set()
+        self.modelo_usado = None
 
     def carpetas_de_trabajo(self, texto):
         """Carpetas donde Claude puede escribir (dossier, notas): la de la imagen activa y las que nombra el usuario,
@@ -952,7 +1047,14 @@ class MotorClaude:
         for c in carpetas:
             cmd += ["--add-dir", c]
         if os.environ.get("SETIASTROPILOT_CLAUDE_MODELO"):      # p. ej. «opus» para pruebas comparativas
-            cmd += ["--model", os.environ["SETIASTROPILOT_CLAUDE_MODELO"]]
+            modelo, porque = os.environ["SETIASTROPILOT_CLAUDE_MODELO"], "variable SETIASTROPILOT_CLAUDE_MODELO"
+        else:
+            modelo, porque = elegir_modelo_claude(leer_ajustes(), texto, self.modelo_usado)
+        if modelo:
+            cmd += ["--model", modelo]
+        if modelo != self.modelo_usado or not self.sesion:
+            emitir({"tipo": "aviso", "texto": f"Claude: {modelo or 'modelo por defecto de la CLI'} ({porque})"})
+        self.modelo_usado = modelo
         if self.sesion:
             cmd += ["--resume", self.sesion]
         t0 = time.time()
@@ -1150,6 +1252,10 @@ TEXTOS = {
         "internet_tip": "Deja consultar SIMBAD, Wikipedia y páginas web (documentarObjeto, simbad, wikipedia, leerWeb), con cualquier modelo. Sin marcar, esas herramientas se niegan.",
         "clave": "Clave…", "clave_tip": "Clave de la API elegida (Gemini, OpenRouter, Groq). Se guarda sólo en este PC.",
         "clave_tit": "Clave de la API",
+        "pesos": "Modelo Claude…", "pesos_tip": "Qué modelo usa Claude: fijo (sonnet, opus, haiku) o «auto (pesos N)», que elige inferior o superior según el paso, como en PixInsight.",
+        "pesos_tit": "Modelo de Claude", "pesos_modelo": "Modelo:", "pesos_n": "Umbral N:", "pesos_inf": "Inferior:",
+        "pesos_sup": "Superior:", "pesos_reset": "Valores por defecto",
+        "pesos_nota": "«auto (pesos N)»: si la nota del paso es mayor que N se usa el inferior; si no, el superior. El paso se deduce de las palabras del mensaje (gradiente, estirado, paleta…); si no se reconoce, sigue el modelo del turno anterior (cambiar de modelo rompe la caché) y en el primer turno el superior. Vacío = el modelo por defecto de la CLI.",
         "clave_txt": "Pega tu clave ({web}).\nSe guarda sólo en este PC, en la variable de usuario {v}.{ya}",
         "clave_ya": "\nYa hay una guardada: deja el campo vacío y Aceptar para borrarla.",
         "clave_ok": "Clave guardada en {v}.", "clave_borrada": "Clave {v} borrada.",
@@ -1178,6 +1284,10 @@ TEXTOS = {
         "internet_tip": "Lets any model query SIMBAD, Wikipedia and web pages (documentarObjeto, simbad, wikipedia, leerWeb). Unchecked, those tools refuse.",
         "clave": "Key…", "clave_tip": "Key for the selected API (Gemini, OpenRouter, Groq). Stored only on this PC.",
         "clave_tit": "API key",
+        "pesos": "Claude model…", "pesos_tip": "Which model Claude uses: fixed (sonnet, opus, haiku) or «auto (pesos N)», which picks the lower or higher one by step, as in PixInsight.",
+        "pesos_tit": "Claude model", "pesos_modelo": "Model:", "pesos_n": "Threshold N:", "pesos_inf": "Lower:",
+        "pesos_sup": "Higher:", "pesos_reset": "Defaults",
+        "pesos_nota": "«auto (pesos N)»: if the step score is above N the lower model is used, otherwise the higher one. The step is guessed from the words in the message (gradient, stretch, palette…); if none is recognised the previous turn's model is kept (switching models breaks the cache) and the first turn uses the higher one. Empty = the CLI default model.",
         "clave_txt": "Paste your key ({web}).\nIt is stored only on this PC, in the user variable {v}.{ya}",
         "clave_ya": "\nOne is already stored: leave the field empty and press OK to delete it.",
         "clave_ok": "Key saved in {v}.", "clave_borrada": "Key {v} deleted.",
@@ -1476,6 +1586,9 @@ class Ventana(QMainWindow):
         self.b_clave = QPushButton()
         self.b_clave.clicked.connect(self.pedir_clave)
         self.b_clave.setVisible(self.modelo.currentText() in APIS and not APIS[self.modelo.currentText()].get("local"))
+        self.b_pesos = QPushButton()
+        self.b_pesos.clicked.connect(self.pedir_pesos)
+        self.b_pesos.setVisible(self.modelo.currentText() == CLAUDE)
         self.internet = QCheckBox()
         self.internet.setChecked(bool(self.ajustes.get("internet")))
         self.internet.toggled.connect(self.cambio_internet)
@@ -1501,7 +1614,8 @@ class Ventana(QMainWindow):
         self.c_final.setChecked(bool(self.ajustes.get("hasta_final")))
         self.c_final.toggled.connect(lambda v: self.guardar(hasta_final=bool(v)))
         # Dos filas: en una sola, con los textos en español, la barra no cabía en 760 px y se cortaba por la derecha.
-        for w in (self.l_modelo, self.modelo, self.modelo_local, self.b_clave, self.internet, self.c_elegir, self.c_final):
+        for w in (self.l_modelo, self.modelo, self.modelo_local, self.b_clave, self.b_pesos, self.internet, self.c_elegir,
+                  self.c_final):
             arriba.addWidget(w)
         arriba.addStretch(1)
         arriba2 = QHBoxLayout()
@@ -1608,6 +1722,8 @@ class Ventana(QMainWindow):
         api = APIS.get(self.modelo.currentText())
         self.b_clave.setText(self.T("clave") + (" ✓" if api and clave_api(api["clave"]) else ""))
         self.b_clave.setToolTip(self.T("clave_tip"))
+        self.b_pesos.setText(self.T("pesos") + f" ({self.ajustes.get('claude_modelo', CLAUDE_AUTO) or 'CLI'})")
+        self.b_pesos.setToolTip(self.T("pesos_tip"))
         self.internet.setToolTip(self.T("internet_tip"))
         self.l_idioma.setText(self.T("idioma"))
         self.b_limpiar.setText(self.T("limpiar"))
@@ -1686,6 +1802,69 @@ class Ventana(QMainWindow):
         n = self.modelo.currentText()
         return f"{n} · {self.modelo_local.currentText()}" if n == LOCAL else n
 
+    def pedir_pesos(self):
+        """Diálogo «Modelo de Claude»: fijo o auto (pesos N), umbral y modelos inferior/superior, con la tabla."""
+        d = QDialog(self)
+        d.setWindowTitle(self.T("pesos_tit"))
+        f = QFormLayout(d)
+        c_mod = QComboBox()
+        c_mod.addItems(CLAUDE_MODELOS)
+        c_mod.setCurrentText(self.ajustes.get("claude_modelo", CLAUDE_AUTO))
+        s_n = QSpinBox()
+        s_n.setRange(0, 100)
+        s_n.setValue(int(self.ajustes.get("umbral_n", N_DEFECTO)))
+        c_inf, c_sup = QComboBox(), QComboBox()
+        for c, v in ((c_inf, self.ajustes.get("claude_inferior") or INFERIOR_DEFECTO),
+                     (c_sup, self.ajustes.get("claude_superior") or SUPERIOR_DEFECTO)):
+            c.setEditable(True)
+            c.addItems(["haiku", "sonnet", "opus"])
+            c.setCurrentText(v)
+        nota = QLabel(self.T("pesos_nota"))
+        nota.setWordWrap(True)
+        tabla = QPlainTextEdit()
+        tabla.setReadOnly(True)
+        tabla.setMinimumSize(460, 260)
+
+        def rellenar(*_):
+            t, fuente = pesos_base()
+            n, auto = s_n.value(), c_mod.currentText() == CLAUDE_AUTO
+            filas = [fuente, ""]
+            for k, v in sorted(t.items()):
+                m = (c_inf.currentText() if v > n else c_sup.currentText()) if auto else ""
+                filas.append(f"{v:>4}  {('→ ' + m) if m else '':<10} {k}")
+            tabla.setPlainText(chr(10).join(filas))
+            for w in (s_n, c_inf, c_sup):
+                w.setEnabled(auto)
+
+        def por_defecto():
+            c_mod.setCurrentText(CLAUDE_AUTO)
+            s_n.setValue(N_DEFECTO)
+            c_inf.setCurrentText(INFERIOR_DEFECTO)
+            c_sup.setCurrentText(SUPERIOR_DEFECTO)
+
+        for w in (c_mod, c_inf, c_sup):
+            w.currentTextChanged.connect(rellenar)
+        s_n.valueChanged.connect(rellenar)
+        b_def = QPushButton(self.T("pesos_reset"))
+        b_def.clicked.connect(por_defecto)
+        botones = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        botones.addButton(b_def, QDialogButtonBox.ButtonRole.ResetRole)
+        botones.accepted.connect(d.accept)
+        botones.rejected.connect(d.reject)
+        f.addRow(self.T("pesos_modelo"), c_mod)
+        f.addRow(self.T("pesos_n"), s_n)
+        f.addRow(self.T("pesos_inf"), c_inf)
+        f.addRow(self.T("pesos_sup"), c_sup)
+        f.addRow(nota)
+        f.addRow(tabla)
+        f.addRow(botones)
+        rellenar()
+        if d.exec():
+            self.guardar(claude_modelo=c_mod.currentText(), umbral_n=s_n.value(),
+                         claude_inferior=c_inf.currentText().strip() or INFERIOR_DEFECTO,
+                         claude_superior=c_sup.currentText().strip() or SUPERIOR_DEFECTO)
+            self.b_pesos.setText(self.T("pesos") + f" ({c_mod.currentText() or 'CLI'})")
+
     def cambio_modelo(self, nombre):
         if nombre == LOCAL:                     # Ollama puede haberse abierto después: se vuelve a leer la lista
             actual = self.modelo_local.currentText()
@@ -1699,6 +1878,7 @@ class Ventana(QMainWindow):
                 self.modelo_local.blockSignals(False)
         self.modelo_local.setVisible(nombre == LOCAL)
         self.b_clave.setVisible(nombre in APIS and not APIS[nombre].get("local"))
+        self.b_pesos.setVisible(nombre == CLAUDE)
         if nombre in APIS and not APIS[nombre].get("local"):
             self.b_clave.setText(self.T("clave") + (" ✓" if clave_api(APIS[nombre]["clave"]) else ""))
         self.guardar(modelo=nombre)
