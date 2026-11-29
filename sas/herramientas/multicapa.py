@@ -1072,18 +1072,24 @@ def combinarEstiradoCandidatos(ctx, ha, oiii=None, vista=None, mezclas=(0.5, 0.7
     m0 = medir(p)
 
     # IC 434 (29 nov 2026): donde el Hα es mucho más oscuro que el R (polvo, halo de Alnitak, que es luz de estrella en
-    # banda ancha) cambiar el rojo por el Hα dejaba G+B: cian. El Hα no baja el rojo más de 2σ del ruido del cielo del R:
-    # en el cielo (diferencias de ruido) la mezcla sigue promediando y bajando el ruido; en el polvo y el halo, no tiñe.
-    _r_cielo = p[0][_m]
-    _sr = 1.4826 * float(np.median(np.abs(_r_cielo - np.median(_r_cielo))))
+    # banda ancha) cambiar el rojo por el Hα dejaba G+B: cian. Primero se limitó la bajada a 2σ por píxel (bb05d17) y no
+    # bastó: en el polvo la diferencia es pequeña pero sistemática (R 0,133 frente a Hα 0,124, RGB neutro). Ahora se
+    # compara a gran escala (suave, radio 24 px): donde el Hα es en promedio más oscuro que el R se sube lo que falta. El
+    # rojo no baja a gran escala en ningún sitio; la diferencia píxel a píxel (ruido) sigue promediándose.
+    _base = {}
+
+    def _hr_sin_cian(modo):
+        if modo not in _base:
+            h = HR[modo]
+            _base[modo] = np.clip(h + np.maximum(-M.suave(h - p[0], 24), 0), 0, 1).astype(np.float32)
+        return _base[modo]
 
     def hacer(k, g, b, mx, modo="p99"):
-        Hr0 = HR[modo]
+        Hr = _hr_sin_cian(modo)
 
         def f(q):
             q = q.astype(np.float32).copy()
             r0 = q[0].copy()
-            Hr = np.maximum(Hr0, r0 - 2.0 * _sr)
             q[0] = (1 - k) * r0 + k * Hr
             if mx:   # el máximo, siempre con el Hα igualado por p99 (con el de «cielo» sería casi todo Hα)
                 Hp = HR["p99"]
