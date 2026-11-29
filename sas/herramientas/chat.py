@@ -218,14 +218,14 @@ def prompt_sistema(funcs, internet, idioma="es"):
         "previa (previa con candidato=id, y con rect para un recorte 1:1 si el aviso lo pide). Antes de calibrar el color,",
         "una dominante es del sensor o del cielo, no del objeto. No repitas una llamada que ha fallado con los mismos",
         "argumentos: cambia algo o explica el bloqueo. Orden en SASpro con UN master OSC: analizarMaster → resolverAstrometria",
-        "→ gradienteCandidatos → calibrarColor → separarEstrellas → ruidoCandidatos (de la starless, en lineal) →",
+        "→ gradienteCandidatos → deconvolucionCandidatos (aplica el candidato solo corrección) → calibrarColor → deconvolucionCandidatos(correct_only: false) → separarEstrellas → ruidoCandidatos (de la starless, en lineal) →",
         "estirarCandidatos (de la starless; neutraliza el cielo) → (galaxias) nucleoCandidatos → contrasteCandidatos →",
         "saturacionCandidatos → estirarEstrellas (de la vista de estrellas) → reducirEstrellasCandidatos (en campos con muchas",
         "estrellas, p. ej. la Vía Láctea: en una nebulosa de emisión y reflexión, sin reducir, taparon el polvo oscuro) → recombinarEstrellas → quitarVerde si queda verde",
         "→ exportarFinal. fondoCandidatos (cielo oscuro y neutro, 0,015–0,05) va justo después de montar la paleta o de",
         "estirar la starless, ANTES de contraste y saturación: con el cielo teñido la saturación se bloquea por la dominante. Con VARIOS masters (RGB + dual band o banda estrecha), USA TODOS: alinearMasters →",
         "desmezclarDualBand de cada dual band → unirCapas de las capas de la misma raya → gradienteCandidatos de CADA capa",
-        "(Hα, OIII, SII, Hβ) y de la RGB → resolverAstrometria y calibrarColor de la RGB SOLA → combinarCandidatos (después del",
+        "(Hα, OIII, SII, Hβ) y de la RGB → deconvolucionCandidatos solo corrección de cada una → resolverAstrometria y calibrarColor de la RGB SOLA → deconvolucionCandidatos(correct_only: false) de cada una → combinarCandidatos (después del",
         "color: antes tiñe el cielo) → separarEstrellas de la combinada → ruidoCandidatos de la starless → estirar. PERO en una",
         "nebulosa de emisión con mucha más banda estrecha que RGB (horas de dual band frente a minutos de RGB; alinearMasters lo mide: ruta_paso10, banda estrecha >= 4 veces la RGB) NO inyectes: ruta",
         "de PALETA. Cada capa (Hα, OIII, SII, Hβ) sigue sola: gradiente → separarEstrellas → ruidoCandidatos → estirarCandidatos;",
@@ -245,6 +245,45 @@ def prompt_sistema(funcs, internet, idioma="es"):
         lengua,
         reglas_modo(idioma),
     ]) + ("\n\n" + guia if guia else "")
+
+
+# Traspaso al pulsar «Limpiar» (29 nov 2026, IC 434: tras limpiar, «siguiente paso» repitió la deconvolución ya hecha).
+# La ventana apunta las llamadas que hacen algo (no las de sólo mirar) y la última respuesta; tras «Limpiar», el primer
+# mensaje lleva ese resumen corto en vez de todo el historial.
+SOLO_MIRAR = {"vistas", "imagen", "estadisticas", "previa", "cabecera", "registro", "estado", "ping", "ficha",
+              "ayudaProceso", "listaCurvas", "ToolSearch", "Glob", "Grep", "Read", "LS", "simbad", "wikipedia", "leerWeb",
+              "WebSearch", "WebFetch", "TodoWrite"}
+MAX_BITACORA = 40
+
+
+def _args_breves(args, n=140):
+    try:
+        a = {k: v for k, v in (args or {}).items() if v not in (None, "", [], {})}
+        t = json.dumps(a, ensure_ascii=False)
+    except Exception:
+        t = str(args)
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def texto_traspaso(bitacora, ultima, idioma="es"):
+    if not bitacora and not ultima:
+        return ""
+    if idioma == "es":
+        cab = ("[Contexto de antes de «Limpiar» (la misma pasada; lo hecho en SASpro sigue hecho). Llamadas que cambiaron "
+               "algo, en orden:]")
+        pie = ("[Antes de proponer o ejecutar el siguiente paso, comprueba con imagen(vista) el historial de las vistas de "
+               "trabajo; NO repitas un paso que ya está hecho. Un …Candidatos sin aplicarCandidato detrás no cambió nada.]")
+        ult = "[Tu última respuesta antes de limpiar:]"
+    else:
+        cab = "[Context from before «Clear» (same session; what was done in SASpro is still done). Calls that changed something:]"
+        pie = ("[Before proposing or running the next step, check the history of the working views with imagen(vista); do NOT "
+               "repeat a step already done. A …Candidatos without a following aplicarCandidato changed nothing.]")
+        ult = "[Your last answer before clearing:]"
+    partes = [cab] + [f"- {l}" for l in bitacora[-MAX_BITACORA:]]
+    if ultima:
+        partes += [ult, ultima[:1500]]
+    partes.append(pie)
+    return "\n".join(partes)
 
 
 # --- Motores -------------------------------------------------------------------------------------------------
@@ -1561,6 +1600,7 @@ class Ventana(QMainWindow):
         self.p_voz = None
         self.ultima_resp = []
         self.t_turno = 0
+        self.bitacora, self.pend_herr, self.ultimo_texto, self.traspaso = [], [], "", ""
         self.total = {"e": 0, "s": 0, "c": 0.0, "hay_coste": False}
         self.metricas = registro_sesion.Metricas() if registro_sesion else None   # informe: datos objetivos
 
@@ -1961,10 +2001,12 @@ class Ventana(QMainWindow):
         self.b_parar.setEnabled(True)
         motor, internet, lang = self.motor_actual(), self.internet.isChecked(), self.lang
         self.t_turno = time.time()
+        al_modelo = (self.traspaso + "\n\n" + texto) if self.traspaso else texto
+        self.traspaso = ""
 
         def f():
             try:
-                motor.turno(texto, internet, self.emisor.evento.emit, lambda: self.cancelar, lang)
+                motor.turno(al_modelo, internet, self.emisor.evento.emit, lambda: self.cancelar, lang)
             except Exception as e:
                 self.emisor.evento.emit({"tipo": "error", "texto": f"{type(e).__name__}: {e}"})
                 self.emisor.evento.emit({"tipo": "fin", "tokens_entrada": 0, "tokens_salida": 0, "coste": None,
@@ -2008,6 +2050,8 @@ class Ventana(QMainWindow):
             return
         if self.motor:
             self.motor.limpiar()
+        self.traspaso = texto_traspaso(self.bitacora, self.ultimo_texto, self.lang)
+        self.pend_herr = []
         self.escalon_ctx = -1
         if registro_sesion:
             self.metricas = registro_sesion.Metricas()
@@ -2141,10 +2185,18 @@ class Ventana(QMainWindow):
             if ev.get("texto", "").strip():
                 self.ultima_resp.append(ev["texto"])
         elif t == "herramienta":
+            if ev["nombre"] not in SOLO_MIRAR:
+                self.pend_herr.append((ev["nombre"], _args_breves(ev.get("args"))))
             a = json.dumps(ev.get("args") or {}, ensure_ascii=False)
             self.poner(f'<span class="tool">⚙ {html.escape(ev["nombre"])} {html.escape(a[:160])}</span>')
         elif t == "resultado":
             ok = ev.get("estado") == "ok"
+            for i, (n, a) in enumerate(self.pend_herr):
+                if n == ev["nombre"]:
+                    self.bitacora.append(f"{n} {a} → {'ok' if ok else 'error'}")
+                    del self.pend_herr[i]
+                    self.bitacora = self.bitacora[-MAX_BITACORA:]
+                    break
             self.poner(f'<span class="tool{"" if ok else " err"}">{"✓" if ok else "✗"} {html.escape(ev["nombre"])} · '
                        f'{ev.get("segundos")} s' + ("" if ok else " · " + html.escape(ev.get("resumen", "")[:200])) + "</span>")
             for j in ev.get("jpgs", []):
@@ -2178,6 +2230,8 @@ class Ventana(QMainWindow):
                 if escalon > getattr(self, "escalon_ctx", -1):
                     self.escalon_ctx = escalon
                     self.poner(f'<div class="err">{html.escape(self.T("aviso_ctx", n=_n(n_ctx)))}</div>')
+            if self.ultima_resp:
+                self.ultimo_texto = "\n\n".join(self.ultima_resp)
             self.pintar_total()
             self.ocupado = False
             if self.panel:
