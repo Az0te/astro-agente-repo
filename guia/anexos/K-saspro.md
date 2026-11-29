@@ -235,11 +235,25 @@ Combinación, en NO lineal (*Guía:* en lineal con `combinarCandidatos`; sin che
     iguala el cielo; es la que sube la nebulosa) e Hα **igualado al R por p99** (apenas sube la nebulosa, sobre todo baja
     el ruido); el máximo max(R, Hα) subió la dominante del cielo en IC 434 (`maximo: false`). La saturación del paso 12
     no cambia el tono: si sale naranja, se arregla aquí. Opcional, HaLRGB: `haLuminanciaCandidatos` (0,2 / 0,3 / 0,4).
-12. `ruidoCandidatos` (NXT suave, 0,15–0,35 en estirada) → `contrasteCandidatos` → `saturacionCandidatos` (el *boost*).
+    Pasada completa de IC 434 (29 nov 2026, sin verde): la recomendada fue k 1,0 con su brillo, nebulosa +50 %, ruido
+    del cielo ×1,06, R/G ×1,5, sin cian en el polvo (mirarlo a 1:1 en la zona del polvo antes de aplicar). Tras aplicarla,
+    el aviso de color de `exportarFinal` toma la imagen combinada como referencia (antes la comparaba con el RGB lineal
+    sin Hα y negaba la exportación por el rojo que se mete a propósito).
+12. `ruidoCandidatos` (NXT suave, 0,15–0,35 en estirada) → `fondoCandidatos` → `contrasteCandidatos` →
+    `saturacionCandidatos` (el *boost*).
+    - Ruido: en IC 434 se recomendó Cosmic Clarity 0,25 ×2 (deja el 57 %, pierde el 4,5 % del detalle) y se aplicó
+      **NXT 0,3 ×2** (deja el 67 %, pierde el 0 %): a 1:1 Cosmic Clarity ×2 empastaba el borde de la Cabeza de Caballo.
+      Si el recomendado pierde más del 2 % del detalle y un NXT suave pierde ~0 %, el NXT es el de la receta.
+    - Fondo (*no está en el esquema*): con el cielo estirado en ~0,12, `exportarFinal` lo pide (0,01–0,10). Va aquí,
+      antes del contraste, sobre la starless; en IC 434, cielo a 0,05 (0,2 % a 0). `fondoCandidatos` juzga el color de
+      la nebulosa sobre el cielo (antes, el R/G bruto de una nebulosa roja subía al quitar un pedestal gris y no cumplía
+      ningún candidato).
+    - Saturación: en una nebulosa roja de emisión la recomendada (+2,5 con máscara) dejó el rojo plano; se eligió
+      «color suave por tonos» +0,5 (+12,9 % en el objeto). Enseñar las dos.
 13. Estrellas RGB: `estirarEstrellas` (Star Stretch 3–5 del esquema ≈ arcsinh p90 0,07–0,10; `mas_pequenas` si se ven
     grandes) → `aplicarCandidato`.
 14. `recombinarEstrellas` (screen, factor 1; 1,5 solo si se ven apagadas, en IC 434 dio 1,87 % de aporte) →
-    `exportarFinal`.
+    `exportarFinal` (con `forzar: true` sólo por la ruta de paleta, no por el color).
 
 ### Receta 2: HOO con estrellas RGB, combinación lineal (v4.1E)
 

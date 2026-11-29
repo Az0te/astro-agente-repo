@@ -827,13 +827,16 @@ def _control_color(p, forzar):
     ref = _COLOR_REF.get("rg")
     if not ref or tuple(np.shape(p)[1:]) != _COLOR_REF.get("forma"):
         return None
-    rg = _rg_objeto(p[:, ::4, ::4], False)
+    # Menos el cielo, como la referencia (29 nov 2026, IC 434: con el cielo en 0,05 sin restar, bajar el punto negro ya
+    # subía el R/G medido de una nebulosa roja).
+    rg = _rg_objeto(p[:, ::4, ::4], True)
     if rg is None:
         return None
     x = rg / ref
     if abs(x - 1) <= _COLOR_TOL:
         return None
-    texto = (f"el R/G del objeto es {rg:.2f} y en el lineal calibrado ('{_COLOR_REF.get('vista')}') era {ref:.2f} "
+    texto = (f"el R/G del objeto es {rg:.2f} y en {_COLOR_REF.get('donde', 'el lineal calibrado')} "
+             f"('{_COLOR_REF.get('vista')}') era {ref:.2f} "
              f"(×{x:.2f}, más de ±{int(_COLOR_TOL * 100)} %): ")
     texto += ("el final está más rojo de lo que dan los datos. Revisa la combinación (un candidato de combinarCandidatos con "
               "menos peso de Hα) o la saturación (saturacionCandidatos más suave)" if x > 1 else
@@ -2924,6 +2927,19 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
     rg0 = rg(p)
     f0 = _franja_sobre_cielo(p, s0)
 
+    # R/G de lo que el objeto tiene SOBRE el cielo (29 nov 2026, IC 434: con el cielo ya neutro, 0,118/0,120/0,123, un
+    # punto negro casi gris subía el R/G bruto de la nebulosa roja ×1,6–×4 y ningún candidato cumplía; quitar un pedestal
+    # neutro no cambia el color de la nebulosa). Lo que sí lo cambia es recortar a 0 parte de un canal del objeto.
+    def rg_sobre(q, sk):
+        if q.shape[0] != 3:
+            return 1.0
+        rr, gg = float(np.median(q[0][obj_px])) - sk[0], float(np.median(q[1][obj_px])) - sk[1]
+        return rr / gg if gg > 1e-6 and rr > 0 else 0.0
+    rgs0 = rg_sobre(p, s0)
+    # Cielo teñido (dominante > 15 % entre canales): ahí el punto negro por canal sí cambia el color que se ve (IC 405,
+    # 20 nov 2026, bp [0,03, 0,12, 0,15]) y se sigue juzgando también el R/G bruto.
+    tenido = p.shape[0] == 3 and (max(s0) - min(s0)) / max(float(np.mean(s0)), 1e-6) > 0.15
+
     def medir(q):
         c = M.cielo(q)
         rgb = M.cielo_por_canal(q, cel) if q.shape[0] == 3 else [c["cielo"]]
@@ -2932,6 +2948,7 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
                 "franja_p10_p30": f1, "tinte_franja_pct": _tinte_franja(f0, f1),
                 "objeto_mediana": _r(float(np.median(M.lum(q)[obj_px])), 4),
                 "ruido_rel": _r(float(c["ruido"]) / max(r0, 1e-9), 3), "objeto_rg_x": _r(rg(q) / max(rg0, 1e-6), 3),
+                "objeto_rg_sobre_cielo_x": _r(rg_sobre(q, rgb) / max(rgs0, 1e-6), 3) if rgs0 > 0 else None,
                 "ceros_canal_nuevos_pct": [_r(100.0 * float((q[k] <= 0).mean()) - ceros_canal0[k], 4) for k in range(q.shape[0])],
                 **M.recortes(q)}
 
@@ -2989,7 +3006,11 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
         if suf == " + rango" and m["altos_pct"] - rec0["altos_pct"] > 0.05:
             x["no_cumple"].append(f"el punto blanco quema un {_r(m['altos_pct'] - rec0['altos_pct'], 3)} % más de píxeles "
                                   "(máx 0,05 %): baja «blanco»")
-        if abs(m["objeto_rg_x"] - 1) > 0.10:   # 0,15 dejó pasar ×1,146 en la v4 y el rojo se fue con la saturación
+        rgs = m.get("objeto_rg_sobre_cielo_x")
+        if rgs is not None and abs(rgs - 1) > 0.10:   # 0,15 dejó pasar ×1,146 en la v4 y el rojo se fue con la saturación
+            x["no_cumple"].append(f"cambia el color del objeto: R/G sobre el cielo ×{rgs} (recorta un canal de la "
+                                  "nebulosa: menos punto negro, o corrige la dominante antes, en lineal)")
+        elif tenido and abs(m["objeto_rg_x"] - 1) > 0.10:
             x["no_cumple"].append(f"cambia el color del objeto: R/G ×{m['objeto_rg_x']} (el cielo está teñido: corrige "
                                   "la dominante antes, en lineal, con calibrarColor o neutralizarFondo sobre el cielo)")
     ok = [x for x in r["candidatos"] if not x["no_cumple"]]
@@ -3541,6 +3562,18 @@ def aplicarCandidato(ctx, id, vista=None):
         _FONDO_PENDIENTE.clear()
     if str(id).startswith(("combinacion_", "paleta_")):
         _INYECCION["hecha"] = True
+    if str(id).startswith("combinacion_") and _COLOR_REF.get("rg"):
+        # 29 nov 2026 (IC 434 HaRGB): el Hα en el rojo sube el R/G a propósito (×1,3) y exportarFinal lo negaba contra el
+        # RGB lineal de antes. La combinación ya controla su R/G (margen por tipo); desde aquí la referencia es la
+        # imagen combinada, y el aviso vigila sólo lo que venga después (saturación, contraste…).
+        try:
+            q = _p(d.image)
+            rg = _rg_objeto(q[:, ::4, ::4], True)
+            if rg:
+                _COLOR_REF.update(rg=rg, vista=_nombre(d), forma=tuple(np.shape(q)[1:]), negado=False,
+                                  donde="la imagen recién combinada con el Hα")
+        except Exception:
+            pass
     if str(id).startswith("paleta_"):
         # 25 nov 2026 (IC 1396 Natural): una paleta cambia el color a propósito; el control de R/G contra el RGB lineal
         # negó la primera exportación (0,52 frente a 1,20). Tras una paleta no hay referencia de color.
