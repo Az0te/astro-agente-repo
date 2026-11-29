@@ -836,6 +836,10 @@
      },
      "con_oiii": {
       "type": "boolean"
+     },
+     "sin_estrellas": {
+      "type": "boolean",
+      "description": "true si el RGB y la banda estrecha son lineales SIN estrellas: se salta la prueba del dual band (salta en falso con los restos de halos) y el Hα se escala por la nebulosa. Mejor con estrellas si las tienes."
      }
     },
     "required": [

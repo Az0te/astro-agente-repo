@@ -822,8 +822,8 @@ def _tope_exceso(ex, base, cielo_px, estrellas_px, obj_px):
     return ex, tope, (_r(s_ex / s_base, 2) if s_base > 0 else None)
 
 
-def _excesos_estrellas(base, nb, cielo_px, estrellas_px, obj_px):
-    fb, fn = _flujos_estrellas(base, nb)
+def _excesos_estrellas(base, nb, cielo_px, estrellas_px, obj_px, sin_estrellas=False):
+    fb, fn = (np.array([]), np.array([])) if sin_estrellas else _flujos_estrellas(base, nb)
     if len(fb) < 20:
         ex, k = _excesos(base, nb, cielo_px, estrellas_px, obj_px)
         ex, tope, puro = _tope_exceso(ex, base, cielo_px, estrellas_px, obj_px)
@@ -863,11 +863,13 @@ def _tipo_amplio(tipo):
 
 
 def combinarCandidatos(ctx, ha, oiii=None, vista=None, intensidades=(0.5, 0.75, 1.0), con_oiii=True, ruido_max=1.25,
-                       tipo=None, motivo=None, forzar=False):
+                       tipo=None, motivo=None, forzar=False, sin_estrellas=False):
     """Paso 10 lineal: compara cómo añadir Hα (y OIII), vistas mono alineadas, al RGB lineal 'vista'. La vista no
     cambia: aplicarCandidato(id).
     Con la ruta de paleta anotada por alinearMasters (banda estrecha >= 4 veces la RGB) se niega en nebulosas salvo
     'motivo' (nebulosa de emisión y reflexión, o el usuario pide color RGB): 24 nov 2026, IC 1396.
+    sin_estrellas: el RGB y la banda estrecha son lineales SIN estrellas; no se busca escala ni prueba en las estrellas
+    y el Hα se escala por la nebulosa (con el mismo tope).
     """
     _negar_inyeccion(motivo, forzar, tipo)
     d = H._doc(ctx, vista)
@@ -888,14 +890,18 @@ def combinarCandidatos(ctx, ha, oiii=None, vista=None, intensidades=(0.5, 0.75, 
     z = M.zonas_objeto_cielo(p)
     cielo_px, obj_px, est_px = z["cielo_px"], z["obj_px"], z["est_px"]
     _, k_neb = _excesos(p[0], Ha, cielo_px, est_px, obj_px)
-    fb, fn = _flujos_estrellas(p[0], Ha)
+    # 29 nov 2026, IC 434: con las dos capas sin estrellas, los picos que quedan (restos de halos, bordes de filamentos
+    # tras NoiseX) daban la misma relación nebulosa/«estrellas» en el RGB y en el Hα (×1,24) y la prueba del dual band
+    # saltaba en falso. Con sin_estrellas se salta esa prueba y se escala por la nebulosa.
+    fb, fn = (np.array([]), np.array([])) if sin_estrellas else _flujos_estrellas(p[0], Ha)
     if len(fb) >= 20 and k_neb:
         contraste = float(np.median(fb / fn)) / max(float(k_neb), 1e-9)
         if contraste < 1.5:
             raise RuntimeError(f"El RGB ('{H._nombre(d)}') y la capa Hα tienen la misma relación nebulosa/estrellas "
                                f"(×{_r(contraste, 2)}): parece el propio dual band, no el RGB de banda ancha.")
-    exH, kH = _excesos_estrellas(p[0], Ha, cielo_px, est_px, obj_px)
-    exO, kO = (_excesos_estrellas(0.5 * (p[1] + p[2]), O, cielo_px, est_px, obj_px) if O is not None else (None, None))
+    exH, kH = _excesos_estrellas(p[0], Ha, cielo_px, est_px, obj_px, sin_estrellas)
+    exO, kO = (_excesos_estrellas(0.5 * (p[1] + p[2]), O, cielo_px, est_px, obj_px, sin_estrellas)
+               if O is not None else (None, None))
     cel = z["medidas"]["_celdas"]
 
     def medir(q):
