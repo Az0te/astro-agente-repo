@@ -48,6 +48,12 @@ Sin los pasos 2–4 (modelo local, 7 nov 2026): 269 estrellas detectables frente
 
 **Resto de supernova.** "Los filamentos son el tema (contraste local fino, no suavizar hilos); Hα y OIII muestran estructuras distintas."
 
+<a id="efecto-orton"></a>**Efecto Orton (resplandor suave) por tipo de objeto** (29 nov 2026; Paso 5 no lineal, `ortonCandidatos`). Es opcional y estético: se ofrece, se enseñan las previas de todos los modos con la de partida y elige el usuario. Siempre sobre la starless, después del contraste local y antes de la saturación.
+- **Recomendable:** nebulosas difusas extensas de emisión (regiones HII grandes, nubes de Hα que llenan el campo): da volumen y separa las masas de gas de las zonas oscuras; suele ganar multiplicar (relieve sin cambiar el tono) o pantalla. Nebulosas de reflexión y de emisión y reflexión: el resplandor imita la luz dispersada por el polvo; pantalla suave (0,3–0,5). Paletas de banda estrecha (HOO, SHO, Natural) que tras el contraste local quedan «duras» o con bordes recortados.
+- **Con cuidado:** galaxias grandes, sólo suave (pantalla 0,3 o multiplicar con σ grande) para el halo y los brazos exteriores, detalle fino ≥ 0,92 y sin tocar el bulbo ya comprimido. Nebulosas oscuras: sólo multiplicar, que aclara lo brillante alrededor y deja la silueta oscura; nunca pantalla, que la rellena. Coma de un cometa: suave y con máscara de la coma, nunca sobre la cola iónica.
+- **No recomendar:** cúmulos (las estrellas son el objeto y no hay nebulosa que brille), planetarias y objetos pequeños (nitidez primordial), restos de supernova (empasta los filamentos finos) e IFN o cirros (realza estructuras dudosas).
+- **Elegir modo por lo que pide la imagen:** más brillo etéreo → pantalla; más relieve conservando el color → multiplicar; color apagado → luz suave 0,4; una paleta ya muy saturada → pantalla o la variante con la luminancia original repuesta, no luz suave ni superponer.
+
 **Cúmulos.** "Las estrellas son el objeto (no SXT; color estelar como protagonista; globulares: BXT clave, núcleo con margen). Cúmulos abiertos brillantes: HDR con varias exposiciones (p. ej. 300, 30, 5 s y 0,3 s) y color estelar como objetivo."
 
 **Dual band OSC.** "Extraer Hα/OIII (emulación de DBXtract, Paso 7 lineal), tratar cada raya por separado (denoise, deconvolución, gradiente, stretch, máscaras, contraste local), recombinar HOO (Hα→R, OIII→G+B) o bicolor; estrellas del OSC (color natural) o separadas."

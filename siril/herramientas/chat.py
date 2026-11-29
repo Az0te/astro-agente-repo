@@ -240,7 +240,9 @@ def prompt_sistema(funcs, internet, idioma="es"):
         "imagen queda gris y plana) va justo después de montar la paleta o de estirar la starless, ANTES de contraste y "
         "saturación: con el cielo teñido la saturación se bloquea por la dominante. " + "Para apilar desde los subs: inventarioSubs → revisarCalibracion → "
         "apilarCandidatos (largo: el estado del puente enseña el progreso); si el usuario pide ignorar una subcarpeta, pásala en "
-        "excluir a las tres. " + "Pasa tipo (galaxia, nebulosa…) a estirarCandidatos y contrasteCandidatos. Las que cambian la imagen dejan deshacer. Mira con previa antes de dar un paso por bueno.",
+        "excluir a las tres. " + "Pasa tipo (galaxia, nebulosa…) a estirarCandidatos y contrasteCandidatos. Efecto Orton (resplandor "
+        "suave): ortonCandidatos, opcional (si el usuario lo pide o en nebulosas difusas), sobre la starless, después del contraste "
+        "y antes de la saturación; es estético: enseña sus previas y que el usuario elija. Las que cambian la imagen dejan deshacer. Mira con previa antes de dar un paso por bueno.",
         "Lee la ficha del paso con la herramienta ficha cuando la necesites (no la recites entera). Pasos con herramienta: "
         + ", ".join(pasos) + ".",
         "No guardes nunca sobre el master original: guardarImagen y exportarFinal con nombres nuevos.",

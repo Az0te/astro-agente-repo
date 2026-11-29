@@ -220,6 +220,7 @@ def prompt_sistema(funcs, internet, idioma="es"):
         "argumentos: cambia algo o explica el bloqueo. Orden en SASpro con UN master OSC: analizarMaster → resolverAstrometria",
         "→ gradienteCandidatos → deconvolucionCandidatos (aplica el candidato solo corrección) → calibrarColor → deconvolucionCandidatos(correct_only: false) → separarEstrellas → ruidoCandidatos (de la starless, en lineal) →",
         "estirarCandidatos (de la starless; neutraliza el cielo) → (galaxias) nucleoCandidatos → contrasteCandidatos →",
+        "(opcional, si el usuario lo pide o en nebulosas difusas: ortonCandidatos, efecto Orton; enseña sus previas) →",
         "saturacionCandidatos → estirarEstrellas (de la vista de estrellas) → reducirEstrellasCandidatos (en campos con muchas",
         "estrellas, p. ej. la Vía Láctea: en una nebulosa de emisión y reflexión, sin reducir, taparon el polvo oscuro) → recombinarEstrellas → quitarVerde si queda verde",
         "→ exportarFinal. fondoCandidatos (cielo oscuro y neutro, 0,015–0,05) va justo después de montar la paleta o de",

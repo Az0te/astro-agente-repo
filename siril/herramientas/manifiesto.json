@@ -1409,6 +1409,66 @@
    }
   },
   {
+   "nombre": "ortonCandidatos",
+   "fichero": "pasos.py",
+   "nivel": "lectura",
+   "timeout_s": 1200,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "Efecto Orton (resplandor suave), paso OPCIONAL del no lineal: sobre la starless estirada, después de contrasteCandidatos y antes de saturacionCandidatos (las estrellas se recombinan después). Mezcla con la imagen una copia desenfocada de ella misma (sin estrellas, para que no les crezca halo) en modo pantalla, luz suave, superponer o multiplicar (el Orton clásico), pesada por una puerta de luminancia (como el «blend if» de Photoshop) para no tocar el cielo, y repone el detalle fino. Mide brillo_objeto_pct, detalle_fino_rel (≥ 0,85; 0,92 en galaxias), escala_grande_rel (resplandor y relieve), sat_ganada_pct (≤ 40 %), cielo_sube_pct (≤ 5 %), dominante del cielo y recortes; recomienda el de más relieve sin perder detalle, pero es un realce estético: enseña las previas de todos (y la de partida) y que el usuario elija, o no lo apliques. Úsalo en nebulosas difusas (emisión, reflexión) o si el usuario lo pide; en galaxias solo suave; en cúmulos no aporta. La imagen NO cambia: aplicarCandidato(id).",
+   "resumen": "Efecto Orton (resplandor suave) NL opcional: compara pantalla, luz suave, superponer y multiplicar con previas; no cambia la imagen (aplicarCandidato).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "modos": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "pantalla",
+        "luz_suave",
+        "superponer",
+        "multiplicar"
+       ]
+      },
+      "description": "Modos de mezcla a comparar. Sin modos, sigmas, fuerzas ni detalle se comparan los 8 de partida: pantalla 50 % (σ normal y ×2,5), pantalla 50 % con la luminancia original repuesta (como el script de Paulyman Astro), luz suave 40 % y 70 %, superponer 50 % y multiplicar 50 % (σ normal y ×2,5). Con alguno de los cuatro parámetros se compara la combinación de lo que pases (máx. 16)."
+     },
+     "sigmas": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "σ del desenfoque en px (por defecto lado corto / 160: 25 px en una toma de 4000 px). Mayor = resplandor más ancho y difuso."
+     },
+     "fuerzas": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Opacidad de la capa de resplandor, 0–1 (por defecto 0,5; 0,7 en luz suave)."
+     },
+     "detalle": {
+      "type": "string",
+      "enum": [
+       "fino",
+       "luminancia",
+       "no"
+      ],
+      "description": "fino (por defecto): repone el detalle de < 4 px que el resplandor tapa; luminancia: repone toda la luminancia original (queda el resplandor de color, no el de brillo); no: tal cual."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa",
+       "cumulo",
+       "galaxia",
+       "nebulosa_oscura"
+      ],
+      "description": "Tipo de objeto: en galaxias el detalle fino mínimo es 0,92 (0,85 en el resto); en cúmulos avisa de que apenas aporta."
+     }
+    }
+   }
+  },
+  {
    "nombre": "recombinarEstrellas",
    "fichero": "pasos.py",
    "nivel": "vista",

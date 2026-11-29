@@ -26,6 +26,7 @@ import cielo as _cielo
 import rc as _rc
 import syqon as _syqon
 import hiperbolico as _hip
+import orton as _orton
 import medidas as M
 from medidas import _r
 
@@ -2551,6 +2552,75 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
     return _galeria(r, p, "diferencia")
 
 
+# --- NL5: efecto Orton (resplandor suave), 29 nov 2026 ----------------------------------------------------------------
+# Rafael pidió el Orton glow. Núcleo en orton.py (igual en SirilAstroPilot); aquí, la comparación con _comparar (admite
+# máscara) y la galería de previas. Paso opcional: sobre la starless estirada, después del contraste y antes de saturar.
+
+def ortonCandidatos(ctx, vista=None, modos=None, sigmas=None, fuerzas=None, detalle=None, tipo=None):
+    """Efecto Orton (no lineal): compara pantalla, luz suave, superponer y multiplicar (Orton clásico) con una copia
+    desenfocada de la imagen (sin estrellas), pesada por una puerta de luminancia para no tocar el cielo. Mide brillo
+    del objeto, detalle fino conservado, relieve de escala grande, saturación ganada, cielo y recortes. La vista no
+    cambia: aplicarCandidato(id)."""
+    d = _doc(ctx, vista)
+    p = _p(d.image)
+    if M.lineal(p[:, ::8, ::8]) and float(np.percentile(M.lum(p[:, ::8, ::8]), 99)) < 0.12:
+        raise RuntimeError("La imagen parece lineal: el efecto Orton va después de estirar (y mejor sobre la starless).")
+    tipo_s = str(tipo or "").lower()
+    z = M.zonas_objeto_cielo(p)
+    cel = z["medidas"]["_celdas"]
+    obj, cie = z["obj_px"], z["cielo_px"]
+    L0 = M.lum(p)
+    color = p.shape[0] == 3
+
+    def dom(q):
+        if not color:
+            return 0.0
+        rgb = M.cielo_por_canal(q, cel)
+        return 100.0 * (max(rgb) - min(rgb)) / max(float(np.mean(rgb)), 1e-6)
+
+    def sat(q):
+        return float(M.saturacion(q)[obj].mean()) if color and obj is not None and obj.any() else None
+
+    s0 = sat(p)
+    m0 = {"dominante_cielo_pct": _r(dom(p), 2), **M.recortes(p)}
+    prep = _orton.preparar(p, cielo_rgb=M.cielo_por_canal(p, cel), estrellas=z["est_px"])
+    detalle_min = 0.92 if tipo_s == "galaxia" else 0.85
+
+    def medir(q):
+        m = {k: _r(v, 3) for k, v in _orton.medir(L0, M.lum(q), obj, cie).items()}
+        s1 = sat(q)
+        m["sat_ganada_pct"] = _r(100.0 * (s1 / s0 - 1), 1) if s0 and s1 is not None else None
+        m["dominante_cielo_pct"] = _r(dom(q), 2)
+        m.update(M.recortes(q))
+        return m
+
+    lista = []
+    for modo, sg, f, det in _orton.candidatos(p.shape[1], p.shape[2], modos, sigmas, fuerzas, detalle):
+        lista.append((_orton.nombre(modo, sg, f, det), "orton", {"modo": modo, "sigma": sg, "fuerza": f, "detalle": det},
+                      (lambda q, **k: _orton.aplicar(prep, **k))))
+    r = _comparar(ctx, d, "orton", lista, medir)
+    for x in r["candidatos"]:
+        x["no_cumple"] = _orton.no_cumple(x["metricas"], m0, detalle_min=detalle_min)
+    if tipo_s in ("cumulo", "cúmulo"):
+        r["aviso"] = "En un cúmulo el Orton apenas aporta (no hay nebulosa que brille) y ensancha el halo de las estrellas."
+    mejor = _orton.elegir(r["candidatos"])
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: relieve de escala grande × {mm.get('escala_grande_rel')}, detalle fino × "
+                       f"{mm.get('detalle_fino_rel')}, brillo del objeto {mm.get('brillo_objeto_pct')} %, cielo sin cambios. "
+                       "Es una sugerencia: el Orton es un realce estético; mira las previas de todos (y la de partida) y "
+                       "elige a la vista, o no lo apliques.")
+    else:
+        r["motivo"] = "Ninguno da resplandor sin perder detalle, teñir el cielo o recortar (ver no_cumple): no aplicar Orton."
+    r["antes"] = {**m0, "sat_objeto": _r(s0, 4) if s0 is not None else None}
+    r["leyenda"] = ("brillo_objeto_pct: mediana del objeto después/antes − 1. detalle_fino_rel: detalle de 1–4 px en el objeto "
+                    f"después/antes (≥ {detalle_min:g}). escala_grande_rel: estructura de 32–256 px después/antes (el "
+                    "resplandor y el relieve). sat_ganada_pct: saturación del objeto. cielo_sube_pct: nivel del cielo. Mejor "
+                    "sobre la starless (las estrellas se recombinan después). La vista NO ha cambiado: aplicarCandidato(id).")
+    return _galeria(r, p, "diferencia")
+
+
 def _fwhm_estrellas(L, n=300):
     """FWHM mediana (px) de estrellas aisladas no saturadas, por momentos de segundo orden en una ventana de 15 px."""
     hp = L - M._caja(L, 5)
@@ -4027,6 +4097,7 @@ LISTA = {
     "ruidoCandidatos": ruidoCandidatos,
     "nucleoCandidatos": nucleoCandidatos,
     "contrasteCandidatos": contrasteCandidatos,
+    "ortonCandidatos": ortonCandidatos,
     "compararFinales": compararFinales,
     "saturacionCandidatos": saturacionCandidatos,
     "fondoCandidatos": fondoCandidatos,
@@ -4086,8 +4157,8 @@ LISTA.update(_color_esp.LISTA_COLOR)
 # --- Máscara en las comparaciones (25 nov 2026) ----------------------------------------------------------------------
 # Las comparaciones no lineales y la deconvolución aceptan 'mascara' (vista o {tipo, ...}), 'mascara_fuerza' (0–1) y
 # 'mascara_invertir'. El estirado y el gradiente no: en lineal, una máscara deja saltos al estirar.
-CON_MASCARA = ("ruidoCandidatos", "nucleoCandidatos", "contrasteCandidatos", "saturacionCandidatos", "nitidezCandidatos",
-               "deconvolucionCandidatos", "halosCandidatos", "reducirEstrellasCandidatos", "fondoCandidatos")
+CON_MASCARA = ("ruidoCandidatos", "nucleoCandidatos", "contrasteCandidatos", "ortonCandidatos", "saturacionCandidatos",
+               "nitidezCandidatos", "deconvolucionCandidatos", "halosCandidatos", "reducirEstrellasCandidatos", "fondoCandidatos")
 
 
 def _con_mascara(f):

@@ -33,7 +33,7 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | NL2 Paletas | **`paletasCandidatos`** (capas estiradas; pasa ha, oiii, sii y hb: la Natural usa las cuatro. Con capas lineales sin estrellas, mezcla lineal normalizada para estirar una vez: [receta HOO](#flujos-bernhard)) → `aplicarCandidato` |
 | NL3 Verde | `quitarVerde` (SCNR propio que sólo baja el verde; `metodo: sas` para el de SASpro) |
 | NL4 Máscaras | `crearMascara` (luminancia, cielo, estrellas, color, estructura, objeto, rango, crominancia; `fuente` para sacarla de otra vista), `combinarMascaras`, `ajustarMascara`, `aplicarConMascara`; y el parámetro `mascara` en las comparaciones (ver abajo) |
-| NL5 Realces | **`nucleoCandidatos`** (galaxias), **`contrasteCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato`, en ese orden |
+| NL5 Realces | **`nucleoCandidatos`** (galaxias), **`contrasteCandidatos`**, (opcional) **`ortonCandidatos`** (efecto Orton: resplandor suave sobre la starless; compara pantalla, luz suave, superponer y multiplicar con previa), **`saturacionCandidatos`** → `aplicarCandidato`, en ese orden |
 | L15 / NL6 Ruido | **`ruidoCandidatos`** (Cosmic Clarity y NoiseX a 0,3 / 0,5 / 0,7 y en dos pasadas 0,5×2 / 0,7×2; Cosmic Clarity fuerte solo en el cielo, SyQon Prism en lineal, GraXpert si se pide; gana el que más quita con < 10 % de detalle perdido; en capas débiles, el que deja ~30 % del ruido; ver [criterios](#ruido)) → `aplicarCandidato` |
 | NL7 Nitidez | **`nitidezCandidatos`** (Cosmic Clarity sharpen) → `aplicarCandidato` |
 | NL8 Estrellas | **`estirarEstrellas`** (de la vista de estrellas; arcsinh a varios p90 y + Halo-B-Gon; `mas_pequenas` si se ven grandes) → `aplicarCandidato` |
@@ -51,7 +51,7 @@ gana a no hacer nada se salta y se dice):
 6. `combinarCandidatos(ha, vista: <RGB>, motivo…)` con las capas **con** estrellas (mide el continuo en ellas) (L10/L16).
 7. Si la combinada es ruidosa: `ruidoCandidatos` suave (L14).
 8. `separarEstrellas` → `ruidoCandidatos` en la starless lineal (L15) → `guardarImagen` (checkpoint L17).
-9. No lineal: `estirarCandidatos` → `fondoCandidatos` → `contrasteCandidatos` → `saturacionCandidatos` → estrellas
+9. No lineal: `estirarCandidatos` → `fondoCandidatos` → `contrasteCandidatos` → (opcional) `ortonCandidatos` → `saturacionCandidatos` → estrellas
    (`estirarEstrellas`, `halosCandidatos` si hay estrellas muy brillantes) → `recombinarEstrellas` → `exportarFinal`.
 
 Para el HaRGB y el HOO de Bernhard (combinación en no lineal o paleta lineal), sus recetas: [flujos de Bernhard](#flujos-bernhard).
@@ -94,7 +94,7 @@ con los rodeos de arriba.
 ## Máscaras en las comparaciones (25 nov 2026)
 
 Las máscaras sirven en casi todos los pasos no lineales: dejan el efecto donde hace falta y protegen el resto. En SASpro
-cada comparación que la acepta (`ruidoCandidatos`, `nucleoCandidatos`, `contrasteCandidatos`, `saturacionCandidatos`,
+cada comparación que la acepta (`ruidoCandidatos`, `nucleoCandidatos`, `contrasteCandidatos`, `ortonCandidatos`, `saturacionCandidatos`,
 `nitidezCandidatos`, `deconvolucionCandidatos`, `halosCandidatos`, `reducirEstrellasCandidatos`, `fondoCandidatos`)
 lleva tres parámetros:
 

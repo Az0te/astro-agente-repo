@@ -29,6 +29,7 @@ import herramientas as H
 import halo as _halo
 import syqon as _syqon
 import hiperbolico as _hip
+import orton as _orton
 
 TRABAJO = H.DATOS / "trabajo"
 CONFIG = H.DATOS / "config.json"
@@ -5162,6 +5163,87 @@ def compararFinales(siril, ficheros=None):
                        "grande sin grano). Comparar imágenes a la misma escala (un drizzle ×2 cambia grano y contraste)."}
 
 
+# --- NL5: efecto Orton (resplandor suave), 29 nov 2026 ----------------------------------------------------------------
+# Rafael pidió el Orton glow. Núcleo en orton.py (igual en SetiAstroPilot); aquí, la comparación con las medidas y la
+# galería de previas de siempre. Paso opcional: sobre la starless estirada, después del contraste y antes de saturar.
+
+def ortonCandidatos(siril, modos=None, sigmas=None, fuerzas=None, detalle=None, tipo=None):
+    """Efecto Orton (no lineal): compara pantalla, luz suave, superponer y multiplicar (Orton clásico) con una copia
+    desenfocada de la imagen (sin estrellas), pesada por una puerta de luminancia para no tocar el cielo. Mide brillo
+    del objeto, detalle fino conservado, relieve de escala grande, saturación ganada, cielo y recortes. La imagen no
+    cambia: aplicarCandidato(id)."""
+    info = H._info(siril)
+    crudo = _crudo(siril)
+    p = _pantalla(crudo, info)
+    if _lineal_final(p):
+        raise RuntimeError("La imagen parece lineal: el efecto Orton va después de estirar (y mejor sobre la starless).")
+    tipo_s = str(tipo or "").lower()
+    z = _zonas(p)
+    cel = z["medidas"]["_celdas"]
+    L0 = _lum(p)
+    obj, cie = z["obj_px"], z["cielo_px"]
+    color = p.shape[0] == 3
+
+    def dom(q):
+        if not color:
+            return 0.0
+        rgb = _cielo_por_canal(q, cel)
+        return 100.0 * (max(rgb) - min(rgb)) / max(float(np.mean(rgb)), 1e-6)
+
+    def sat(q):
+        return float(_saturacion(q)[obj].mean()) if color and obj.any() else None
+
+    s0 = sat(p)
+    m0 = {"dominante_cielo_pct": _r(dom(p), 2), **_recortes(p)}
+    prep = _orton.preparar(p, cielo_rgb=_cielo_por_canal(p, cel), estrellas=z["est_px"])
+    lista = _orton.candidatos(info["alto"], info["ancho"], modos, sigmas, fuerzas, detalle)
+    detalle_min = 0.92 if tipo_s == "galaxia" else 0.85
+    huella = _huella(crudo)
+    grupo = "orton"
+    _limpiar_grupo(grupo)
+    r = {"antes": {**m0, "sat_objeto": _r(s0, 4) if s0 is not None else None}, "candidatos": [], "errores": []}
+    if tipo_s in ("cumulo", "cúmulo"):
+        r["aviso"] = "En un cúmulo el Orton apenas aporta (no hay nebulosa que brille) y ensancha el halo de las estrellas."
+    for n, (modo, sg, f, det) in enumerate(lista, 1):
+        nombre = _orton.nombre(modo, sg, f, det)
+        t0 = time.perf_counter()
+        try:
+            q = _orton.aplicar(prep, modo, sg, f, det)
+            L1 = _lum(q)
+            m = {k: _r(v, 3) for k, v in _orton.medir(L0, L1, obj, cie).items()}
+            s1 = sat(q)
+            m["sat_ganada_pct"] = _r(100.0 * (s1 / s0 - 1), 1) if s0 and s1 is not None else None
+            m["dominante_cielo_pct"] = _r(dom(q), 2)
+            m.update(_recortes(q))
+            fal = _orton.no_cumple(m, m0, detalle_min=detalle_min)
+            x = q if info["top_down"] else q[:, ::-1, :]
+            res = _a_siril(x if x.shape[0] > 1 else x[0], crudo.dtype).reshape(crudo.shape)
+            texto = f"orton modo={modo} sigma={sg} fuerza={f:g} detalle={det}"
+            cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella, "metricas": m})
+            r["candidatos"].append({"id": cid, "metodo": nombre, "comando": texto, "metricas": m, "no_cumple": fal,
+                                    "segundos": _r(time.perf_counter() - t0, 1)})
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    mejor = _orton.elegir(r["candidatos"])
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: relieve de escala grande × {mm.get('escala_grande_rel')}, detalle fino × "
+                       f"{mm.get('detalle_fino_rel')}, brillo del objeto {mm.get('brillo_objeto_pct')} %, cielo sin cambios. "
+                       "Es una sugerencia: el Orton es un realce estético; mira las previas de todos (y la de partida) y "
+                       "elige a la vista, o no lo apliques.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = "Ninguno da resplandor sin perder detalle, teñir el cielo o recortar (ver no_cumple): no aplicar Orton."
+    r["leyenda"] = ("brillo_objeto_pct: mediana del objeto después/antes − 1. detalle_fino_rel: detalle de 1–4 px en el objeto "
+                    "después/antes (≥ " + f"{detalle_min:g}" + "). escala_grande_rel: estructura de 32–256 px después/antes "
+                    "(el resplandor y el relieve). sat_ganada_pct: saturación del objeto. cielo_sube_pct: nivel del cielo. "
+                    "Mejor sobre la starless (las estrellas se recombinan después). La imagen NO ha cambiado: aplicarCandidato(id).")
+    _asegurar_restaurado(siril, crudo, huella, r)
+    _galeria(r, info, p, "diferencia")
+    return r
+
+
 LISTA_PASOS = {
     "reducirEstrellasCandidatos": reducirEstrellasCandidatos,
     "reducirRuidoCandidatos": reducirRuidoCandidatos,
@@ -5170,6 +5252,7 @@ LISTA_PASOS = {
     "saturacionCandidatos": saturacionCandidatos,
     "fondoCandidatos": fondoCandidatos,
     "contrasteCandidatos": contrasteCandidatos,
+    "ortonCandidatos": ortonCandidatos,
     "paletasCandidatos": paletasCandidatos,
     "recombinarEstrellas": recombinarEstrellas,
     "exportarFinal": exportarFinal,

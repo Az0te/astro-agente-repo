@@ -26,7 +26,7 @@ Bajo demanda: sólo hace falta con el servidor **sirilastropilot** conectado (Si
 | NL1 Estirado | **`estirarCandidatos`** → `aplicarCandidato` |
 | NL2 Paleta (banda estrecha) | **`paletasCandidatos`** → `aplicarCandidato` |
 | NL3 Verde | `quitarVerde` |
-| NL5 Realces | **`nucleoCandidatos`** (galaxias, antes de saturar), **`hdrCandidatos`** (zonas quemadas, cualquier objeto), **`contrasteCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato` |
+| NL5 Realces | **`nucleoCandidatos`** (galaxias, antes de saturar), **`hdrCandidatos`** (zonas quemadas, cualquier objeto), **`contrasteCandidatos`**, (opcional) **`ortonCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato` |
 | NL6 Ruido final | **`reducirRuidoCandidatos`** → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas`; después, si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
 | NL10 Exportación | `exportarFinal` |
@@ -138,6 +138,7 @@ Notas de la fase lineal:
 | 3 SCNR | `quitarVerde` | `rmgreen` (sólo si el verde del cielo sobra) | cielo RGB antes y después |
 | 5 Núcleo (galaxias) | `nucleoCandidatos` → `aplicarCandidato` | numpy: base casi gaussiana del tamaño del bulbo; dentro de una máscara suave desde el umbral se resta parte de la base y se refuerza el detalle, a tres fuerzas | `meseta_radio_px`, `anillos_pct`, `brillo_bulbo`, `estructura_bulbo` antes y después |
 | 5 Contraste | `contrasteCandidatos` → `aplicarCandidato` | `clahe` 1,5 y 2,5; `wavelet` + `wrecons` (escalas medias); `unsharp`; curva en S monótona por zonas (cielo fijo, cuartiles del objeto separados) | `contraste_ganado_pct`, `ruido_rel`, recortes |
+| 5 Orton (opcional) | `ortonCandidatos` → `aplicarCandidato` | numpy (`orton.py`): copia desenfocada sin estrellas (σ ≈ lado corto / 160 y ×2,5) en pantalla, luz suave, superponer o multiplicar, pesada por una puerta de luminancia (cielo intacto), con el detalle fino repuesto; variante con la luminancia original repuesta. Sobre la starless, después del contraste y antes de la saturación | `brillo_objeto_pct`, `detalle_fino_rel`, `escala_grande_rel`, `sat_ganada_pct`, `cielo_sube_pct`, `dominante_cielo_pct`, recortes |
 | 5 Saturación | `saturacionCandidatos` → `aplicarCandidato` | `satu` 0,25 / 0,5 / 0,75 con factor de fondo 1; saturación propia (cielo protegido) y, en nebulosas, la propia con máscara de luminancia (la recomendada si cumple); `ccm` con matriz de saturación que conserva la luminancia, ×1,25 y ×1,5; saturación sólo de los dos tonos dominantes del objeto (+0,5 y +1, cielo protegido) | `sat_objeto`, `sat_cielo`, `dominante_cielo_pct`, recortes |
 | 6 Ruido | `reducirRuidoCandidatos` | como en el Paso 14 lineal, pero mucho más suave: `denoise` 0,3 / 0,5 y NoiseX 0,3, 0,5 y 0,3 ×2; en las dos fases también `epf -guided`, ondículas propias con más fuerza en las sombras y Cosmic Clarity 0,5 y 0,8 (si está) | mismo criterio, y ninguna puede dejar menos del 50 % del ruido del cielo (fondo muerto) |
 | 9 Recombinación | `recombinarEstrellas` | screen 1 − (1 − a)(1 − k·b) o suma, con la capa de estrellas del Paso 15; capa lineal: `estirar_estrellas` arcsinh, racional (color de cada estrella conservado; `dureza`) o `comparar` (candidatos); `sinteticas: true` = `synthstar` sobre la capa | `aporte_estrellas_pct`, fondo antes y después, recortes |

@@ -58,7 +58,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 | NL2 Paleta | Previas de paletas; el usuario elige | G/max(R,B), fondo teñido |
 | NL3 Verde | Quitar verde sólo si sobra | cielo RGB antes y después |
 | NL4 Máscaras | Máscara medida y mezcla | fuga, borde, máscara invertida |
-| NL5 Realces | **Candidatos** de contraste local y de núcleo; **versiones de color para que elija el usuario** (neutra, saturación al fallo, viva, cálida, fría, contraste) | `contraste_ganado_pct`, `ruido_rel`, cielo, quemados, meseta; deriva de tono, % muy saturados |
+| NL5 Realces | **Candidatos** de contraste local y de núcleo; **efecto Orton opcional** (resplandor suave sobre la starless, tras el contraste y antes de saturar; casos por tipo en el [Anexo D](anexos/D-flujos-por-tipo-objeto.md#efecto-orton)); **versiones de color para que elija el usuario** (neutra, saturación al fallo, viva, cálida, fría, contraste) | `contraste_ganado_pct`, `ruido_rel`, cielo, quemados, meseta; deriva de tono, % muy saturados |
 | NL6 Ruido final | **Candidatos** | `ruido_rel`, moteado de color |
 | NL7 Nitidez | Tres niveles sobre la starless, con máscara; elige el usuario (o ninguno) | ruido del cielo ≤ ×1,10, detalle fino, quemados |
 | NL8 Estrellas | **Estirado de la capa** y **candidatos para que elija el usuario**: recomendada, +20 % de tamaño y +10 % de saturación, +50 % y +20 % | tamaño y saturación conseguidos, p90, suelo, aporte |
@@ -105,6 +105,7 @@ Si algo de la fase lineal hay que rehacer, se vuelve a la versión guardada en e
 | Recombinar estrellas lineales con una starless estirada | Estirar las dos o extraer en no lineal |
 | Estrellas de L, Hα o banda estrecha | RGB corta o HDR |
 | Llamar SHO a una paleta sólo de Hα/OIII | "pseudo-SHO" |
+| Efecto Orton con estrellas, en cúmulos, planetarias, restos de supernova o IFN, o aplicarlo sin enseñar las previas | Sólo sobre la starless, en los tipos que lo admiten (Anexo D), comparando modos con previa y la de partida |
 | Contraste local y compresión multiescala juntos en la misma zona, contraste local fuerte (amount > 0,5) o de radio pequeño con estrellas | Uno u otro por zona (compresión en el bulbo, contraste local en el disco), sobre la starless o con máscara |
 | Núcleo de galaxia quemado (meseta > 3 px) o más rondas de estirado para "arreglarlo" | Comprimir el núcleo antes de saturar (Paso 5 no lineal) |
 | Centro de una nebulosa quemado y cambiar de método de estirado para arreglarlo | El mismo método con un límite de luces más estricto: otro estirado cambia la relación entre canales y la paleta (Paso 1 no lineal) |
