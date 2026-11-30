@@ -774,6 +774,9 @@ class MotorLocal:
         self.mensajes.append({"role": "user", "content": texto})
         reg = None
         local = bool(self.api and self.api.get("local"))
+        if panel_local and (local or not self.api):  # deja la gráfica a este motor (30 nov 2026; ver panel_local)
+            panel_local.preparar_local("rdna" if local else "ollama", OLLAMA, APIS[RDNA]["url"].rsplit("/chat/", 1)[0],
+                                       lambda t: emitir({"tipo": "aviso", "texto": t}), idioma == "en")
         if local and not self.modelo:
             self.modelo = self.api["_modelo_vivo"] = modelo_servidor(self.api)
         if (not self.api or local) and registro_sesion and registro_sesion.activo():
@@ -2048,6 +2051,14 @@ class Ventana(QMainWindow):
             self.b_clave.setText(self.T("clave") + (" ✓" if clave_api(APIS[nombre]["clave"]) else ""))
         self.guardar(modelo=nombre)
         self.limpiar()
+        # 30 nov 2026 (Rafael): al elegir Ollama o RDNA-FAST se libera la gráfica del otro (y RDNA-FAST se arranca si
+        # no responde), en un hilo; con un turno en marcha no, ya lo hará el turno siguiente. ASTROPILOT_CAMBIO_AUTO=0.
+        prov = {LOCAL: "ollama", RDNA: "rdna"}.get(nombre)
+        if prov and panel_local and not self.ocupado:
+            threading.Thread(target=panel_local.preparar_local, daemon=True,
+                             args=(prov, OLLAMA, APIS[RDNA]["url"].rsplit("/chat/", 1)[0],
+                                   lambda t: self.emisor.evento.emit({"tipo": "aviso", "texto": t}),
+                                   self.lang == "en")).start()
         if self.panel:
             self.panel.tick()
 

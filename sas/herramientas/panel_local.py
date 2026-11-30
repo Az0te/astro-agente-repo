@@ -5,7 +5,7 @@ del modelo en la GPU (size_vram / size de /api/ps), la memoria dedicada de la gr
 con Get-Counter; con Ollama y llama-server en la RX 7900 la carga sale en el motor «compute 0»), el contexto usado
 (tokens de la última respuesta) frente al contexto del modelo y al tope del historial, el estado y los tok/s.
 Avisos: parte del modelo en la CPU, dos modelos cargados, Ollama cargado a la vez que RDNA-FAST, contexto casi lleno.
-Botón «Descargar modelo» (keep_alive 0).
+Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Ollama ⇄ RDNA-FAST (preparar_local).
 
 Las lecturas van en un hilo aparte (urllib con 2 s de plazo y un PowerShell cada ~5 s) y el panel sólo pinta lo último
 leído: nunca frena ni rompe el chat; lo que no se puede leer sale como «—». No carga modelos.
@@ -369,3 +369,185 @@ class PanelLocal(QGroupBox):
 
     def parar(self):
         self.timer.stop()
+
+
+# --- Cambio automático Ollama ⇄ RDNA-FAST (30 nov 2026, Rafael: «cuando se selecciona uno u otro, ¿no se puede hacer
+# un stop automático del otro?»). Los dos no caben a la vez en la RX 7900: al elegir RDNA-FAST se descarga lo que tenga
+# Ollama en la gráfica (keep_alive 0) y, si llama-server no responde, se arranca con su .cmd; al elegir Ollama se para
+# el llama-server que escucha en 127.0.0.1:1234 (sólo ese proceso, y sólo si es llama-server.exe). Si RDNA_FAST_URL
+# apunta a otro puerto u otra máquina no se mata ni se arranca nada: sólo se descarga Ollama. Lo llaman el desplegable
+# (en un hilo) y el motor justo antes de cada turno local (por si nadie tocó el desplegable). ASTROPILOT_CAMBIO_AUTO=0
+# lo apaga. Arranque: variable RDNA_FAST_ARRANQUE, o "rdna_fast_arranque" en ~/.sirilastropilot/config.json (o en el de
+# ~/.setiastropilot), o ~/RDNA-FAST/arrancar_qwen38_iq4xs.cmd. Salida de llama-server en ~/.sirilastropilot/rdna_fast.log.
+_CAMBIO = threading.Lock()
+PUERTO_RDNA = 1234
+_SIN_VENTANA = 0x08000000                   # CREATE_NO_WINDOW
+_GRUPO_NUEVO = 0x00000200                   # CREATE_NEW_PROCESS_GROUP
+LOG_RDNA = os.path.join(os.path.expanduser("~"), ".sirilastropilot", "rdna_fast.log")
+
+
+def cambio_auto():
+    return os.environ.get("ASTROPILOT_CAMBIO_AUTO", "1").strip().lower() not in ("0", "no", "false", "off")
+
+
+def _raiz(url):
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    return f"{u.scheme}://{u.netloc}", (u.hostname or ""), u.port
+
+
+def rdna_gestionable(url_rdna):
+    """Sólo se para o arranca llama-server si la URL es la de este PC en el puerto 1234 (la de los .cmd)."""
+    _, host, puerto = _raiz(url_rdna)
+    return host in ("127.0.0.1", "localhost", "::1") and puerto == PUERTO_RDNA
+
+
+def rdna_sano(url_rdna, timeout=2.0):
+    """llama-server responde /health 200 cuando ha terminado de cargar (503 mientras carga)."""
+    return _get(_raiz(url_rdna)[0] + "/health", timeout) is not None
+
+
+def ollama_cargados(url_ollama):
+    try:
+        modelos = json.loads(_get(url_ollama + "/api/ps") or "{}").get("models") or []
+        return [m.get("name") or m.get("model") for m in modelos if isinstance(m, dict)]
+    except Exception:
+        return []
+
+
+def descargar_ollama(url_ollama, espera=15.0):
+    """keep_alive 0 a cada modelo cargado y espera a que /api/ps quede vacío. Devuelve los descargados ([] si no había
+    nada o si Ollama no está arrancado)."""
+    nombres = [n for n in ollama_cargados(url_ollama) if n]
+    for nm in nombres:
+        try:
+            req = urllib.request.Request(url_ollama + "/api/generate",
+                                         data=json.dumps({"model": nm, "keep_alive": 0}).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=espera).read()
+        except Exception:
+            pass
+    t0 = time.time()
+    while nombres and ollama_cargados(url_ollama) and time.time() - t0 < espera:
+        time.sleep(0.5)
+    return nombres
+
+
+def _pid_en_puerto(puerto):
+    """PID del proceso que escucha en localhost:puerto (netstat -ano), o None."""
+    try:
+        p = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, timeout=10,
+                           encoding="oem", errors="replace", creationflags=_SIN_VENTANA)   # consola en cp850
+    except Exception:
+        return None
+    for ln in (p.stdout or "").splitlines():
+        c = ln.split()
+        if len(c) >= 5 and c[0].upper() == "TCP" and c[1].rsplit(":", 1)[-1] == str(puerto) \
+                and c[1].rsplit(":", 1)[0] in ("127.0.0.1", "0.0.0.0") and c[4].isdigit() \
+                and c[3].upper() in ("LISTENING", "ESCUCHANDO"):
+            return int(c[4])
+    return None
+
+
+def _nombre_proceso(pid):
+    try:
+        p = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, timeout=10,
+                           encoding="oem", errors="replace", creationflags=_SIN_VENTANA)
+        m = re.match(r'"([^"]+)","(\d+)"', (p.stdout or "").strip())
+        return m.group(1) if m and int(m.group(2)) == pid else None
+    except Exception:
+        return None
+
+
+def parar_rdna(url_rdna, espera=15.0):
+    """Termina el llama-server.exe que escucha en 127.0.0.1:1234. Devuelve su PID, o None si no había nada que parar
+    (URL de otro puerto, puerto libre o el proceso del puerto no es llama-server)."""
+    if sys.platform != "win32" or not rdna_gestionable(url_rdna):
+        return None
+    pid = _pid_en_puerto(PUERTO_RDNA)
+    if not pid or (_nombre_proceso(pid) or "").lower() != "llama-server.exe":
+        return None
+    try:
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15, creationflags=_SIN_VENTANA)
+    except Exception:
+        return None
+    t0 = time.time()
+    while _nombre_proceso(pid) and time.time() - t0 < espera:      # al salir el proceso se libera su VRAM
+        time.sleep(0.5)
+    return pid
+
+
+def arranque_rdna():
+    """Ruta del .cmd de RDNA-FAST (variable, config.json de Siril o de SASpro, o la de siempre); None si no existe."""
+    cands = [os.environ.get("RDNA_FAST_ARRANQUE", "")]
+    for d in (".sirilastropilot", ".setiastropilot"):
+        try:
+            with open(os.path.join(os.path.expanduser("~"), d, "config.json"), encoding="utf-8") as f:
+                cands.append(str(json.load(f).get("rdna_fast_arranque") or ""))
+        except Exception:
+            pass
+    cands.append(os.path.join(os.path.expanduser("~"), "RDNA-FAST", "arrancar_qwen38_iq4xs.cmd"))
+    return next((c for c in cands if c and os.path.isfile(c)), None)
+
+
+def arrancar_rdna(url_rdna, avisar, en=False, espera=180.0):
+    """Si llama-server no está sano, lo arranca (proceso aparte sin ventana) y espera a /health 200. True si queda sano.
+    Si ya hay alguien en el puerto (llama-server cargando), sólo espera."""
+    if rdna_sano(url_rdna):
+        return True
+    if not rdna_gestionable(url_rdna) or sys.platform != "win32":
+        return False
+    if not _pid_en_puerto(PUERTO_RDNA):
+        cmd = arranque_rdna()
+        if not cmd:
+            avisar("No encuentro el arranque de RDNA-FAST (RDNA_FAST_ARRANQUE o «rdna_fast_arranque» en config.json)."
+                   if not en else "RDNA-FAST launcher not found (RDNA_FAST_ARRANQUE or \"rdna_fast_arranque\" in "
+                   "config.json).")
+            return False
+        try:
+            os.makedirs(os.path.dirname(LOG_RDNA), exist_ok=True)
+            with open(LOG_RDNA, "ab") as salida:
+                subprocess.Popen(["cmd.exe", "/c", cmd], stdin=subprocess.DEVNULL, stdout=salida,
+                                 stderr=subprocess.STDOUT, cwd=os.path.dirname(cmd),
+                                 creationflags=_SIN_VENTANA | _GRUPO_NUEVO)
+        except Exception as e:
+            avisar(f"No pude arrancar RDNA-FAST: {e}" if not en else f"Could not start RDNA-FAST: {e}")
+            return False
+    avisar("Cargando RDNA-FAST…" if not en else "Loading RDNA-FAST…")
+    t0 = time.time()
+    while time.time() - t0 < espera:
+        if rdna_sano(url_rdna):
+            avisar(f"RDNA-FAST listo ({time.time() - t0:.0f} s)." if not en
+                   else f"RDNA-FAST ready ({time.time() - t0:.0f} s).")
+            return True
+        time.sleep(2)
+    avisar(f"RDNA-FAST no respondió en {espera:.0f} s (salida en {LOG_RDNA})." if not en
+           else f"RDNA-FAST did not answer in {espera:.0f} s (output in {LOG_RDNA}).")
+    return False
+
+
+def preparar_local(proveedor, url_ollama, url_rdna, avisar, en=False):
+    """Deja la gráfica para 'proveedor' ("rdna" u "ollama"): descarga o para el otro y, con RDNA-FAST, lo arranca si
+    hace falta. Con el cerrojo, el desplegable y el turno no lo hacen a la vez (el turno espera a que acabe la carga).
+    'avisar(texto)' pinta en el chat. Nunca lanza: lo que falle se avisa y el turno sigue como antes."""
+    if not cambio_auto() or proveedor not in ("rdna", "ollama"):
+        return
+    with _CAMBIO:
+        try:
+            if proveedor == "rdna":
+                fuera = descargar_ollama(url_ollama)
+                if fuera:
+                    avisar(("Ollama descargado: " if not en else "Ollama unloaded: ") + ", ".join(fuera) + ".")
+                arrancar_rdna(url_rdna, avisar, en)
+            elif rdna_gestionable(url_rdna):
+                import socket
+                try:                                               # puerto libre: ni netstat
+                    socket.create_connection(("127.0.0.1", PUERTO_RDNA), timeout=0.5).close()
+                except OSError:
+                    return
+                pid = parar_rdna(url_rdna)
+                if pid:
+                    avisar(f"RDNA-FAST parado (llama-server, PID {pid})." if not en
+                           else f"RDNA-FAST stopped (llama-server, PID {pid}).")
+        except Exception as e:
+            avisar(f"Cambio automático Ollama/RDNA-FAST: {type(e).__name__}: {e}")
