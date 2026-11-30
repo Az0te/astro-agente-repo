@@ -14,7 +14,15 @@ GRUPOS = {
                "estrellas, combinación, color y realce de la cola (Larson-Sekanina)."},
 }
 ALIAS = {"apilado": "L4", "apilar": "L4", "subs": "L4", "inventario": "L2", "mascaras": "NL4", "mascara": "NL4",
-         "cometas": "cometa", "comet": "cometa", "todo": "todas", "all": "todas"}
+         "cometas": "cometa", "comet": "cometa", "todo": "todas", "all": "todas",
+         "lineal": "lineal", "faselineal": "lineal", "l": "lineal", "linear": "lineal",
+         "nolineal": "no_lineal", "no_lineal": "no_lineal", "no-lineal": "no_lineal", "fasenolineal": "no_lineal",
+         "nl": "no_lineal", "nonlinear": "no_lineal", "non-linear": "no_lineal"}
+# Plan B (30 nov 2026): la fase entera (todas las herramientas de sus pasos + las de siempre; ~23k SAS, ~18-19k Siril).
+# Va antes que 'todas' cuando el modelo llama a una herramienta que no tiene, o pide un paso que no existe.
+FASES = ("lineal", "no_lineal")
+# Herramientas de candidatos cuyo aplicarCandidato deja la imagen estirada: ahí la fase cambia sola a no_lineal.
+ESTIRADO = {"estirarCandidatos", "combinarEstiradoCandidatos"}
 EXTRA = {"L4": {"correccionCosmetica", "alinearPorEstrellas", "inventarioSubs"}, "L3": {"revisarCalibracion"}}
 INTERNET = {"documentarObjeto", "simbad", "wikipedia", "leerWeb"}
 
@@ -114,12 +122,13 @@ class Pasos:
     def normalizar(self, paso):
         p = _sin_acentos(paso).replace(" ", "")
         p = ALIAS.get(p, p)
-        if p in ("todas", "cometa"):
+        if p in ("todas", "cometa") + FASES:
             return p
         m = re.match(r"^(nl|l)(\d+)", p)
         if not m:
             raise ValueError(f"Paso desconocido: {paso}. Usa un código de la tabla «Herramientas por paso» "
-                             "(L1…L17, NL1…NL11), 'cometa' o 'todas'.")
+                             "(L1…L17, NL1…NL11), 'cometa', la fase entera ('lineal' o 'no_lineal') o, como último "
+                             "recurso, 'todas'.")
         return m.group(1).upper() + str(int(m.group(2)))
 
     def herramientas(self, activos, internet):
@@ -128,12 +137,56 @@ class Pasos:
         else:
             ns = set(self.siempre)
             for p in activos:
-                ns |= GRUPOS[p]["herr"] if p in GRUPOS else self.tabla.get(p, {}).get("herr", set())
+                if p in FASES:
+                    for c, e in self.tabla.items():
+                        if self.fase_de(c) == p:
+                            ns |= e["herr"]
+                else:
+                    ns |= GRUPOS[p]["herr"] if p in GRUPOS else self.tabla.get(p, {}).get("herr", set())
         if not internet:
             ns -= INTERNET
         else:
             ns |= INTERNET & self.nombres
         return (ns & self.nombres) - self.ocultas
+
+    @staticmethod
+    def fase_de(cod):
+        if cod in FASES:
+            return cod
+        return "no_lineal" if str(cod).startswith("NL") else "lineal" if re.match(r"L\d", str(cod)) else None
+
+    def fase_actual(self, activos):
+        """La fase del último paso activo con fase (lineal si no hay ninguno)."""
+        for a in reversed(activos):
+            f = self.fase_de(a)
+            if f:
+                return f
+        return "lineal"
+
+    def activar(self, activos, cod):
+        """Activa un paso (se quedan los dos últimos). Una fase sustituye a la otra fase."""
+        quita = set(FASES) - {cod} if cod in FASES else set()
+        return ([a for a in activos if a != cod and a not in quita] + [cod])[-2:]
+
+    def al_faltar(self, activos, nombre):
+        """El modelo llamó a una herramienta que no tenía a mano: se ejecuta y se carga su fase (o la actual); 'todas'
+        sólo si tampoco está en la fase."""
+        if "todas" in activos or nombre not in self.nombres:   # una que no existe no carga nada: fallará sola
+            return activos
+        fase = self.fase_de(self.paso_de(nombre)) or self.fase_actual(activos)
+        if nombre in self.herramientas([fase], True):
+            return self.activar(activos, fase)
+        return self.activar(activos, "todas")
+
+    def tras_aplicar(self, activos, ultimo_candidatos):
+        """Primer estirado aceptado: la fase lineal pasa sola a no_lineal (y los pasos lineales dejan sitio a NL1)."""
+        if ultimo_candidatos not in ESTIRADO:
+            return activos
+        if "lineal" in activos:
+            return self.activar(activos, "no_lineal")
+        if activos and all(self.fase_de(a) == "lineal" for a in activos):
+            return self.activar([], "NL1")
+        return activos
 
     def paso_de(self, nombre):
         """Primer paso cuya lista lleva esa herramienta (para cuando el modelo llama a una que no tenía a mano)."""
@@ -151,6 +204,11 @@ class Pasos:
         if c == "todas":
             return c, {"paso": "todas", "aviso": "Tienes todas las herramientas a mano (el prompt es más grande y va "
                        "más lento): vuelve a un paso concreto en cuanto sepas cuál."}
+        if c in FASES:
+            herr = sorted(self.herramientas([c], True) - self.siempre)
+            return c, {"paso": c, "aviso": f"Tienes a mano las herramientas de toda la fase {c.replace('_', ' ')} (más "
+                       "lenta que un paso): vuelve a un paso concreto en cuanto sepas cuál. La ficha de cada paso, con "
+                       "paso(<código>).", "herramientas_de_la_fase": herr}
         if c in GRUPOS:
             g = GRUPOS[c]
             fichas, filas = g["fichas"], [g["fila"]]
@@ -201,6 +259,8 @@ def seccion(texto, nombre):
 
 PASO = {"nombre": "paso", "descripcion": "Activa un paso de la guía: devuelve su ficha y su fila del anexo, y desde tu "
         "siguiente respuesta tienes a mano sus herramientas (además de las de siempre). Llámalo al empezar cada paso o si "
-        "te falta una herramienta.",
+        "te falta una herramienta. Si no sabes el paso: 'lineal' o 'no_lineal' (la fase entera); 'todas', sólo como "
+        "último recurso.",
         "params": {"type": "object", "required": ["paso"], "properties": {"paso": {"type": "string", "description":
-                   "Código de la tabla «Herramientas por paso» (L1…L17, NL1…NL11), 'cometa' o 'todas' (la lista completa)."}}}}
+                   "Código de la tabla «Herramientas por paso» (L1…L17, NL1…NL11), 'cometa', 'lineal' / 'no_lineal' (la "
+                   "fase entera) o 'todas' (la lista completa, último recurso)."}}}}

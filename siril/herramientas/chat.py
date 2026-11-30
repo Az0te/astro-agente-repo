@@ -234,8 +234,9 @@ def prompt_sistema(funcs, internet, idioma="es", por_pasos=False):
     paso_txt = ("HERRAMIENTAS POR PASO: para ahorrar memoria sólo tienes a mano las herramientas del paso activo y las de "
                 "siempre. Al empezar cada paso, o si te falta una herramienta, llama a paso(<código>) con el código de la "
                 "tabla «Herramientas por paso» del anexo (L1…L17, NL1…NL11; 'cometa' para cometas): te devuelve la ficha "
-                "del paso y su fila, y desde tu siguiente respuesta tienes sus herramientas. paso('todas') carga la lista "
-                "completa (más lenta): úsalo sólo si no sabes en qué paso está una herramienta. Del anexo sólo va aquí el "
+                "del paso y su fila, y desde tu siguiente respuesta tienes sus herramientas. Si no sabes en qué paso está "
+                "una herramienta, paso('lineal') o paso('no_lineal') carga la fase entera; paso('todas'), la lista "
+                "completa (la más lenta), sólo como último recurso. Del anexo sólo va aquí el "
                 "arranque; el resto de apartados se lee con ficha(fichero, seccion)." if por_pasos and por_paso else "")
     return "\n".join([
         "Eres el asistente de procesado de astrofotografía de cielo profundo dentro de Siril (SirilAstroPilot).",
@@ -757,6 +758,7 @@ class MotorLocal:
         except Exception:
             self.pasos = None
         self.activos = []                        # pasos activos (los dos últimos que pidió el modelo)
+        self.ultimo_candidatos = None            # para cambiar sola la fase al aceptar el primer estirado
         self.historial = []                      # claves de las últimas llamadas (freno a los bucles A-B-A-B)
 
     def limpiar(self):
@@ -971,16 +973,23 @@ class MotorLocal:
                     if nombre == "ficha":
                         res = {"estado": "ok", "resultado": ficha(**args)}
                     elif nombre == "paso" and self.pasos:
-                        cod, r = self.pasos.leer(args.get("paso", ""))
-                        self.activos = ([a for a in self.activos if a != cod] + [cod])[-2:]
+                        try:
+                            cod, r = self.pasos.leer(args.get("paso", ""))
+                        except ValueError as e:    # paso que no existe: antes que 'todas', la fase en la que está
+                            fase = self.pasos.fase_actual(self.activos)
+                            raise ValueError(f"{e} Estás en la fase {fase.replace('_', ' ')}: paso('{fase}').")
+                        self.activos = self.pasos.activar(self.activos, cod)
                         res = {"estado": "ok", "resultado": r}
                     else:
                         if self.pasos and "todas" not in self.activos and nombre not in self.pasos.herramientas(
-                                self.activos, True):      # la conocía de la guía: se ejecuta y se activa su paso
-                            cod = self.pasos.paso_de(nombre)
-                            if cod:
-                                self.activos = ([a for a in self.activos if a != cod] + [cod])[-2:]
+                                self.activos, True):      # la conocía de la guía: se ejecuta y se carga su fase
+                            self.activos = self.pasos.al_faltar(self.activos, nombre)
                         res = puente(nombre, args, timeout=self.timeouts.get(nombre, 300) + 60)
+                        if self.pasos and res.get("estado") == "ok":
+                            if nombre.endswith("Candidatos"):
+                                self.ultimo_candidatos = nombre
+                            elif nombre == "aplicarCandidato":
+                                self.activos = self.pasos.tras_aplicar(self.activos, self.ultimo_candidatos)
                 except Exception as e:
                     res = {"estado": "error", "error": f"{type(e).__name__}: {e}"}
                 txt = json.dumps(res.get("resultado", res.get("error")), ensure_ascii=False)
