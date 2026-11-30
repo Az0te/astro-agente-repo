@@ -1,6 +1,6 @@
 # Paso 17: Checkpoint
 
-[← Índice](../SKILL.md) · Anterior: [Paso 16: Sustracción de continuo](16-linearfit-continuo.md) · Siguiente: [Índice](../SKILL.md)
+[← Índice](../SKILL.md) · Anterior: [Paso 16: Sustracción de continuo](16-linearfit-continuo.md) · Siguiente: [Paso 1 no lineal](../no-lineal/01-estirado.md) (en sesión nueva)
 
 **Por qué.** Antes de estirar hay que congelar un estado que se pueda comparar: "Trabajar sobre una copia con nombre de versión, nunca sobre el master" y "guardar capas lineales intermedias para poder rehacer sin repetir todo". A partir de aquí todo es irreversible en la práctica (estirado, recortes de altas luces) y el control objetivo se pierde si no hay una referencia.
 
@@ -8,8 +8,8 @@
 
 | Control | Umbral |
 |---|---|
-| Sigue lineal | mediana del orden de 0,001–0,02 (con pedestal puede pasar de 0,01) y ningún estirado en el historial. Los objetivos de fondo 0,10 / 0,15–0,25 son para después de estirar |
-| Color del fondo | medianas R, G y B de cielo limpio parecidas tras SPCC |
+| Sigue lineal | mediana del orden de 0,001–0,02 (con pedestal puede pasar de 0,01) y ningún estirado en el historial. Los objetivos de cielo (SKILL.md, «Niveles») son para después de estirar |
+| Color del fondo | medianas R, G y B de cielo limpio parecidas tras la calibración de color |
 | Canales recortados | % de píxeles a 1 por canal anotado; ningún paso del procesado ha recortado un canal |
 | Solución astrométrica | presente |
 | Estrellas | redondas y sin halos anómalos; FWHM por canal comparable |
@@ -22,7 +22,7 @@
 
 - Solución astrométrica, bits por muestra, si es color, mediana y máximo por canal y número de pasos del historial.
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/lineal.md#lineal-17); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 La carpeta es la real de la versión (junto al master); el nombre del objeto sale de OBJECT, del nombre del master o se pregunta al usuario.
 
@@ -34,7 +34,7 @@ La carpeta es la real de la versión (junto al master); el nombre del objeto sal
 # Estado al final de la fase lineal: <objeto> <versión>
 - Ficheros: <ruta del master lineal guardado>; estrellas lineales: <ruta o "no separadas">; starless: <ruta>; otros (Hα, OIII, HDR, máscaras): <rutas>
 - Datos: <cámara, filtros, tiempo total, combinación prevista (RGB, HOO, Hα+RGB…)>
-- Hecho (según el historial): <gradiente: método y parámetros>; BXT CO; SPCC <filtros/QE>; BXT <valores>; SXT; NXT <valor> sobre <vista>
+- Hecho (según el historial): <gradiente: método y parámetros>; deconvolución de corrección; color <balance por estrellas / SPCC-SFCC>; deconvolución completa <valores>; separación de estrellas; ruido <valor> sobre <vista>
 - Medidas del checkpoint: medianas R/G/B <…>; % recortado por canal <…>; WCS <sí/no>; FWHM por canal <…>
 - Decisiones y avisos: <lo que el usuario eligió, lo que falló o quedó dudoso, lo que no se debe repetir>
 - Siguiente: Paso 1 no lineal (estirado) sobre <vista/fichero>

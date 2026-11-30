@@ -1,6 +1,6 @@
 # Detalle del Paso 1 no lineal: Estirado
 
-[← Ficha del paso](../no-lineal/01-estirado.md) · [Índice](../SKILL.md) · En PixInsight: [Anexo J, detalle](../anexos/J-pixinsight/detalle.md#no-lineal-01)
+[← Ficha del paso](../no-lineal/01-estirado.md) · [Índice](../SKILL.md)
 
 Material de apoyo de la ficha: el porqué, las fuentes y los ajustes que sólo hacen falta cuando la receta no basta. La ficha manda. Los nombres de procesos y la interfaz de cada programa están en su anexo.
 
@@ -10,7 +10,7 @@ Material de apoyo de la ficha: el porqué, las fuentes y los ajustes que sólo h
 
 **Transformación de histograma y visualización automática.** La transformación de histograma (medios tonos) equivale en GHS a b = 1. La visualización automática es sólo eso: la imagen sigue lineal hasta aplicar el estirado. No confundir ver la imagen con haberla estirada.
 
-**GHS en detalle** (el mismo método en PixInsight y en Siril)
+**GHS en detalle** (el mismo método en Siril y en SASpro)
 
 - D del interfaz: D 1 → 1,72; D 2 → 6,39; D 3 → 19,1 (real = e^D − 1). D = 0 no hace nada.
 - b controla la forma: −1 logarítmico (suave, ajustes post-estirado), 0 exponencial, 1 = transformación de histograma, 2–5 hiperbólico (realce focalizado), 5–15 superhiperbólico (primer estirado desde lineal, concentra el contraste en el pico estrecho).
@@ -39,7 +39,7 @@ Material de apoyo de la ficha: el porqué, las fuentes y los ajustes que sólo h
 
 Documentación citada por el PDF: `ghsastro.co.uk/doc/tools/GeneralizedHyperbolicStretch/` y `ghsastro.co.uk/updates/`.
 
-**Estirado adaptativo multiescala: riesgos y clases** (en PixInsight, MAS; en Siril, el estirado por escalas de SirilAstroPilot)
+**Estirado adaptativo multiescala: riesgos y clases** (en Siril, el estirado por escalas de SirilAstroPilot)
 
 - Agresividad alta: más contraste en medios pero más ruido y recorte en bajas luces.
 - Compresión del rango dinámico demasiado alta aplana. No sustituye a la compresión multiescala del rango dinámico (HDR), que va después si aún sobra dinámica.
@@ -51,8 +51,8 @@ Documentación citada por el PDF: `ghsastro.co.uk/doc/tools/GeneralizedHyperboli
 **Capa de estrellas** (se estira en el [Paso 8](../no-lineal/08-estrellas.md), justo antes de recombinar)
 
 - Estirado de estrellas tipo "Star Stretch": `y = 3^A·x / ((3^A − 1)·x + 1)` (A de 0 a 8; 5 por defecto en el script original), saturación por tono y, si se pide, quitar verde. "Color Boost aumenta separación cromática (controlar R:G:B en no saturados, evitar anillos de color). Suprimir verde off salvo dominante real."
-- Objetivo de NOVA: "p90 de la capa en ~0,25 (factor de Star Stretch 1–3, más suave que el 5 por defecto), probando la fuerza con saturación y quitar verde fijos."
-- Alternativa arcsinh que conserva color: `f = asinh(k·L)/asinh(k)/L` con `L = max(RGB)` (k ≈ 5000 para muchas estrellas), saturación ×1,6 alrededor de la media, núcleos saturados neutros; o un estirado arcsinh "hasta que se vean claramente sin hincharse (GHS opcional después)".
+- Objetivo de NOVA (histórico; el de la guía es el de la ficha del Paso 8): "p90 de la capa en ~0,25 (factor de Star Stretch 1–3, más suave que el 5 por defecto), probando la fuerza con saturación y quitar verde fijos."
+- Alternativa arcsinh que conserva color: `f = asinh(k·L)/asinh(k)/L` con `L = max(RGB)` (k 3000 por defecto, 1000 en nebulosas de emisión: ficha del Paso 8), saturación ×1,6 alrededor de la media, núcleos saturados neutros; o un estirado arcsinh "hasta que se vean claramente sin hincharse (GHS opcional después)".
 
 **Lineal o estirada.** Un master lineal con pedestal puede pasar de 0,01 de mediana (nebulosa oscura: 0,0102); uno estirado suele estar por encima de 0,1, de ahí el umbral 0,05 de la ficha.
 

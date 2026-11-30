@@ -6,8 +6,8 @@
 
 **Cuándo sí y cuándo no**
 
-- Recurso si SPCC falló: "aescaffre 0,65 en verde; nosotros preferimos suave".
-- **No en cometas** ("el verde de la coma es emisión real de C₂") ni en zonas de OIII real.
+- Recurso si la calibración de color falló: "aescaffre 0,65 en verde; nosotros preferimos suave".
+- **No** en zonas de OIII real (cometas: abajo).
 - En HOO/SHO, ver la sección de paletas: "en SHO el verde es esperable si domina Hα (no quitarlo todo con SCNR)".
 
 **Alternativa con máscara** (mejor que el SCNR global cuando hay dominante de fondo)
@@ -16,7 +16,6 @@
 - "El tope max(R,B) neutraliza el verde sin volverlo magenta; un recorte píxel a píxel dejó el cielo de una galaxia grande por debajo de neutro (G/R 1,06 → 0,93). No tocar el verde/cian real del objeto (OIII)."
 - Caso nebulosa brillante: "la corrección sin máscara neutralizó el cielo pero volvió verde el núcleo (G/R 0,91 → 1,13, porque su OIII es real); con máscara quedó en 0,92."
 - Fórmula puntual para halos: `G = máx(G, mín(R,B))`.
-- En la normalización de banda estrecha: quitar verde interno `G = min(G, (R+B)/2)`, "no en HOO".
 - En nebulosa oscura: quitar verde con `G − 0,85·max(0, G − max(R,B))`.
 - SCNR invertido (invertir, SCNR suave, invertir) para halos verdes o azules.
 - **Protege las estrellas:** quitar verde vacía el amarillo de las estrellas (sobre todo el centro de las pequeñas). Hacerlo sobre la starless o con máscara de estrellas, sólo donde haga falta. Estrellas magenta: mejor estrellas de RGB que tapar el síntoma.
@@ -24,6 +23,6 @@
 
 **Cometas: el verde de la coma es real** (emisión del C2). SCNR o quitar verde, nunca sobre la coma: sólo sobre las estrellas o el fondo, con una máscara que deje fuera coma y cola ([Anexo D](../anexos/D-flujos-por-tipo-objeto.md#cometas)).
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/no-lineal.md#no-lineal-03); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Control.** G/R del cielo después de SCNR ≈ 1,00 (±0,03). Comprobar que el OIII del objeto sigue verde-azulado, que las estrellas no han virado a magenta y que las amarillas siguen amarillas. En el fondo, medir antes y después en un ROI de cielo limpio.

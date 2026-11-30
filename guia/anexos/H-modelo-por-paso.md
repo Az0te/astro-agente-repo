@@ -1,6 +1,8 @@
-# Anexo H. Modelo por paso: rápido o potente
+# Anexo H: Modelo por paso: rápido o potente
 
-Sólo hace falta si la plataforma ofrece varios modelos o niveles de razonamiento y nadie ha elegido ya el modelo (el módulo PiAstroPilot y PiAstroPilot Lite en «auto (pesos N)» lo eligen solos: entonces no preguntar por N). Con un modelo local no aplica.
+[← Índice](../SKILL.md) · Anterior: [Anexo G: Glosario](G-glosario.md) · Siguiente: [Índice](../SKILL.md)
+
+Sólo hace falta si la plataforma ofrece varios modelos o niveles de razonamiento y nadie ha elegido ya el modelo (el chat de SetiAstroPilot en «auto (pesos N)» lo elige solo: entonces no preguntar por N). Con un modelo local no aplica.
 
 Cada paso se puede hacer con un modelo **rápido** (más barato) o uno **potente**. El % de cada paso es la calidad del rápido respecto al potente haciendo ese paso, **medida con Claude** (Sonnet 5.5 frente a Opus 5.5; nebulosa dual band, noviembre de 2026; rúbrica de 40 puntos: exactitud, completitud, verificación y utilidad).
 

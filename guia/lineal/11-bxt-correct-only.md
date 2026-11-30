@@ -2,7 +2,7 @@
 
 [← Índice](../SKILL.md) · Anterior: [Paso 10: Combinación RGB / NB](10-combinacion-rgb-nb.md) · Siguiente: [Paso 12: Calibración de color](12-spcc.md)
 
-**Por qué.** "**Correct Only** corrige astigmatismo, coma, desenfoque de guiado, FWHM distinta por canal y aberración cromática sin tocar lo no estelar. Mejora las estrellas que mide SPCC.". Se hace **antes de SPCC** porque SPCC mide el color de las estrellas: si las estrellas están deformadas y con halos cromáticos, la calibración se hace sobre un perfil equivocado. Y se hace en **lineal**, porque la deconvolución sólo tiene sentido sobre datos sin estirar.
+**Por qué.** "**Correct Only** corrige astigmatismo, coma, desenfoque de guiado, FWHM distinta por canal y aberración cromática sin tocar lo no estelar. " Se hace **antes de la calibración de color** porque ésta mide el color de las estrellas: si las estrellas están deformadas y con halos cromáticos, la calibración se hace sobre un perfil equivocado. Y se hace en **lineal**, porque la deconvolución sólo tiene sentido sobre datos sin estirar.
 
 **Qué corrige y qué no**
 
@@ -20,12 +20,11 @@
 
 **Diagnóstico previo (¿hace falta halos negativos?)**
 
-- "En nebulosa de emisión y reflexión los FWHM por canal (R 4,4 / G 3,7 / B 4,0 px) indicaban que habría servido."
 - Con la FWHM por canal medida (en una nebulosa de emisión y reflexión R 4,4 / G 3,7 / B 4,0 px) no había blue bloat y se usó halos 0,00.
 - Regla: "Usar −0,30 sólo si hay blue bloat y comprobar anillos oscuros al 100 % alrededor de estrellas brillantes".
 
 **Astrometría.** BXT puede eliminar la solución astrométrica de la imagen (aescaffre) o conservarla, según la versión: comprobarla tras BXT en vez de suponer. Si se ha perdido, volver a resolver (Paso 8), sin copiar soluciones.
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/lineal.md#lineal-11); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Control.** Comparar el perfil de una estrella brillante antes/después (FWHM por canal más parecido, sin anillos). Ringing = 0 (contar cambios de signo de la derivada del perfil radial con amplitud > 0,01; ver [Anexo B](../anexos/B-checklist-entrega.md)). Solución astrométrica presente antes de seguir.

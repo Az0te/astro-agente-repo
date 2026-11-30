@@ -19,7 +19,7 @@
 
 | Requisito | Detalle |
 |---|---|
-| Solución astrométrica | Sin ella falla: "The image has no valid astrometric solution" |
+| Solución astrométrica | Sin ella falla |
 | Datos lineales | "SPCC sólo sobre datos lineales. Nunca calibrar una imagen ya estirada" |
 | Curvas de cámara y filtros | Cargar las curvas por su nombre desde la base de filtros del programa. Los nombres de filtro y QE de cada equipo están en el perfil |
 | Sin curvas indicadas | Calibrar sin indicar las curvas usa curvas genéricas, no las de la cámara |
@@ -28,7 +28,7 @@
 | Mono | Curva QE real del sensor y los filtros de la rueda. Si el sensor no está en la base (p. ej. KAF-11000), «Ideal QE curve» y los filtros reales (Astrodon: «Astrodon E-series R/G/B» o «I-series»); decirlo en el informe |
 | Narrowband | No se calibra por estrellas: es paleta. Sólo el modo banda estrecha de la fotométrica, con longitud de onda y ancho de cada filtro, cuando un dual band va solo |
 
-**Filtro Triband (Antlia Triband RGB).** Es antipolución y de banda estrecha (tres bandas de 20–35 nm). **Si es la única imagen (galaxia o nebulosa), se procesa como RGB**, también el color: banda ancha con las curvas RGB de la cámara, que es lo que hace `calibrarColor` por defecto (Rafael, 13 nov 2026). Sólo cuando se combina con otros datos se calibra con sus bandas (656/30, 501/35, 496/35 nm y la QE del sensor): `calibrarColor(vista, { triband: "estrecha" })`.
+**Filtro Triband (Antlia Triband RGB).** Es antipolución y de banda estrecha (tres bandas de 20–35 nm). **Si es la única imagen (galaxia o nebulosa), se procesa como RGB**, también el color: banda ancha con las curvas RGB de la cámara, que es lo que hace `calibrarColor` por defecto. Sólo cuando se combina con otros datos se calibra con sus bandas (656/30, 501/35, 496/35 nm y la QE del sensor): en Siril, `calibrarColor` con `banda_estrecha` en nm (`{"rwl":656,"rbw":30,"gwl":501,"gbw":35,"bwl":496,"bbw":35}`); SASpro no calibra por bandas (`calibrarColor` se niega con banda estrecha): decirlo en el dossier.
 
 **Si la fotométrica falla.** El balance por estrellas de arriba. SCNR ("SCNR como recurso (aescaffre 0,65 en verde; nosotros preferimos suave)") no es una alternativa a la calibración: es un recurso estético posterior.
 
@@ -36,7 +36,7 @@
 
 1. **Cámara sin curvas en la base de filtros** (muchas DSLR): calibración fotométrica sin curvas (PCC), que sólo necesita el catálogo de estrellas. No usar las curvas de otra cámara "parecida".
 2. **Catálogo inaccesible** (sin internet, servidor caído): el catálogo instalado en local si lo hay.
-3. **Ni catálogo ni curvas:** el balance por estrellas de arriba: neutralizar el fondo (cada canal a la misma mediana del cielo, medida en las celdas más oscuras) y equilibrar el blanco con el color medio de las estrellas no saturadas (o de las zonas brillantes de una galaxia espiral grande). Se aplica en lineal, con deshacer, y se dice en el informe que no es la fotométrica que pidió. De media las estrellas de campo son algo amarillentas, así que el blanco queda un poco más frío que con SPCC. Comprobar la dispersión de color de las estrellas y la dominante del cielo después.
+3. **Ni catálogo ni curvas:** el balance por estrellas de arriba (o, en una galaxia espiral grande, el blanco de sus zonas brillantes). Se aplica en lineal, con deshacer, y se dice en el informe que no es la fotométrica que pidió. De media las estrellas de campo son algo amarillentas, así que el blanco queda un poco más frío que con SPCC. Comprobar la dispersión de color de las estrellas y la dominante del cielo después.
 
 Lo que no se hace en ningún caso es ajustar el color a ojo, ni copiar la calibración de otra foto.
 
@@ -45,7 +45,7 @@ Lo que no se hace en ningún caso es ajustar el color a ojo, ni copiar la calibr
 - Se pasa al apilado del cometa con las mismas ganancias por canal, porque los dos salen de los mismos fotogramas. Si se normalizaron distinto, con un ajuste lineal sobre la cabeza.
 - Nunca se calibra con un fotograma suelto: el resto de la secuencia queda sin calibrar.
 
-**Cómo hacerlo:** en SASpro, [Anexo K](../anexos/K-saspro.md); en Siril, [Anexo I](../anexos/I-siril.md); en PixInsight, [Anexo J](../anexos/J-pixinsight/lineal.md#lineal-12).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Dónde neutralizar.** Sobre la **starless lineal** (la que se va a estirar) y midiendo en las mismas celdas que mide el estirado: hecho sobre la imagen con estrellas antes de separarlas, la dominante vuelve al estirar la starless. Las funciones de estirado lo hacen solas por defecto (desplazamiento aditivo, no cambia el objeto). Una dominante azul o roja no se arregla con SCNR, que sólo quita verde.
 

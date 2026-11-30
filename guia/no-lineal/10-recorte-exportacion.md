@@ -7,7 +7,7 @@
 **Antes de exportar**
 
 - "Recortes a 100 % en fondo, núcleo de la estrella más brillante y zona de nebulosa; % de píxeles saturados; controles objetivos de arriba; comparar con la versión anterior (diferencias por zonas)."
-- "Guardar cada versión con nuevo nombre: 32 bits con astrometría (XISF o FITS), TIFF 16 bits, JPG y capas separadas (nebulosa sin estrellas y estrellas). Guardar también capas lineales intermedias (incluida la HDR y sus máscaras)."
+- "Guardar cada versión con nuevo nombre: 32 bits con astrometría (FITS en Siril, XISF en SASpro), TIFF 16 bits, JPG y capas separadas (nebulosa sin estrellas y estrellas). Guardar también capas lineales intermedias (incluida la HDR y sus máscaras)."
 - Antes de exportar JPG/TIFF para web o impresión: **convertir a sRGB** (perfil incrustado), para que los colores se vean igual fuera del programa. Redimensionar sólo al final.
 
 **Limpieza cosmética** (antes de exportar; lámina «nettoyage cosmétique»). Revisar al 100–200 % y corregir sólo artefactos **confirmados**, nunca estructuras reales: píxeles calientes o fríos sueltos, trazas de satélite o avión que sobrevivieron al rechazo, cósmicos, motas de polvo (donuts), bordes de integración, restos de la separación de estrellas (agujeros oscuros, cuadrados) y costuras de mosaico. Antes de tocar, confirmar que no es real: una galaxia pequeña lejana o un nudo de nebulosa no se borran. Corregir con máscara y en local, comparar antes y después y anotarlo en el dossier. "Mejor un ligero residuo que una estructura borrada."
@@ -19,7 +19,7 @@
 - Guardar sin historial pierde los parámetros: anotarlos en el dossier.
 - Recortar, remuestrear o girar puede conservar, ajustar o perder la astrometría según el programa y su versión: comprobarla después de cada transformación.
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/no-lineal.md#no-lineal-10); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Control.** Conversión a sRGB sin recortes nuevos (≤ 0,05 %); versión neutra guardada junto a la elegida; abrir el JPG/TIFF exportado en un visor externo y comparar con el programa (si cambia, el ICC no está incrustado). Comprobar dimensiones y que el recorte no deja bordes negros ni bandas de máscara.
 

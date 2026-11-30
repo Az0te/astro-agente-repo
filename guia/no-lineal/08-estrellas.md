@@ -39,13 +39,11 @@ Cuanto más oscurece `mtf`, más se reducen. Como mucho **dos pasadas**. Control
 
 **Tamaños distintos por filtro o canal** (mono con varios filtros, o deconvolución sólo en la luminancia): al combinar salen anillos de color o negros alrededor de las estrellas. Igualar antes de combinar: deconvolución en todos los canales (o en la imagen color entera) y, si un canal sigue con estrellas mayores, reducirlas en ese canal.
 
-**Extracción en no lineal** (evita halos hinchados): clon antes de separar → separación lineal para la starless → estirar la starless → aplicar al clon **exactamente el mismo estirado** → separar con `unscreen` sobre el clon → estrellas listas para screen.
-
-**Extraer la capa por screen inverso**
+**Extraer la capa por screen inverso** (evita halos hinchados)
 
 - Cuándo: hay imagen con estrellas y starless **con el mismo estirado** y hace falta la capa de estrellas sin repetir la separación (tras retocar la starless, o para rehacer la capa de otra versión).
 - Por qué: es la inversa exacta de la recombinación por screen; separar y recombinar devuelve la imagen original.
-- Cómo: mismo método (screen o suma) que se usará al recombinar. Si los estirados no coinciden, salen halos o agujeros: no usarla.
+- Cómo: mismo método (screen o suma) que se usará al recombinar. Si los estirados no coinciden, salen halos o agujeros: no usarla. Secuencia: clon antes de separar → separación lineal para la starless → estirar la starless → aplicar al clon **exactamente el mismo estirado** → `unscreen` sobre el clon.
 
 **Estrellas de banda estrecha** (si no hay RGB): R = 0,5·Hα + 0,5·SII, G = 0,3·Hα + 0,7·OIII, B = OIII (sin SII: R = Hα). Color plausible, no fotometría.
 
@@ -58,6 +56,6 @@ Cuanto más oscurece `mtf`, más se reducen. Como mucho **dos pasadas**. Control
 
 **Cometas.** La capa de estrellas sale del **apilado de estrellas** (alineado en estrellas), separándolas allí. No se saca del apilado del cometa, donde son trazos o restos. En ese apilado, en cambio, sí hay que quitar los restos de estrellas, con una máscara que proteja núcleo y coma. Se estira por separado del cometa ([Anexo D](../anexos/D-flujos-por-tipo-objeto.md#cometas)).
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/no-lineal.md#no-lineal-08); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Control.** Tamaño y saturación conseguidos frente a los pedidos (×1,2 / ×1,5 y ×1,1 / ×1,2); fondo negro (mediana ≈ 0 tras el suelo); p90 de los píxeles de estrella (> 0,005) ≥ 0,08 (0,08–0,13 con el estirado propio de estrellas, más con el mismo estirado que la starless); `pix_estrella_pct` (píxeles con luminancia > 0,02) ≥ 0,3 % en campos con estrellas: por debajo, la capa está casi vacía y la final saldrá sin estrellas (galaxia grande procesada por un modelo local, nov 2026); `no_cumple` vacío; sin manchas de residuos ni anillos de color; máximo < 0,98; halos residuales revisados al 200–400 % en zonas brillantes.

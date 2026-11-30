@@ -11,7 +11,6 @@
 
 **Máscaras de estrellas**
 
-- Subir el umbral de ruido para no coger ruido, subir la escala para incluir estrellas grandes, subir los medios y bajar algo el truncado para proteger centros grandes, subir el suavizado para cubrir halos de forma uniforme.
 - Máscara de luminancia (protege el fondo) menos (máscara de estrellas + mapa de estructuras con estrellas agrandadas por dilatación morfológica y suavizadas quitando las escalas 1–3).
 - Para inyección de Hα: "clipLow 0,04–0,08"; "sin máscara el fondo se vuelve rojo".
 - **Mejor de partida: la capa de estrellas de la separación** (Paso 15 lineal o extracción en no lineal), binarizada o con su luminancia, agrandada un poco y suavizada. La detección de estructuras se deja las estrellas grandes y brillantes; la capa de estrellas no (astroimagetw). Sirve en cualquier programa que separe estrellas.
@@ -47,6 +46,6 @@
 
 - Conclusión de las pruebas: **en galaxias estiradas, la máscara de luminancia con gamma no protege el núcleo** : lo brillante sigue recibiendo buena parte del efecto. **La máscara de fondo para contraste local sí lo protege.** En otros objetos, que decidan las medidas (fuga y diferencia cielo/brillante), no el nombre de la máscara.
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/no-lineal.md#no-lineal-04); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Control.** Ver la máscara con visualización automática y comprobar que cubre lo que debe: núcleo protegido, fondo incluido, estrellas cubiertas si el proceso las daña. "Si hay que contenerlas, atenuar brillo en vez de erosionar." Revisar bordes de máscara (escalones, halos, costuras de color) en la imagen final, no sólo en la máscara.

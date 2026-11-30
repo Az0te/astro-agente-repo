@@ -24,12 +24,10 @@
 
 > **Compatibilidad:** lights y calibración con la misma ganancia, offset, modo de lectura, binning, temperatura, driver, programa de captura y formato de archivo.
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/lineal.md#lineal-02); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 La revisión avisa en `no_cumple` de lights sin flats de su filtro en su noche, sin dark de su exposición, con gain u offset mezclados o con flats de otro telescopio. La biblioteca de darks suele estar fuera de la carpeta del objeto: indicarla aparte.
 
-Comprobado con una nebulosa dual band (nov 2026; 11 grupos en 10 noches, 1147 ficheros). Detectó que los lights Hα/OIII del 12-9 y del 14-9 no tienen flats de ese filtro en su noche (sí del 20-9, 24-9 y 25-9).
+Comprobado en una nebulosa dual band (nov 2026): detectó lights sin flats de su filtro en dos noches.
 
-**Historial.** Para comprobar que un master contiene realmente una integración y con cuántos subs, se lee su historial: sin ningún paso de integración, el master no ha pasado por el apilado (o se guardó sin historial): revisar el preprocesado.
-
-**Control.** Un master sin integración en su historial no ha pasado por el preprocesado completo. Número de subs integrados por grupo: se lee del log del preprocesado (Anexo C).
+**Control.** Un master sin integración en su historial no ha pasado por el preprocesado completo. Número de subs integrados por grupo: se lee del log del preprocesado.

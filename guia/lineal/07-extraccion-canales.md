@@ -10,7 +10,7 @@
 - **Sin SCNR, sin SPCC ni balance de blancos** (el modelo usa la respuesta bruta del sensor).
 - Canales sin saturar.
 - Perfil de cámara correcto.
-- Flats con 'Separate CFA flat scaling factors' (conserva la escala relativa de cada canal).
+- Flats calibrados conservando la escala relativa de cada canal CFA (si el programa iguala los canales del flat, decirlo: cambia los coeficientes de la desmezcla; Siril: `apilarCandidatos` calibra con `-equalize_cfa`, decirlo en el informe y comprobar los ratios G/R y B/R).
 
 **Coeficientes QE del IMX571 (ASI2600MC)**
 
@@ -23,7 +23,7 @@
 
 El Antlia Hα/OIII 5 nm no deja pasar Hβ ni SII.
 
-**Emulación para el Antlia HO** (DBXtract es un script; la guía usa esta emulación). Restar a cada canal su fondo (mediana/moda de cielo limpio tras corregir el gradiente) y resolver por mínimos cuadrados las 3 ecuaciones con 2 incógnitas (sistema bien condicionado, número de condición 1,4). Con R, G, B ya sin pedestal:
+**Emulación para el Antlia HO** (modelo de DBXtract). Restar a cada canal su fondo (pedestales pR, pG, pB = mediana de un trozo de cielo limpio tras corregir el gradiente) y resolver por mínimos cuadrados las 3 ecuaciones con 2 incógnitas (sistema bien condicionado, número de condición 1,4). Con R, G, B ya sin pedestal:
 
 - `Ha = 1.2563*R - 0.0293*G - 0.0460*B`
 - `OIII = -0.1378*R + 0.8370*G + 0.4542*B`
@@ -33,14 +33,7 @@ Recortar a ≥ 0 **sólo al final** y vigilar sobre-restas (zonas negras) en se�
 
 **Limitación del modelo:** "supone sólo rayas. El continuo que entra por las bandas de 5 nm (estrellas, nebulosa de reflexión, galaxias) también se reparte como 'Hα' y 'OIII': restar después el continuo con la RGB (sustracción de continuo) y, en objetos de reflexión como una nebulosa de emisión y reflexión, no interpretar ese 'OIII' como emisión."
 
-**Una imagen por raya, con pedestal restado**
-
-- Una imagen por raya; los pedestales (pR, pG, pB) se miden antes como mediana de un trozo de cielo limpio.
-- Ejemplo Hα: `1,2563·(R−pR) − 0,0293·(G−pG) − 0,0460·(B−pB)` en una imagen nueva en gris.
-
-OIII igual, con `−0,1378·(R−pR) + 0,8370·(G−pG) + 0,4542·(B−pB)`.
-
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/lineal.md#lineal-07); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Otros filtros dual band (S2O3, S2Hb).** La desmezcla lee el filtro de la palabra clave FILTER (o se le indica) y resuelve las dos rayas con la tabla QE de arriba por mínimos cuadrados. Con HaO3 da los mismos coeficientes de arriba:
 - S2O3: `SII = 1.3602·R − 0.0300·G − 0.0530·B` y `OIII = −0.1780·R + 0.8377·G + 0.4562·B`.
@@ -48,32 +41,7 @@ OIII igual, con `−0,1378·(R−pR) + 0,8370·(G−pG) + 0,4542·(B−pB)`.
 
 Da una imagen por raya. El control de ratios sólo se aplica con Hα: con SII la zona más roja es OIII o continuo.
 
-**Orden: desmezclar pronto (medido).** nebulosa dual band (nov 2026), 3 masters OSC dual band alineados y recortados. Se aplicaron las mismas operaciones (gradiente polinómico, BXT correct only y NXT 0,50) en dos órdenes:
-- A: desmezclar primero (esta guía).
-- B: estilo DBXtract (procesar en color y desmezclar al final).
-
-Resultados, medidos en la nebulosa, sin estrellas (binado ×8 por mediana) y frente a la desmezcla en bruto:
-- Señal conservada: igual en A y B (66–81 % según la raya; la diferencia con el bruto es la misma en las dos).
-- Detalle conservado: correlación de 0,97 a 0,997 con el bruto, igual en A y B.
-- Señal/ruido: igual en SII y Hβ. En OIII es algo mejor con A: 14,8 frente a 13,5 en HaO3 y 10,1 frente a 9,8 en S2O3. NXT limpia mejor una raya en mono que el color que luego se desmezcla.
-
-Se mantiene desmezclar en el Paso 7.
-
-**¿Y la rutina OSC completa antes de desmezclar? (medido, nebulosa dual band, nov 2026).** Se compararon dos rutinas sobre los tres dual band alineados, con BXT 0,45/0,30, StarX y NXT 0,50 en ambas:
-- B, rutina OSC: gradiente → BXT correct only → SPCC narrowband en color (Hα 656/5, OIII 501/5…) → BXT → StarX → NXT → desmezclar al final.
-- A, esta guía: desmezclar → gradiente → BXT correct only → SPCC narrowband sobre cada pareja de rayas compuesta en RGB → BXT → StarX → NXT.
-
-Resultados, señal/ruido de la nebulosa (A / B):
-- Hα: 26,7 / 28,0. OIII del HaO3: 23,5 / 20,4. SII y Hβ: iguales.
-- Detalle: igual.
-- Coherencia OIII entre filtros (correlación HaO3 frente a S2O3): 0,968 / 0,954.
-
-Conclusiones:
-- **SPCC narrowband sobre las rayas ya desmezcladas apenas cambia nada** (factores 0,99, 0,92 y 0,89): los coeficientes QE de la desmezcla ya las dejan en unidades comparables.
-- Hecho antes de desmezclar, SPCC cambia los canales 0,74–0,86 y la desmezcla con los coeficientes brutos deja de ser exacta.
-- **SPCC no iguala filtros distintos.** El SII del S2O3 (3 nm) sale a 0,61 del S2Hb (5 nm) en bruto, 0,63 en A y 0,58 en B. Eso lo iguala el ajuste lineal entre canales al combinar (Paso 10), no el color.
-
-Se mantiene desmezclar pronto y SPCC sólo en el RGB.
+**Orden: desmezclar pronto (medido, nebulosa dual band, nov 2026).** Frente a procesar en color y desmezclar al final, con las mismas operaciones: misma señal y detalle; OIII algo mejor desmezclando antes (señal/ruido 14,8 frente a 13,5), porque la reducción de ruido limpia mejor una raya en mono. La calibración fotométrica de las rayas ya desmezcladas apenas cambia nada (factores 0,89–0,99: los coeficientes QE ya las dejan comparables); hecha antes de desmezclar, cambia los canales 0,74–0,86 y la desmezcla deja de ser exacta. Tampoco iguala filtros distintos (SII de 3 nm frente a 5 nm): eso lo hace el ajuste lineal del Paso 10. Se mantiene desmezclar pronto y calibrar el color sólo en el RGB.
 
 **Dónde están los mejores datos (nebulosa dual band).** Señal/ruido de la nebulosa (binado ×8):
 - SII: 9,2 del S2Hb frente a 6,1 del S2O3.
@@ -85,4 +53,4 @@ Las dos medidas de una misma raya coinciden (correlación 0,92 en SII y 0,95 en 
 
 Hay que medirlo en cada proyecto: la herramienta dice si compensa.
 
-**Control.** Ratios G/R y B/R en una zona de Hα ≈ 0,14 y 0,05. Comparar con DBXtract si el usuario lo lanza. Revisar que no hay zonas negras por sobre-resta y que el OIII no está lleno de continuo (comparar con la R de la RGB).
+**Control.** Ratios G/R y B/R en una zona de Hα ≈ 0,14 y 0,05. Revisar que no hay zonas negras por sobre-resta y que el OIII no está lleno de continuo (comparar con la R de la RGB).

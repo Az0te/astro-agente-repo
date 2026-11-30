@@ -17,13 +17,12 @@ Resúmenes y referencias usados para escribir esta guía. Todo el contenido est�
 - Nitidez no lineal: https://ssr.app.astrobin.com/forum/topic/175861/what-is-your-preferred-way-of-non-linear-sharpening
 - DBXtract (Raúl Hussein), documentación y tabla de QE del IMX571: https://dbxtract.astrocitas.com/DBXtract.html
 - Halos púrpura con PixelMath: https://discuss.pixls.us/t/removing-purple-star-halos-in-siril-using-pixel-math/28617
-- VeraLux HyperMetric Stretch (Riccardo Paterniti, 2025; scripts de Siril, GPL-3.0-or-later): **solo como inspiración** del estirado hiperbólico en luminancia que conserva el color (`hiperbolico.py`, `esHiperbolico` en `estirado.js`). No se ha copiado su código, ni su estructura ni sus constantes: la curva es la hiperbólica generalizada de GHS, y el cielo objetivo se busca igual que en los demás estirados de la guía. En la comparativa del 22 nov 2026 el script original se ejecutó fuera del repositorio, solo como referencia.
+- VeraLux HyperMetric Stretch (Riccardo Paterniti, 2025; scripts de Siril, GPL-3.0-or-later): **solo como inspiración** del estirado hiperbólico en luminancia que conserva el color (`hiperbolico.py`, que importan las herramientas de Siril y de SASpro). No se ha copiado su código, ni su estructura ni sus constantes: la curva es la hiperbólica generalizada de GHS, y el cielo objetivo se busca igual que en los demás estirados de la guía. En la comparativa del 22 nov 2026 el script original se ejecutó fuera del repositorio, solo como referencia.
 
-## PixInsight
+## Fuentes escritas para PixInsight (técnicas trasladadas a Siril y SASpro)
 
 - pixinsight.com.ar (ejemplos en español): Joyero/HDRComposition (https://pixinsight.com.ar/es/processing-examples/jewel-box-42.html), M42 (…/m42-50.html), MaskedStretch y centros de estrellas (…/maskedstretch-stars-sores-28.html), M101 y NGC 6960 reducción de halos azules (…/m101-blue-halos-reduction-31.html, …/ngc6960-blue-halos-reduction-27.html), Protegiendo fondo y estrellas (…/mask-background-stars-35.html), vdBH 15 reflexión (…/vdbh-15-37.html). Índice: https://pixinsight.com.ar/es/
 - Foro PixInsight, hilo HDR Composition Script (pág. 2, saturación desigual por canal en OSC): https://pixinsight.com/forum/index.php?threads/hdr-composition-script.870/page-2
-- Astrónomo.org, recopilación de scripts y trucos de PixInsight: https://www.astronomo.org/foro/index.php?topic=33224.0
 - Bernd Landmann, "Preprocessing of Raw Image Data with PixInsight" (rev. 4 nov 2025, PI 1.9.3 / WBPP 2.8.9): https://pixinsight.com/forum/index.php?threads/guide-to-preprocessing-of-raw-data-with-pixinsight.11547/
 - Urban Astrophotography, PixInsight pre-processing: https://urbanastrophotography.com/pixinsight-guide-pre-processing/
 - Astrocamp, processing improvements: https://astrocamp.eu/en/processing-improvements-in-pixinsight-workflow/
@@ -33,12 +32,9 @@ Resúmenes y referencias usados para escribir esta guía. Todo el contenido est�
 - AstroBin, Star Halo Removal In PixInsight: https://ssr.app.astrobin.com/forum/topic/89830/star-halo-removal-in-pixinsight
 - AutoPalette Studio (Raúl Hussein), documentación: https://dbxtract.astrocitas.com/AutoPaletteStudio.html; fórmulas leídas del script instalado v1.2.0 (ago 2026).
 - NarrowbandNormalization (Blanshan y Cranfield): https://www.cosmicphotons.com/pi-modules/narrowbandnormalization/ y la documentación instalada en PixInsight.
-- MAS: https://www.martinkaessler.com/multiscale-adaptive-stretch-in-pixinsight/
 - PixInsight, Dynamic Range and Local Contrast: https://pixinsight.com/tutorials/NGC7023-HDR/
-- MARS DR2 / MGC: https://app.astrobin.com/forum/topic/242060/mars-dr2-release-for-pixinsight-msgc
 - PhotometricContinuumSubtraction (repositorio caído): https://ssr.app.astrobin.com/forum/topic/138868/new-script-photometriccontinuumsubtraction-pixinsight
 - AstroBin, gradiente en M31 que GraXpert no quitó (jul 2026; MGC/DBE como alternativa): https://app.astrobin.com/forum/topic/245723/weird-gradient-i-cant-remove-through-pixinsight-m31
-- GraXpert, script para PixInsight (carpeta temporal, siempre IA, suavizado gaussiano del modelo): https://ideviceapps.de/graxpert-script.html
 
 ## Siril
 
@@ -47,7 +43,7 @@ Resúmenes y referencias usados para escribir esta guía. Todo el contenido est�
 ## Herramientas comunes (GraXpert, RC-Astro)
 
 - GraXpert, documentación (algoritmos: muestras con sigma-clipping, RBF/splines/kriging, fórmulas de sustracción y división): https://graxpert.com/docs/ (casi todo sin escribir; lo útil está en la página "Algorithms")
-- GraXpert 4.0.0, ayuda de la línea de comandos (`-cli -cmd background-extraction -h` y `-cmd denoising -h`) y `Toolbox/GraXpertLib.jsh` de PixInsight, leídos en oct 2026.
+- GraXpert 4.0.0, ayuda de la línea de comandos (`-cli -cmd background-extraction -h` y `-cmd denoising -h`), leída en oct 2026.
 - RC-Astro, BlurXTerminator 2.0/AI4 release: https://www.rc-astro.com/?p=30720
 - RC-Astro, StarXTerminator usage notes: https://www.rc-astro.com/?p=1781
 - RC-Astro, manual de NoiseXTerminator 2 / AI3 para PixInsight (separación de color y de frecuencias, valores de partida): https://www.rc-astro.com/noisexterminator-2-ai3-user-manual-pixinsight/
@@ -55,6 +51,8 @@ Resúmenes y referencias usados para escribir esta guía. Todo el contenido est�
 
 ## Otros agentes y guías con IA (código abierto)
 
-- aescaffre/pixinsight-mcp (Alain Escaffre, licencia MIT; revisado hasta el commit db5b1e2 del 30 may 2026): https://github.com/aescaffre/pixinsight-mcp — `.claude/skills/pixinsight-pipeline/` (SKILL.md, pjsr-gotchas, processing-knowledge, xterminator-tools, ghs-stretch), `agents/target-taxonomy.json`, `agents/ops/quality-gates.mjs`, `agents/llm/repair-policies.mjs` y `agents/llm/prompts/` (ha-integration, star-policy, rgb-cleanliness, composition, aesthetic-critic). Lecciones de la Burbuja, M81/M82, NGC 891, M27, M97, Abell 2151…
+Atribución: las primeras versiones de esta guía partieron de pixinsight-mcp de Alain Escaffre (MIT).
+
+- aescaffre/pixinsight-mcp (Alain Escaffre, licencia MIT; revisado hasta el commit db5b1e2 del 30 may 2026): https://github.com/aescaffre/pixinsight-mcp — `.claude/skills/pixinsight-pipeline/` (SKILL.md, processing-knowledge, xterminator-tools, ghs-stretch), `agents/target-taxonomy.json`, `agents/ops/quality-gates.mjs`, `agents/llm/repair-policies.mjs` y `agents/llm/prompts/` (ha-integration, star-policy, rgb-cleanliness, composition, aesthetic-critic). Lecciones de la Burbuja, M81/M82, NGC 891, M27, M97, Abell 2151…
 - measurethepixels/NOVA (Jeff Henry, licencia MIT; revisado el commit f7ff0d8 del 21 oct 2026): https://github.com/measurethepixels/nova — `nas_server/handbook_content*/` (artículos con evidencia medida: separación lineal de estrellas, HDR de núcleo, reducción de halos, verde del cielo, neutralización de fondo, saturación, curvas, contraste local, dual band, selección de subs). Pipeline para Seestar S50; tomar sus valores como punto de partida, no como óptimos.
-- pixinsight-mcp (Alain Escaffre, MIT; fork en github.com/Az0te/pixinsight-mcp), v0.4–0.5 (8–11 nov 2026): `.claude/skills/pixinsight-pipeline/reference/processing-knowledge.md` y `pjsr-gotchas.md`, `research/pixinsight-1.9-techniques.md` (mínimos relativos, matriz operación → medidas, núcleo blanco, gradiente en unidades estiradas, MAS en galaxias, nombres de parámetros de NXT).
+- pixinsight-mcp (Alain Escaffre, MIT; fork en github.com/Az0te/pixinsight-mcp), v0.4–0.5 (8–11 nov 2026): `.claude/skills/pixinsight-pipeline/reference/processing-knowledge.md` y `research/pixinsight-1.9-techniques.md` (mínimos relativos, matriz operación → medidas, núcleo blanco, gradiente en unidades estiradas, MAS en galaxias).

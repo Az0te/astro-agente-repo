@@ -28,7 +28,7 @@
 - Las herramientas de la guía trabajan sobre copias, así que el historial de la imagen final sólo tiene lo aplicado sobre ella: el resto de la cadena sale del resultado de cada herramienta (imagen de entrada, imagen nueva, parámetros y medidas). Reconstruirla con eso y decir de dónde sale cada paso.
 - Revisión crítica: mirar la imagen antes de puntuar, nunca puntuar sin verla. La previa en JPG entera y recortes al 100 % (mínimo: el centro del objeto, una esquina con estrellas y la estrella más brillante). Leer cada JPG y puntuar con lo que se ve; si algo no se puede juzgar en el JPG, decirlo.
 
-**Cómo hacerlo:** en PixInsight, [Anexo J](../anexos/J-pixinsight/no-lineal.md#no-lineal-11); en Siril, [Anexo I](../anexos/I-siril.md).
+**Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
 **Al terminar.** Proponer añadir a `perfil.md` las preferencias nuevas del usuario (qué versión eligió y por qué) y a la guía lo aprendido que sirva para cualquiera, sin datos personales.
 

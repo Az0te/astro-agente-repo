@@ -9,7 +9,7 @@ Copia este fichero como `perfil.md` y rellénalo. El agente lo lee antes de proc
 - Escala de muestreo: _(″/px nativa y con drizzle si lo usas)_
 - Montura:
 - Filtros: _(sin filtro, dual band Hα/OIII, tribanda, LRGB, banda estrecha… y su anchura)_
-- Particularidades: _(p. ej. ventana UV/IR-cut de serie → qué curvas usar en SPFC/SPCC)_
+- Particularidades: _(p. ej. ventana UV/IR-cut de serie → qué curvas usar en la calibración de color)_
 
 ## Cielo
 - Tipo de cielo: _(ciudad / periurbano / oscuro; Bortle aproximado)_
@@ -24,17 +24,16 @@ Copia este fichero como `perfil.md` y rellénalo. El agente lo lee antes de proc
 - Masters: _(carpeta donde guardas los masters de cada objeto)_
 - Carpeta de cada versión: _(p. ej. `<objeto>/<objeto>_v1/`, nunca sobrescribir)_
 
-## PixInsight
-- Ruta de instalación: _(sólo si no es la de por defecto)_
-- SPCC/SPFC: nombres de los filtros y de la curva QE en la base de PixInsight (`filters.xspd`; `pxFilterNames()` los lista) para cada configuración (sin filtro, dual band…), y longitud de onda y ancho de los filtros de banda estrecha
-- MGC: ruta de la base MARS (`.xmars`) y ajustes preferidos (escala, separación, suavizado)
-- Valores preferidos de BXT, NXT y SXT
-- Módulos de terceros: _(BlurXTerminator, NoiseXTerminator, StarXTerminator, GraXpert…)_
-- GraXpert: _(el proceso de PixInsight no necesita nada; ruta del ejecutable sólo si `guia/herramientas/graxpert.js` no lo encuentra solo)_
-- Carpeta `guia/` de este repositorio en tu PC: _(para cargar `herramientas/*.js` desde el watcher)_
+## Programa (Siril o SASpro)
+- Programa y ruta de instalación: _(sólo si no es la de por defecto)_
+- Calibración de color fotométrica (sólo si se pide fotometría): nombres de los filtros y de la curva del sensor tal como los da la base del programa, y longitud de onda y ancho de los filtros de banda estrecha
+- Valores preferidos de BXT, NXT y SXT (por línea de comandos)
+- Programas externos: _(BlurXTerminator, NoiseXTerminator, StarXTerminator, GraXpert, SyQon…)_
+- GraXpert: _(ruta del ejecutable sólo si la herramienta no lo encuentra sola)_
+- Carpeta `guia/` de este repositorio en tu PC
 
 ## Preferencias estéticas
-- Nivel de fondo final: _(p. ej. mediana ≈ 0,17, nunca negro puro)_
+- Nivel de fondo final: _(p. ej. cielo ≈ 0,03 tras el Paso 5 no lineal, nunca negro puro)_
 - Color: _(intenso / moderado; cómo te gusta el rojo Hα, los azules de reflexión…)_
 - Estrellas: _(muchas y con color / discretas)_
 - Ruido: _(p. ej. sin ruido visible al 100 %, pero sin aspecto plástico)_
