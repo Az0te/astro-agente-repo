@@ -1503,7 +1503,8 @@ def _estrellas_color(q, L, sigma, max_n=3000, caja=3):
 
 
 def equilibrarColor(siril, referencia="estrellas", **_):
-    """Paso 12 sin catálogo (sin internet o cámara sin curvas): color APROXIMADO. Neutraliza el fondo (cada canal a la
+    """Paso 12, el de por defecto (30 nov 2026: tras estirar queda casi igual que la fotométrica; SPCC con calibrarColor
+    sólo si el usuario la pide). También sin catálogo (sin internet o cámara sin curvas). Neutraliza el fondo (cada canal a la
     misma mediana del cielo) y equilibra el blanco para que el color medio de las estrellas no saturadas sea neutro
     (referencia «objeto»: el de las zonas brillantes). No es una calibración fotométrica: las estrellas de campo son de
     media algo amarillentas, así que el blanco queda un poco frío respecto a una SPCC. Deja deshacer."""

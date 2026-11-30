@@ -45,7 +45,17 @@ _ENANAS = [("O5V", 41400, -0.35), ("O9V", 31500, -0.33), ("B0V", 31400, -0.32), 
 CADENAS = {
     "astrodon_e": ("ASTRODON_E-SERIES_R", "ASTRODON_E-SERIES_G", "ASTRODON_E-SERIES_B"),
     "astrodon_i": ("ASTRODON_I-SERIES_R", "ASTRODON_I-SERIES_G", "ASTRODON_I-SERIES_B"),
+    "osc": ("SONY_COLOR_SENSOR_R-UVIRCUT", "SONY_COLOR_SENSOR_G-UVIRCUT", "SONY_COLOR_SENSOR_B-UVIRCUT"),
 }
+
+
+def _es_osc(cab):
+    """La cabecera dice cámara a color (BAYERPAT, o FILTER vacío / NoFilter / UV-IR): la cadena es la del sensor color,
+    no los filtros de la rueda del perfil. IC 405 (30 nov 2026): una OSC NoFilter se calibraba con Astrodon E."""
+    if cab.get("BAYERPAT"):
+        return True
+    f = str(cab.get("FILTER") or "").strip().upper().replace(" ", "").replace("-", "").replace("/", "")
+    return f in ("", "NOFILTER", "NONE", "CLEAR", "UVIR", "UVIRCUT", "IRCUT", "OSC")
 
 
 def _sasp_data():
@@ -483,11 +493,12 @@ def _robusta(v, k=3.0):
     return float(np.exp(np.median(lv))), int(len(lv)), float(1.4826 * np.median(np.abs(lv - np.median(lv))))
 
 
-def calibrarColorEspectral(ctx, vista=None, filtros="astrodon_e", sensor="IMX571", lp=None, blanco="G2V",
+def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=None, blanco="G2V",
                            aplicar=True, g_max=14.5, g_min=7.0, min_estrellas=50, max_estrellas=1500,
                            neutralizar_cielo=True):
-    """L12: calibración espectrofotométrica sin ventana (el cálculo de SFCC). filtros: 'astrodon_e', 'astrodon_i'
-    o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para ATR2600M/ASI2600); blanco: plantilla
+    """L12, opcional (fotometría o si el usuario pide SFCC; por defecto calibrarColor): calibración espectrofotométrica
+    sin ventana (el cálculo de SFCC). filtros: None = de la cabecera ('osc', curvas del sensor color, si es OSC o
+    NoFilter; si no, 'astrodon_e'), 'astrodon_e', 'astrodon_i', 'osc' o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para ATR2600M/ASI2600); blanco: plantilla
     SED de referencia (G2V o A0V). Devuelve las ganancias [R, G, B] (G = 1), las de «estrella media blanca» (White
     Balance) para comparar, estrellas usadas y dispersión. aplicar=True las aplica con deshacer: (canal − cielo) ×
     ganancia + cielo común si neutralizar_cielo; si no, canal × ganancia."""
@@ -495,6 +506,13 @@ def calibrarColorEspectral(ctx, vista=None, filtros="astrodon_e", sensor="IMX571
     p = H._p(d.image).astype(np.float32)
     if p.shape[0] != 3:
         raise RuntimeError("La calibración de color necesita una imagen RGB de tres canales.")
+    aviso_fil = None
+    cab = H._cabecera(d)
+    if filtros is None or (isinstance(filtros, str) and not filtros.strip()):
+        filtros = "osc" if _es_osc(cab) else "astrodon_e"
+    elif isinstance(filtros, str) and filtros.strip().lower() != "osc" and cab.get("BAYERPAT"):
+        aviso_fil = (f"La cabecera dice cámara a color (BAYERPAT) y has pasado filtros '{filtros}': en una OSC la "
+                     "cadena es la del sensor color (filtros 'osc' o sin filtros).")
     fil = _cadena(filtros)
     wcs = _wcs(d)
     forma = p.shape[1:]
@@ -581,6 +599,8 @@ def calibrarColorEspectral(ctx, vista=None, filtros="astrodon_e", sensor="IMX571
            "estrellas_espectro_xp": n_xp, "solo_espectros_xp": bool(solo_xp)}
     if aviso_rojo:
         res["aviso_enrojecimiento"] = aviso_rojo
+    if aviso_fil:
+        res["aviso_filtros"] = aviso_fil
     no = []
     min_ok = max(30, int(min_estrellas) // 2) if solo_xp else int(min_estrellas)
     if n_usadas < min_ok:

@@ -1068,7 +1068,7 @@ PASOS_PALABRAS = [
     ("lineal/08-plate-solve.md", r"\b(astrometr|plate.?solv)"),
     ("lineal/09-correccion-gradiente.md", r"\b(gradiente|gradient|fondocandidatos|fondo del cielo|background)"),
     ("lineal/10-combinacion-rgb-nb.md", r"\b(combinarrgb|combinar (los )?canales|ha.?luminancia|halum|inyectar)"),
-    ("lineal/12-spcc.md", r"\b(spcc|sfcc|calibra\w* (el )?color|color calibration|calibrarcolor)"),
+    ("lineal/12-spcc.md", r"\b(spcc|sfcc|calibra\w* (el )?color|color calibration|calibrarcolor|balance de blancos|white balance)"),
     ("lineal/13-bxt-completo.md", r"\b(deconvol|bxt|blurx)"),
     ("lineal/14-noisex-suave.md", r"\b(ruido|noise|denois)"),
     ("lineal/15-starx.md", r"\b(separa\w* (las )?estrellas|starless|starx|sin estrellas|star removal)"),

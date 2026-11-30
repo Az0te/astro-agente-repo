@@ -1,6 +1,6 @@
 # Paso 11: BlurX correct only
 
-[← Índice](../SKILL.md) · Anterior: [Paso 10: Combinación RGB / NB](10-combinacion-rgb-nb.md) · Siguiente: [Paso 12: SPCC](12-spcc.md)
+[← Índice](../SKILL.md) · Anterior: [Paso 10: Combinación RGB / NB](10-combinacion-rgb-nb.md) · Siguiente: [Paso 12: Calibración de color](12-spcc.md)
 
 **Por qué.** "**Correct Only** corrige astigmatismo, coma, desenfoque de guiado, FWHM distinta por canal y aberración cromática sin tocar lo no estelar. Mejora las estrellas que mide SPCC.". Se hace **antes de SPCC** porque SPCC mide el color de las estrellas: si las estrellas están deformadas y con halos cromáticos, la calibración se hace sobre un perfil equivocado. Y se hace en **lineal**, porque la deconvolución sólo tiene sentido sobre datos sin estirar.
 

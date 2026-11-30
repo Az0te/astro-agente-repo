@@ -1965,16 +1965,21 @@ LOCALES = {"estirado_mtf": _estirado_mtf, "estirado_sas_directo": _estirado_sas_
 
 
 def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=True, hiperbolico=True, senal_max=0.25,
-                      forzar=False):
+                      forzar=False, calibrado=None):
     """Paso NL1: estirado estadístico de SASpro (enlazado y por canal, varias medianas), GHS, un estirado MTF propio y el
     hiperbólico en luminancia que conserva el color (cielo 0,10 y 0,12),
     medidos con los criterios de la ficha: cielo, ruido relativo, recortes en negro y en blanco. La vista no cambia.
     Un estirado estadístico que no llega a su mediana objetivo se descarta (en SASpro 1.24.2 algunas medianas dejan la
-    imagen casi negra)."""
+    imagen casi negra). Con el color ya calibrado (calibrado=None: lo sabe si calibrarColor o calibrarColorEspectral se
+    aplicaron a una imagen de este tamaño), los estirados por canal no cumplen: cada canal por su cuenta deshace la
+    calibración (prueba IC 405, 30 nov 2026: estrellas verdes y nebulosa cian)."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     if not M.lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen ya parece estirada (mediana > 0,05).")
+    if calibrado is None:
+        calibrado = p.shape[0] == 3 and _COLOR_REF.get("forma") == tuple(np.shape(p)[1:])
+    calibrado = bool(calibrado) and p.shape[0] == 3
     if not forzar:
         _exigir_ruido_lineal("ruidoCandidatos")
     lista = []
@@ -2048,11 +2053,19 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         ms = m.get("mediana_senal")
         if ms is not None and ms > senal_max:
             castigo += 10 + 20 * (ms - senal_max)
+        if calibrado and _por_canal(x):
+            castigo += 50
         return castigo
+
+    def _por_canal(x):
+        return (x.get("preset") or {}).get("linked") is False
 
     for x in r["candidatos"]:
         ms = x["metricas"].get("mediana_senal")
         x["no_cumple"] = [f"señal demasiado arriba: mediana de la señal {ms} > {senal_max}"] if ms is not None and ms > senal_max else []
+        if calibrado and _por_canal(x):
+            x["no_cumple"].append("deshace la calibración de color (cada canal por su cuenta): con el color calibrado, "
+                                  "estirado enlazado")
 
     if r["candidatos"]:
         mejor = min(r["candidatos"], key=nota)
@@ -2062,6 +2075,7 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
                        f"{m['cero_pct']} % a negro, {m['alto_pct']} % por encima de 0,95.")
     r["leyenda"] = ("cielo: nivel del fondo (la ficha pide ~0,08–0,15). ruido_rel: ruido / cielo. cero_pct y alto_pct: "
                     "recortes. dominante_cielo: diferencia entre canales en el cielo. La vista NO ha cambiado.")
+    r["color_calibrado"] = calibrado
     return _galeria(r, p)
 
 
@@ -3892,10 +3906,47 @@ def neutralizarFondo(ctx, vista=None, rect=None):
     return _con_color(ctx, vista, "background_neutral", preset)
 
 
-def calibrarColor(ctx, vista=None, modo="star", umbral=50.0):
-    """L12 color: White Balance de SASpro (modo star: con las estrellas; auto; manual con ayudaProceso)."""
-    r = _con_color(ctx, vista, "white_balance", {"mode": modo, "threshold": float(umbral)})
+_ESTRECHA = ("HA", "H-A", "HALPHA", "H-ALPHA", "OIII", "O3", "SII", "S2", "HB", "HBETA", "DUO", "DUAL", "TRI", "QUAD",
+             "EXTREME", "ULTIMATE", "ENHANCE", "ALP", "NBZ", "L-PRO", "LPRO", "3NM", "5NM", "6NM", "7NM", "NARROW")
+
+
+def _filtro_estrecho(cab):
+    """El FILTER de la cabecera es de banda estrecha, dual, tri o quad band (None si no hay FILTER)."""
+    f = str(cab.get("FILTER") or "").strip().upper().replace(" ", "")
+    if not f or f in ("NOFILTER", "NONE", "CLEAR", "L", "LUM", "LUMINANCE", "R", "G", "B", "RGB", "UVIR", "UV/IR",
+                      "UVIRCUT", "IRCUT"):
+        return False if f else None
+    return any(k in f for k in _ESTRECHA)
+
+
+def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerza_matriz=0.7, forzar=False):
+    """L12 color, por defecto: White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al
+    blanco). En lineal, después del gradiente y antes del ruido. matriz=True: matriz avanzada 3×3 (estrellas mejor
+    ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja; nunca con banda estrecha/dual band).
+    Prueba IC 405 OSC (30 nov 2026): por estrellas ≈ SFCC tras estirar (ΔE 2,6 en la nebulosa)."""
+    d = _doc(ctx, vista)
+    p = _p(d.image)
+    if p.shape[0] != 3:
+        raise RuntimeError("calibrarColor necesita una imagen RGB de tres canales.")
+    if not M.lineal(p[:, ::4, ::4]) and not forzar:
+        raise RuntimeError("La imagen ya está estirada: el balance de color va en lineal, antes del estirado (corregirlo "
+                           "al final queda a medias y recorta más). Calibra la lineal; forzar=true sólo si no la hay.")
+    preset = {"mode": modo, "threshold": float(umbral)}
+    aviso = None
+    if matriz:
+        est = _filtro_estrecho(_cabecera(d))
+        if est:
+            raise RuntimeError("Matriz avanzada con un filtro de banda estrecha o dual band: mueve las rayas de emisión. "
+                               "Usa el balance por estrellas sin matriz (o ninguno en banda estrecha pura).")
+        preset.update(use_color_matrix=True, matrix_strength=float(fuerza_matriz))
+        aviso = ("Matriz avanzada: ajusta mejor las estrellas, pero en nebulosas de emisión desplaza Hα hacia naranja y "
+                 "puede dejar el cielo rojizo. Compárala con el balance sin matriz antes de quedártela.")
+    r = _con_color(ctx, vista, "white_balance", preset)
+    if aviso:
+        r["aviso"] = (r.get("aviso") + " " if r.get("aviso") else "") + aviso
     _anotar_color_lineal(ctx, vista)             # referencia del aviso de color de exportarFinal
+    r.setdefault("nota", "Color calibrado en lineal. El estirado, enlazado (el mismo para los tres canales): uno por "
+                 "canal deshace la calibración.")
     return r
 
 

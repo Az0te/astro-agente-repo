@@ -16,7 +16,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 ## Reglas
 
 1. **Si falla un paso esencial (gradiente, calibración de color, deconvolución, estirado), parar y avisar.** Nada de apaños (curvas en vez de calibración de color, una fórmula en vez de un estirado, una máscara de enfoque en vez de deconvolución).
-2. **El color sale de la calibración fotométrica (SPCC)**, nunca de multiplicar canales ni de curvas por canal a ojo. Las versiones cálida y fría del paso de color (no lineal 5) son una elección estética del usuario sobre un color ya calibrado: medidas, con el cielo fijo y la versión neutra guardada.
+2. **El color sale de las estrellas del campo, en lineal**: por defecto, balance de blancos por estrellas (fondo neutro + estrellas al blanco); la calibración fotométrica (SPCC/SFCC), sólo si el usuario pide fotometría. Nunca de multiplicar canales ni de curvas por canal a ojo, y después nunca un estirado por canal (deshace la calibración). Las versiones cálida y fría del paso de color (no lineal 5) son una elección estética del usuario sobre un color ya calibrado: medidas, con el cielo fijo y la versión neutra guardada.
 3. **Estirar con un método de estirado probado** (GHS por pasadas cortas al fallo, adaptativo multiescala, arcsinh o transformación de histograma; la herramienta de estirado los compara); el estirado propio de estrellas sólo para la capa de estrellas lineal, en el paso de estrellas (no lineal 8), justo antes de recombinar. Nunca fórmulas inventadas. Antes de estirar, quitar la visualización automática de la imagen (las herramientas de estirado lo hacen solas) y saber el tipo de objeto (preguntarlo o sacarlo de la ficha del objeto).
 4. **Comprobar cada paso** con las estadísticas por canal antes y después y con el historial. Un paso que no cambió nada no se ha hecho. Ningún canal puede acabar recortado.
 5. **Copias con nombre de versión** (v1, v2…): nunca trabajar sobre el master ni sobrescribir. Nunca borrar subs ni masters: los descartes van a `_rechazados` y el usuario confirma.
@@ -47,7 +47,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 | L8 Astrometría | Solución astrométrica | resuelta, escala, centro |
 | L9 Gradiente | **Candidatos** de modelo de fondo | `copia_objeto`, `objeto_quitado_pct`, `gradiente_restante` |
 | L11 Deconvolución de corrección | FWHM por canal | FWHM antes y después, ringing, astrometría |
-| L12 Color | Calibración fotométrica; neutralizar cielo | cielo por canal en sigmas, `dominante_cielo_pct` |
+| L12 Color | Balance por estrellas (fotométrica, si se pide); neutralizar cielo | cielo por canal en sigmas, `dominante_cielo_pct` |
 | L13 Deconvolución completa | **Candidatos** de intensidad | FWHM, ringing, gusanos, detalle |
 | L14 Ruido suave | **Candidatos** de fuerza y método | `ruido_rel`, contraste débil, moteado de color |
 | L15 Estrellas y ruido | Separación; **candidatos** de ruido sobre la starless | reconstrucción, `ruido_rel`, moteado |
@@ -99,7 +99,8 @@ Si algo de la fase lineal hay que rehacer, se vuelve a la versión guardada en e
 | Repetir una llamada que ha fallado igual | Cambiar lo que causó el error |
 | Aplicar un solo método o valor donde hay `…Candidatos` | La herramienta que compara, y su tabla |
 | Estirar con la visualización automática puesta | Quitarla antes (las herramientas de estirado lo hacen) |
-| Calibrar el color sobre imagen estirada, sin astrometría o sin las curvas del perfil | Master lineal, astrometría, calibración con las curvas del perfil |
+| Calibrar el color sobre imagen estirada, o la fotométrica sin astrometría o con curvas que no son de la cámara (filtros de la rueda en una OSC) | Master lineal; balance por estrellas; la fotométrica con astrometría y las curvas de la cámara |
+| Estirar por canal una imagen con el color calibrado | Estirado enlazado (la misma curva en los tres canales) |
 | Modelos de fondo con referencia o IA en nebulosas oscuras, IFN o polvo extenso | Plano robusto o muestras manuales (Paso 9 lineal) |
 | Dar por bueno un modelo de gradiente sin mirarlo | Liso, sin objeto, sin anillo; `copia_objeto` |
 | Recombinar estrellas lineales con una starless estirada | Estirar las dos o extraer en no lineal |
@@ -127,7 +128,7 @@ Lista completa y criterio de parada: [Anexo F](anexos/F-anti-patrones.md), cuand
 
 | Señal de partida | Combinación | Pasos que cambian |
 |---|---|---|
-| OSC sin filtro | RGB; LRGB si hay L de mono | 7 y 10 sin desmezcla; calibración de color con QE "Ideal" |
+| OSC sin filtro | RGB; LRGB si hay L de mono | 7 y 10 sin desmezcla; calibración de color por estrellas (la fotométrica, con las curvas del sensor color) |
 | OSC dual band (Hα/OIII) | HOO o Hα+RGB; SHO sólo con SII real | 7 obligatorio, 10 y paso 2 no lineal |
 | OSC con varios dual band (HaO3, SII/Hβ, SII/OIII) + RGB | Natural (cuatro rayas), SHO, Foraxx o HOO; estrellas del RGB | 5, 7 de cada uno y unir capas de la misma raya; **todos los masters entran** |
 | Nebulosa de emisión con mucha más banda estrecha que RGB (≥ 4 veces el tiempo; p. ej. 20 h frente a 26 min) | **Ruta de paleta**: la nebulosa sale de las capas de banda estrecha (paso 2 no lineal) y el RGB sólo da las estrellas | 10 no inyecta en el RGB; cada capa: gradiente → estrellas fuera → ruido → estirado. Inyectar en un RGB corto deja la nebulosa con el ruido y el color apagado del RGB (nebulosa de emisión, 14 nov 2026) |
@@ -141,11 +142,11 @@ Una paleta es una convención, no el color real: decirlo en el dossier. Galaxias
 
 ## Índice (cargar sólo el paso en curso; tokens aproximados, contados con tiktoken cl100k_base; «J» = su apartado del Anexo J)
 
-**Se lee siempre:** SKILL.md ~6120 · arranque del [Anexo J](anexos/J-pixinsight.md#arranque) ~2370. **Con 32k de contexto, no cargar más de una ficha y su apartado de J a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.
+**Se lee siempre:** SKILL.md ~6580 · arranque del [Anexo J](anexos/J-pixinsight.md#arranque) ~2370. **Con 32k de contexto, no cargar más de una ficha y su apartado de J a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.
 
-**Lineal:** [1 Análisis del objeto](lineal/01-analisis-del-objeto.md) ~1490 (J ~960) · [2 Inventario](lineal/02-inventario.md) ~840 (J ~410) · [3 Selección de subs](lineal/03-blink-subframeselector.md) ~1810 (J ~550) · [4 Preprocesado](lineal/04-preprocesado.md) ~1940 (J ~2280) · [5 Alineado y recorte](lineal/05-staralignment-crop.md) ~1510 (J ~1150) · [6 HDR](lineal/06-hdr-composition.md) ~2040 (J ~630) · [7 Extracción de canales](lineal/07-extraccion-canales.md) ~2520 (J ~510) · [8 Astrometría](lineal/08-plate-solve.md) ~850 (J ~500) · [9 Gradiente](lineal/09-correccion-gradiente.md) ~3950 (J ~2770) · [10 Combinación RGB / NB, la inyección tras el 16](lineal/10-combinacion-rgb-nb.md) ~3290 (J ~1850) · [11 Deconvolución de corrección](lineal/11-bxt-correct-only.md) ~800 (J ~490) · [12 Calibración de color](lineal/12-spcc.md) ~1840 (J ~1180) · [13 Deconvolución completa](lineal/13-bxt-completo.md) ~1440 (J ~560) · [14 Ruido suave](lineal/14-noisex-suave.md) ~1400 (J ~1280) · [15 Estrellas y ruido de la starless](lineal/15-starx.md) ~2390 (J ~800) · [16 Sustracción de continuo](lineal/16-linearfit-continuo.md) ~1100 (J ~870) · [17 Checkpoint](lineal/17-checkpoint.md) ~970 (J ~280)
+**Lineal:** [1 Análisis del objeto](lineal/01-analisis-del-objeto.md) ~1490 (J ~960) · [2 Inventario](lineal/02-inventario.md) ~840 (J ~410) · [3 Selección de subs](lineal/03-blink-subframeselector.md) ~1810 (J ~550) · [4 Preprocesado](lineal/04-preprocesado.md) ~2990 (J ~2280) · [5 Alineado y recorte](lineal/05-staralignment-crop.md) ~1510 (J ~1150) · [6 HDR](lineal/06-hdr-composition.md) ~2040 (J ~630) · [7 Extracción de canales](lineal/07-extraccion-canales.md) ~2520 (J ~510) · [8 Astrometría](lineal/08-plate-solve.md) ~850 (J ~500) · [9 Gradiente](lineal/09-correccion-gradiente.md) ~4130 (J ~2770) · [10 Combinación RGB / NB, la inyección tras el 16](lineal/10-combinacion-rgb-nb.md) ~3290 (J ~1850) · [11 Deconvolución de corrección](lineal/11-bxt-correct-only.md) ~810 (J ~490) · [12 Calibración de color](lineal/12-spcc.md) ~2600 (J ~1180) · [13 Deconvolución completa](lineal/13-bxt-completo.md) ~1440 (J ~560) · [14 Ruido suave](lineal/14-noisex-suave.md) ~1600 (J ~1280) · [15 Estrellas y ruido de la starless](lineal/15-starx.md) ~3900 (J ~800) · [16 Sustracción de continuo](lineal/16-linearfit-continuo.md) ~1100 (J ~870) · [17 Checkpoint](lineal/17-checkpoint.md) ~970 (J ~280)
 
-**No lineal:** [1 Estirado](no-lineal/01-estirado.md) ~3760 (J ~1830) · [2 LRGB / paleta](no-lineal/02-lrgb-paleta.md) ~3670 (J ~1390) · [3 Quitar verde](no-lineal/03-scnr.md) ~980 (J ~440) · [4 Máscaras](no-lineal/04-mascaras.md) ~2380 (J ~1290) · [5 Realces](no-lineal/05-boost.md) ~4940 (J ~2780) · [6 Ruido final](no-lineal/06-noisex.md) ~1580 (J ~320) · [7 Nitidez](no-lineal/07-nitidez.md) ~830 (J ~360) · [8 Estrellas](no-lineal/08-estrellas.md) ~2750 (J ~1680) · [9 Recombinación](no-lineal/09-recombinacion.md) ~1010 (J ~540) · [10 Recorte y exportación](no-lineal/10-recorte-exportacion.md) ~960 (J ~570) · [11 Dossier](no-lineal/11-dossier.md) ~760 (J ~290)
+**No lineal:** [1 Estirado](no-lineal/01-estirado.md) ~4100 (J ~1830) · [2 LRGB / paleta](no-lineal/02-lrgb-paleta.md) ~3670 (J ~1390) · [3 Quitar verde](no-lineal/03-scnr.md) ~1060 (J ~440) · [4 Máscaras](no-lineal/04-mascaras.md) ~2380 (J ~1290) · [5 Realces](no-lineal/05-boost.md) ~6330 (J ~2780) · [6 Ruido final](no-lineal/06-noisex.md) ~1580 (J ~320) · [7 Nitidez](no-lineal/07-nitidez.md) ~1180 (J ~360) · [8 Estrellas](no-lineal/08-estrellas.md) ~3050 (J ~1680) · [9 Recombinación](no-lineal/09-recombinacion.md) ~1100 (J ~540) · [10 Recorte y exportación](no-lineal/10-recorte-exportacion.md) ~960 (J ~570) · [11 Dossier](no-lineal/11-dossier.md) ~1290 (J ~290)
 
 **Cómo en cada programa (bajo demanda):** las fichas dicen qué y con qué criterios, con nombres neutros; las herramientas, procesos y llamadas de PixInsight están en el [Anexo J](anexos/J-pixinsight.md) las de Siril en el [Anexo I](anexos/I-siril.md) y las de SASpro en el [Anexo K](anexos/K-saspro.md).
 

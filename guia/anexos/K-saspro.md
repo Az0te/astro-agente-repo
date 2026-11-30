@@ -24,7 +24,7 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | L9 Gradiente | **`gradienteCandidatos`** (ABE polinomio 1 y 2, ABE con RBF, GraXpert IA, SyQon DeepGradient) → `aplicarCandidato` |
 | L10 Combinación | `combinarRGB` (mono con rueda) en su sitio; la inyección, **`combinarCandidatos`** → `aplicarCandidato`, con la RGB ya calibrada (tras L12) y antes de separar estrellas: como en Siril, la herramienta mide el continuo en las estrellas y las deja fuera ([Anexo I](I-siril.md)) **Ruta de paleta** (24 nov 2026, igual que en PixInsight): `alinearMasters` lee el tiempo total y el filtro de cada master (PCL:TotalExposureTime, LIVETIME o EXPTIME × NCOMBINE) y devuelve `ruta_paso10`; con la banda estrecha ≥ 4 veces la RGB, `combinarCandidatos` se niega en nebulosas salvo `motivo` (emisión y reflexión, o el usuario pide color RGB), `paletasCandidatos` deja de negarse y `exportarFinal` pide la paleta aplicada. En NO lineal (RGB y Hα estirados y sin estrellas, [receta HaRGB](#flujos-bernhard)): **`combinarEstiradoCandidatos`**. |
 | L11 Deconvolución de corrección | **`deconvolucionCandidatos`** → `aplicarCandidato` con el candidato **«solo corrección»** (BXT *correct only*), no el recomendado: va **antes del color** para que la calibración mida estrellas corregidas. En la RGB y en cada capa de banda estrecha, por su lado |
-| L12 Color | **`calibrarColorEspectral`** (espectrofotométrica sin ventana, el cálculo del SFCC: Gaia DR3 local, espectros XP de la biblioteca de SASpro hasta G 11,5 y, si no bastan, el catálogo de Siril con plantilla por Teff, que no lleva el enrojecimiento; curvas de filtros y sensor de SASP_data; `no_cumple` con pocas estrellas o dispersión > 25 %). Sin catálogo: `neutralizarFondo` → `calibrarColor` (White Balance con las estrellas). Todas devuelven el cielo por canal antes y después |
+| L12 Color | **`calibrarColor`** por defecto: balance de blancos por estrellas (White Balance de SASpro, modo star: neutraliza el fondo y lleva las estrellas al blanco), en lineal y antes del ruido; se niega con la imagen ya estirada. **Opcional**, sólo si el usuario pide fotometría o SFCC: **`calibrarColorEspectral`** (el cálculo del SFCC sin ventana: Gaia DR3 local, espectros XP de la biblioteca de SASpro hasta G 11,5 y, si no bastan, el catálogo de Siril con plantilla por Teff, que no lleva el enrojecimiento; filtros de la cabecera: en una OSC o NoFilter, las curvas del sensor color; `no_cumple` con pocas estrellas o dispersión > 25 %). **Opcional** `calibrarColor(matriz: true)` (matriz avanzada): en nebulosas de emisión mueve Hα hacia naranja; compararla y nunca con banda estrecha. Después, el estirado va **enlazado**: el de NL1 marca `no_cumple` los estirados por canal. Todas devuelven el cielo por canal antes y después |
 | L13 Deconvolución completa | **`deconvolucionCandidatos(correct_only: false)`** sobre la versión ya corregida y calibrada → `aplicarCandidato` con el recomendado (o ninguno, si no gana a no hacer nada). En la RGB y en cada capa de banda estrecha |
 | L14 Ruido suave | **`ruidoCandidatos(fuerzas: [0.2, 0.3], nxt_fuerzas: [0.2, 0.3], dobles: [])`** antes de separar estrellas, solo si la capa es ruidosa (RGB corta, p. ej. ≤ 30 min por canal) → `aplicarCandidato`; la pasada principal es la de L15 sobre la starless. Nunca antes de la deconvolución |
 | L15 Estrellas | `separarEstrellas` (StarNet, DarkStar o SyQon; `syqon_cli` = SyQon Axiom Mini de SyQon Studio, solo estirada) |
@@ -46,7 +46,7 @@ gana a no hacer nada se salta y se dice):
 1. `combinarRGB` → `resolverAstrometria` (si la RGB no la trae).
 2. RGB y cada raya, por su lado: `gradienteCandidatos` → `aplicarCandidato`.
 3. RGB y cada raya: `deconvolucionCandidatos` → el candidato **solo corrección** (L11).
-4. RGB sola: `calibrarColorEspectral` (o `neutralizarFondo` → `calibrarColor`) (L12).
+4. RGB sola: `calibrarColor` (balance por estrellas; `calibrarColorEspectral` sólo si se pide fotometría) (L12).
 5. RGB y cada raya: `deconvolucionCandidatos(correct_only: false)` (L13).
 6. `combinarCandidatos(ha, vista: <RGB>, motivo…)` con las capas **con** estrellas (mide el continuo en ellas) (L10/L16).
 7. Si la combinada es ruidosa: `ruidoCandidatos` suave (L14).
@@ -211,7 +211,7 @@ Rama RGB, en lineal:
 2. `gradienteCandidatos` → `aplicarCandidato`.
 3. `neutralizarFondo` (*Guía:* va dentro del color, L12, después de la deconvolución de corrección; aquí, antes).
 4. `deconvolucionCandidatos` solo corrección (BXT *correct only*) → `aplicarCandidato`.
-5. `resolverAstrometria` → `calibrarColorEspectral` (sin catálogo, `calibrarColor`).
+5. `resolverAstrometria` → `calibrarColorEspectral` (sin catálogo, `calibrarColor`) (*Guía:* por defecto `calibrarColor`, balance por estrellas; la fotométrica, sólo si se pide).
 6. `deconvolucionCandidatos` completa → `aplicarCandidato`.
 7. `separarEstrellas` → RGB starless + **estrellas RGB**, que se guardan para el final (*Guía:* se combina antes con
    la banda estrecha y se separa una sola vez).

@@ -1074,7 +1074,7 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/01-estirado.md",
-   "descripcion": "NL1 estirado: compara el estirado estadístico de SASpro (enlazado y por canal, a varias medianas), GHS con el pivote en el cielo, un estirado MTF propio (exacto, como las previas) y un hiperbólico en luminancia que conserva el color de cada píxel (cielo 0,10 y 0,12; necesita el color ya calibrado); mide cielo, ruido relativo, recortes a negro y a blanco y dominante del cielo, y recomienda. Descarta los que no llegan a su mediana objetivo (en SASpro 1.24.2 el estadístico a 0,2–0,3 deja algunas imágenes casi negras). La vista NO cambia (aplicarCandidato). Marca como no_cumple el estirado que deja la mediana de la señal (píxeles a más de 5 ruidos del cielo) por encima de 0,25 (senal_max); si todos la superan, recomienda el que la deja más baja. Desde SASpro 1.24.5 añade el estadístico en luminancia conservando el color y el estadístico con compresión de altas luces (a la mediana más baja).",
+   "descripcion": "NL1 estirado: compara el estirado estadístico de SASpro (enlazado y por canal, a varias medianas), GHS con el pivote en el cielo, un estirado MTF propio (exacto, como las previas) y un hiperbólico en luminancia que conserva el color de cada píxel (cielo 0,10 y 0,12; necesita el color ya calibrado); mide cielo, ruido relativo, recortes a negro y a blanco y dominante del cielo, y recomienda. Con el color calibrado, los estirados por canal no cumplen (deshacen la calibración): gana uno enlazado. Descarta los que no llegan a su mediana objetivo (en SASpro 1.24.2 el estadístico a 0,2–0,3 deja algunas imágenes casi negras). La vista NO cambia (aplicarCandidato). Marca como no_cumple el estirado que deja la mediana de la señal (píxeles a más de 5 ruidos del cielo) por encima de 0,25 (senal_max); si todos la superan, recomienda el que la deja más baja. Desde SASpro 1.24.5 añade el estadístico en luminancia conservando el color y el estadístico con compresión de altas luces (a la mediana más baja).",
    "resumen": "NL1: compara estirado estadístico, GHS, MTF propio e hiperbólico; no cambia la vista.",
    "params": {
     "type": "object",
@@ -1105,6 +1105,10 @@
      "forzar": {
       "type": "boolean",
       "description": "Estirar aunque no se haya aplicado una reducción de ruido lineal en las últimas 6 h (por defecto false: la función para y lo pide). Solo si el usuario no quiere ese paso."
+     },
+     "calibrado": {
+      "type": "boolean",
+      "description": "El color ya está calibrado (por defecto lo sabe solo si calibrarColor o calibrarColorEspectral se aplicaron): los estirados por canal pasan a no_cumple."
      }
     }
    }
@@ -2443,7 +2447,7 @@
    "nivel": "vista",
    "timeout_s": 600,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 color: White Balance de SASpro (modo star: equilibra con las estrellas; auto; manual con procesoSAS y ganancias).",
+   "descripcion": "L12 color, la de por defecto: White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar). Tras estirar, saturar y realzar queda casi igual que la SFCC (prueba de 30 nov 2026). matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración).",
    "params": {
     "type": "object",
     "properties": {
@@ -2462,6 +2466,18 @@
      "umbral": {
       "type": "number",
       "description": "Umbral de detección de estrellas (por defecto 50)."
+     },
+     "matriz": {
+      "type": "boolean",
+      "description": "Matriz avanzada de color (por defecto false). Opcional: en nebulosas de emisión desplaza Hα; nunca con banda estrecha."
+     },
+     "fuerza_matriz": {
+      "type": "number",
+      "description": "Fuerza de la matriz avanzada, 0–1 (por defecto 0,7)."
+     },
+     "forzar": {
+      "type": "boolean",
+      "description": "Calibrar aunque la imagen ya esté estirada (por defecto false). Solo si no hay lineal."
      }
     }
    }
@@ -3151,7 +3167,7 @@
    "nivel": "vista",
    "timeout_s": 900,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 sin ventana (SFCC/SSSC de SASpro solo tienen diálogo): calibración espectrofotométrica de una RGB LINEAL con astrometría. Detecta estrellas aisladas sin saturar, fotometría de apertura, cruza con Gaia DR3 (ESA TAP o VizieR) por la WCS, elige la plantilla Pickles de enana por BP−RP y calcula el flujo esperado con las curvas de filtros y sensor de SASP_data.fits (las mismas del SFCC). Ganancias R/G y B/G robustas (log-MAD 3σ), aplica (p − cielo)·k + cielo de G y neutraliza el cielo. no_cumple con < 50 estrellas o dispersión > 25 %. Necesita Internet.",
+   "descripcion": "L12 OPCIONAL, solo si el usuario pide fotometría o SFCC (por defecto, calibrarColor). Sin ventana (SFCC/SSSC de SASpro solo tienen diálogo): calibración espectrofotométrica de una RGB LINEAL con astrometría. Detecta estrellas aisladas sin saturar, fotometría de apertura, cruza con Gaia DR3 (ESA TAP o VizieR) por la WCS, elige la plantilla Pickles de enana por BP−RP y calcula el flujo esperado con las curvas de filtros y sensor de SASP_data.fits (las mismas del SFCC). Ganancias R/G y B/G robustas (log-MAD 3σ), aplica (p − cielo)·k + cielo de G y neutraliza el cielo. no_cumple con < 50 estrellas o dispersión > 25 %. Necesita Internet.",
    "resumen": "Calibración de color espectrofotométrica con Gaia y curvas reales, sin ventana.",
    "params": {
     "type": "object",
@@ -3162,7 +3178,7 @@
      },
      "filtros": {
       "type": "string",
-      "description": "Juego de filtros R/G/B de SASP_data (p. ej. astrodon_e); ver listaCurvas."
+      "description": "Juego de filtros R/G/B de SASP_data. Sin él, de la cabecera: 'osc' (curvas del sensor color) si es OSC o NoFilter; si no, astrodon_e. Ver listaCurvas."
      },
      "sensor": {
       "type": "string",

@@ -1,6 +1,6 @@
 # Paso 13: BlurX completo
 
-[← Índice](../SKILL.md) · Anterior: [Paso 12: SPCC](12-spcc.md) · Siguiente: [Paso 14: Reducción de ruido suave (opcional)](14-noisex-suave.md)
+[← Índice](../SKILL.md) · Anterior: [Paso 12: Calibración de color](12-spcc.md) · Siguiente: [Paso 14: Reducción de ruido suave (opcional)](14-noisex-suave.md)
 
 **Por qué.** Correct Only arregla la óptica; la pasada completa **restaura** detalle que el seeing y la difracción han repartido: devuelve la PSF a su tamaño instrumental. Va **después de SPCC** (para no alterar el color que SPCC acaba de medir) y **antes de SXT** (BXT usa las estrellas como referencia de PSF) y antes de cualquier denoise.
 
