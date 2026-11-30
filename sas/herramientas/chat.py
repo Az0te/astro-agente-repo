@@ -354,16 +354,55 @@ def _carpeta_export(txt):
 
 LIMITE_TOKENS_LOCAL = 24000
 NUM_CTX = 32768
+HISTORIAL_MIN = 12000                                   # tokens mínimos de conversación además del prompt de sistema
+# Caracteres por token de Qwen en lo que manda el chat (español + JSON): medido 30 nov 2026 con prompt_eval_count
+# (127.174 caracteres = 39.933 tokens → 3,18). Con 3,5 se quedaba corto un 10 % y el límite no avisaba.
+CHARS_POR_TOKEN = 3.1
 RESERVA_RESPUESTA = 6000                                # tokens para lo que escribe el modelo (razonamiento incluido)
 
 
-def limite_historial(herramientas):
+def limite_historial(herramientas, num_ctx=NUM_CTX):
     """Tokens que caben de mensajes (sistema + historial): num_ctx menos la lista de herramientas, que también va en cada
     petición, y menos la respuesta. 15 nov 2026 (IC 1396, Siril con qwen38-32k): con el límite fijo de 24k más ~8,4k de
     herramientas se mandaban ~32k de 32.768; Ollama recortaba en silencio el principio (el prompt de sistema) y Qwen
     encadenaba turnos mudos (25–31 empujones por pasada) y se saltaba reglas de la guía."""
-    t = len(json.dumps(herramientas, ensure_ascii=False)) / 3.5
-    return int(max(8000, min(LIMITE_TOKENS_LOCAL, NUM_CTX - t - RESERVA_RESPUESTA)))
+    t = len(json.dumps(herramientas, ensure_ascii=False)) / CHARS_POR_TOKEN
+    return int(max(8000, num_ctx - t - RESERVA_RESPUESTA))
+
+
+_CTX_MODELO = {}
+
+
+def ctx_modelo(modelo):
+    """(num_ctx del Modelfile, context_length del modelo) según /api/show; se guarda por modelo."""
+    if modelo not in _CTX_MODELO:
+        base, tope = NUM_CTX, NUM_CTX
+        try:
+            req = urllib.request.Request(OLLAMA + "/api/show", data=json.dumps({"model": modelo}).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as f:
+                s = json.loads(f.read().decode("utf-8"))
+            m = re.search(r"^num_ctx\s+(\d+)", s.get("parameters") or "", re.M)
+            base = int(m.group(1)) if m else NUM_CTX
+            tope = max([int(v) for k, v in (s.get("model_info") or {}).items() if k.endswith(".context_length")] or [base])
+        except Exception:
+            pass
+        _CTX_MODELO[modelo] = (base, max(base, tope))
+    return _CTX_MODELO[modelo]
+
+
+def num_ctx_local(modelo, herramientas, mensajes):
+    """num_ctx de cada petición a Ollama. 30 nov 2026: la guía (SKILL.md + anexos) y las herramientas ya no caben en 32k
+    (SAS ~40k tokens, Siril ~33k) y Ollama 0.40 responde 400 «the prompt is longer than the context length» en vez de
+    recortar; antes el chat fijaba 32768 en cada petición y eso anulaba también el 64k del modelo qwen38-64k. Ahora: el
+    del Modelfile si cabe sistema + herramientas + respuesta + HISTORIAL_MIN; si no, se sube en saltos de 8192 (estable
+    entre peticiones: no depende del historial, para que Ollama no recargue el modelo) hasta el máximo del modelo."""
+    base, tope = ctx_modelo(modelo)
+    sistema = sum(len(str(m.get("content") or "")) for m in mensajes if m.get("role") == "system")
+    falta = (len(json.dumps(herramientas, ensure_ascii=False)) + sistema) / CHARS_POR_TOKEN + RESERVA_RESPUESTA + HISTORIAL_MIN
+    if falta <= base:
+        return base
+    return int(min(tope, max(base, -(-falta // 8192) * 8192)))
 
 
 def _compactar(mensajes, guardar_ultimos=2, limite=LIMITE_TOKENS_LOCAL):
@@ -382,7 +421,7 @@ def _compactar(mensajes, guardar_ultimos=2, limite=LIMITE_TOKENS_LOCAL):
         return len(str(c or ""))
 
     def tokens():
-        return sum(largo(m.get("content", "")) + len(json.dumps(m.get("tool_calls", ""))) for m in mensajes) / 3.5
+        return sum(largo(m.get("content", "")) + len(json.dumps(m.get("tool_calls", ""))) for m in mensajes) / CHARS_POR_TOKEN
     if tokens() > limite:
         for i in herramientas[:-1]:
             mensajes[i]["content"] = _resumir(mensajes[i]["content"], 150)
@@ -746,12 +785,17 @@ class MotorLocal:
                         continue
                     emitir({"tipo": "aviso", "texto": "El modelo no respondió (turno vacío)."})
             else:
-                estimado = _compactar(self.mensajes, limite=limite_historial(herr))
+                ctx = num_ctx_local(self.modelo, herr, self.mensajes)
+                if ctx > ctx_modelo(self.modelo)[0] and getattr(self, "_aviso_ctx", None) != ctx:
+                    self._aviso_ctx = ctx
+                    emitir({"tipo": "aviso", "texto": f"La guía y las herramientas no caben en el contexto de "
+                            f"{ctx_modelo(self.modelo)[0] // 1024}k de {self.modelo}: uso {ctx // 1024}k (más memoria)."})
+                estimado = _compactar(self.mensajes, limite=limite_historial(herr, ctx))
                 if reg:
                     reg.herramientas(herr)
                 cuerpo = {"model": self.modelo, "messages": [{k: v for k, v in m.items() if not k.startswith("_")}
                                                             for m in self.mensajes], "tools": herr,
-                          "stream": False, "options": {"num_ctx": 32768}}
+                          "stream": False, "options": {"num_ctx": ctx}}
                 if sin_pensar:                       # sólo en la petición que sigue a un empujón
                     cuerpo["think"] = False
                     sin_pensar = False
@@ -770,6 +814,12 @@ class MotorLocal:
                         break
                     except urllib.error.HTTPError as e:
                         if e.code != 500 or intento == 2:
+                            try:                     # el cuerpo dice la causa (p. ej. «prompt is longer than the context»)
+                                detalle = json.loads(e.read().decode("utf-8", "replace")).get("error", "")
+                            except Exception:
+                                detalle = ""
+                            if detalle:
+                                raise RuntimeError(f"Ollama {e.code}: {detalle}") from None
                             raise
                         emitir({"tipo": "aviso", "texto": f"Ollama devolvió 500 (llamada mal formada); reintento {intento + 1}"})
                         time.sleep(2)
