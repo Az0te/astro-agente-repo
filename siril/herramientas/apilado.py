@@ -350,6 +350,25 @@ def _progreso(texto):
     H.PROGRESO["desde"] = time.time()
 
 
+def _ruido_grueso(L, escala=1, b=8):
+    """Ruido a escala gruesa: MAD de las diferencias entre bloques vecinos de b×b píxeles nativos (b·escala en un ×2),
+    sin los bloques con ceros (bordes sin datos). Las diferencias quitan la señal extensa y el binado quita casi todo
+    el efecto del ruido correlacionado (núcleo del drizzle, interpolación del debayer o del alineado), que por píxel
+    hace parecer más limpio lo que solo está más suavizado. Es la medida para comparar drizzle y apilado normal."""
+    L = np.asarray(L, np.float32)
+    bb = int(b * max(1, round(escala or 1)))
+    hh, ww = (L.shape[0] // bb) * bb, (L.shape[1] // bb) * bb
+    if hh < 2 * bb or ww < 2 * bb:
+        return None
+    X = L[:hh, :ww].reshape(hh // bb, bb, ww // bb, bb)
+    Lb = X.mean(axis=(1, 3))
+    ok = (X != 0).all(axis=(1, 3)) & np.isfinite(Lb)
+    d = (Lb[:, 1:] - Lb[:, :-1])[ok[:, 1:] & ok[:, :-1]]
+    if d.size < 50:
+        return None
+    return float(1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2))
+
+
 def _medir_master(siril, ruta, escala=1):
     """Ruido del fondo, estrellas (número, FWHM) y píxeles calientes sueltos del master, cargándolo en Siril.
     Con escala > 1 (drizzle ×2) el ruido se mide tras binar escala×escala y la FWHM se da en píxeles nativos: así se
@@ -373,7 +392,9 @@ def _medir_master(siril, ruta, escala=1):
     fw = est.get("fwhm_px_mediana")
     if fw and e > 1:
         fw = _r(fw / e, 3)
-    return {"ruido_fondo": _r(mad, 7), "fondo": _r(med, 6), "estrellas": est.get("n"), "fwhm_px": fw,
+    rg = _ruido_grueso(L, e)
+    return {"ruido_fondo": _r(mad, 7), "ruido_grueso": _r(rg, 8) if rg else None, "fondo": _r(med, 6),
+            "estrellas": est.get("n"), "fwhm_px": fw,
             "calientes_por_mp": _r(calientes / (L.size / 1e6), 1)}
 
 
@@ -700,7 +721,8 @@ def apilarCandidatos(siril, carpeta, grupo=None, proyecto=None, rechazos=("w", "
     if c:
         mejor, criterio = _recomendar(c)
         r["recomendado"] = mejor["id"]
-        r["motivo"] = (f"{mejor['metodo']}: el ruido de fondo más bajo ({mejor['metricas']['ruido_fondo']}) con la FWHM a menos "
+        r["motivo"] = (f"{mejor['metodo']}: el ruido más bajo ({mejor['metricas']['ruido_fondo']} por píxel, "
+                       f"{mejor['metricas'].get('ruido_grueso')} a escala gruesa) con la FWHM a menos "
                        f"de un 3 % de la mejor y sin más píxeles calientes sueltos que los demás." + criterio)
         siril.cmd("load", H._arg_cmd(Path(mejor["fichero"])))
         final = trabajo / f"master_{nombre}.fit"
@@ -716,11 +738,11 @@ def apilarCandidatos(siril, carpeta, grupo=None, proyecto=None, rechazos=("w", "
     else:
         r["motivo"] = "Ningún apilado salió: ver errores y pasos."
     r["segundos"] = _r(time.perf_counter() - t0, 0)
-    r["leyenda"] = ("ruido_fondo: MAD del fondo (menos es mejor); fwhm_px y estrellas: del master; calientes_por_mp: píxeles sueltos "
+    r["leyenda"] = ("ruido_fondo: MAD del fondo (menos es mejor); ruido_grueso: el de bloques de 8×8 píxeles nativos, el que "
+                    "decide entre drizzle y normal; fwhm_px y estrellas: del master; calientes_por_mp: píxeles sueltos "
                     "muy por encima de sus vecinos (restos de calientes o de rayos). seleccion: subs descartados por FWHM, redondez, "
                     "estrellas o fondo (k MAD de la mediana; como mucho un 30 %), sobre todas las noches juntas. escala: 1 normal o "
-                    "Bayer drizzle ×1, 2 drizzle ×2 (su ruido se mide binado 2×2 y su FWHM en píxeles nativos, para compararlo con "
-                    "los de escala 1). drizzle.dithering: ocupación de las posiciones subpíxel (0–1) y amplitud de los "
+                    "Bayer drizzle ×1, 2 drizzle ×2 (su FWHM en píxeles nativos, para compararlo con los de escala 1). drizzle.dithering: ocupación de las posiciones subpíxel (0–1) y amplitud de los "
                     "desplazamientos. El master elegido queda cargado y guardado en la carpeta de trabajo; los ficheros del "
                     "usuario no se tocan.")
     _progreso("")
@@ -750,13 +772,13 @@ def _apilar_candidato(siril, trabajo, proc, seq_r, rej, peso, osc, nombre_fich, 
         return None
 
 
-def _mejor_normal(c):
+def _mejor_normal(c, clave_ruido="ruido_fondo"):
     fw = [x["metricas"]["fwhm_px"] for x in c if x["metricas"]["fwhm_px"]]
     fmin = min(fw) if fw else None
     hmin = min(x["metricas"]["calientes_por_mp"] for x in c)
     ok = [x for x in c if (fmin is None or (x["metricas"]["fwhm_px"] or 99) <= 1.03 * fmin)
           and x["metricas"]["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
-    return min(ok or c, key=lambda x: x["metricas"]["ruido_fondo"] or 1)
+    return min(ok or c, key=lambda x: x["metricas"].get(clave_ruido) or x["metricas"]["ruido_fondo"] or 1)
 
 
 def _recomendar(c):
@@ -778,7 +800,11 @@ def _recomendar(c):
             fuera.append(x["id"])
     nota = (f" Los ×2 ({', '.join(fuera)}) no afinan las estrellas al menos un 5 % frente a escala 1: no se recomiendan."
             if fuera else "")
-    return _mejor_normal(elegibles or c), nota
+    hay_drz = any(x.get("drizzle") for x in c)
+    if hay_drz:                 # drizzle frente a normal: ruido a escala gruesa (el ruido por píxel premia lo más suavizado)
+        nota += (" Con drizzle se compara el ruido a escala gruesa (ruido_grueso: bloques de 8×8 píxeles nativos), no el de "
+                 "cada píxel, que sale más bajo solo por el ruido correlacionado del núcleo.")
+    return _mejor_normal(elegibles or c, "ruido_grueso" if hay_drz else "ruido_fondo"), nota
 
 
 def _candidatos_drizzle(siril, trabajo, elegidos, grupos, osc, r, cmd, cd, seq, fuera, drizzle, normales, hechos):

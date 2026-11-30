@@ -217,7 +217,7 @@
        "boolean",
        "number"
       ],
-      "description": "Por defecto 'auto': además de los apilados normales, en OSC con dithering suficiente añade un Bayer drizzle ×1 (calibradas sin debayer, pixfrac 1, núcleo square; se salta el debayer: ruido y color más limpios), y un ×2 solo si la FWHM mediana de las tomas es < 2 px y hay ≥ 50 tomas. Usa el rechazo y los pesos del mejor apilado normal. 'ambos' = ×1 (OSC) y ×2; un número (1, 2) = esa escala aunque el dithering no llegue; false = sin drizzle. Un ×2 solo se recomienda si afina la FWHM ≥ 5 % (ruido medido binado 2×2). En OSC calibra otra vez (más tiempo y disco)."
+      "description": "Por defecto 'auto': además de los apilados normales, en OSC con dithering suficiente añade un Bayer drizzle ×1 (calibradas sin debayer, pixfrac 1, núcleo square; se salta el debayer: ruido y color más limpios), y un ×2 solo si la FWHM mediana de las tomas es < 2 px y hay ≥ 50 tomas. Usa el rechazo y los pesos del mejor apilado normal. 'ambos' = ×1 (OSC) y ×2; un número (1, 2) = esa escala aunque el dithering no llegue; false = sin drizzle. Un ×2 solo se recomienda si afina la FWHM ≥ 5 % (entre drizzle y normal decide el ruido a escala gruesa, bloques de 8×8 px). En OSC calibra otra vez (más tiempo y disco)."
      },
      "excluir": {
       "type": "array",

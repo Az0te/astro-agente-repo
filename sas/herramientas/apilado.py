@@ -12,7 +12,8 @@
 #   de un 3 % de la mejor. Guarda FITS de 32 bits y abre el recomendado.
 #   drizzle ('auto' por defecto, módulo drizzle.py): con dithering suficiente añade Bayer drizzle ×1 en OSC (cada
 #   fotosito a su canal, sin debayer) y ×2 solo con submuestreo (FWHM mediana < 2 px y ≥ 50 tomas), con los pesos y el
-#   rechazo del mejor apilado normal; un ×2 solo se recomienda si afina la FWHM un 5 % (ruido medido binado 2×2).
+#   rechazo del mejor apilado normal; un ×2 solo se recomienda si afina la FWHM un 5 % (con drizzle decide el
+#   ruido a escala gruesa, bloques de 8×8 px nativos: por píxel el núcleo del drizzle parece más limpio sin serlo).
 # Los ficheros del usuario no se tocan: las tomas calibradas y alineadas van a <salida>/_trabajo_apilado y se borran.
 
 import math
@@ -369,6 +370,25 @@ def _medir(L):
             "fondo": fondo, "ruido": float(s)}
 
 
+def _ruido_grueso(L, escala=1, b=8):
+    """Ruido a escala gruesa: MAD de las diferencias entre bloques vecinos de b×b píxeles nativos (b·escala en un ×2),
+    sin los bloques con ceros (bordes sin datos). Las diferencias quitan la señal extensa y el binado quita casi todo
+    el efecto del ruido correlacionado (núcleo del drizzle, interpolación del debayer o del alineado), que por píxel
+    hace parecer más limpio lo que solo está más suavizado. Es la medida para comparar drizzle y apilado normal."""
+    L = np.asarray(L, np.float32)
+    bb = int(b * max(1, round(escala or 1)))
+    hh, ww = (L.shape[0] // bb) * bb, (L.shape[1] // bb) * bb
+    if hh < 2 * bb or ww < 2 * bb:
+        return None
+    X = L[:hh, :ww].reshape(hh // bb, bb, ww // bb, bb)
+    Lb = X.mean(axis=(1, 3))
+    ok = (X != 0).all(axis=(1, 3)) & np.isfinite(Lb)
+    d = (Lb[:, 1:] - Lb[:, :-1])[ok[:, 1:] & ok[:, :-1]]
+    if d.size < 50:
+        return None
+    return float(1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2))
+
+
 def _calientes_mp(L, sigma):
     """Píxeles aislados > 10 σ sobre la mediana 3×3 con los 8 vecinos < 3 σ, por megapíxel."""
     cv2 = _C._cv2()
@@ -472,10 +492,12 @@ def _recomendar(candidatos):
     f1 = min((x["fwhm_px"] or 99) for x in uno) if uno else 99
     eleg = [x for x in candidatos if (x.get("escala") or 1) == 1
             or ((x["fwhm_px"] or 99) <= 0.95 * f1 and max(x.get("huecos_pct") or [0]) <= 0.5)]
+    # drizzle frente a normal: ruido a escala gruesa (por píxel el núcleo del drizzle parece más limpio sin serlo)
+    clave = "ruido_grueso" if any(x.get("escala") for x in candidatos) else "ruido_cielo"
     fmin = min(x["fwhm_px"] or 99 for x in eleg)
     hmin = min(x["calientes_por_mp"] for x in eleg)
     ok = [x for x in eleg if (x["fwhm_px"] or 99) <= 1.03 * fmin and x["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
-    return min(ok or eleg, key=lambda x: x["ruido_cielo"])
+    return min(ok or eleg, key=lambda x: x.get(clave) or x["ruido_cielo"])
 
 
 def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, avisos, pasos):
@@ -558,7 +580,8 @@ def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, av
         neg = float((L[fin] < 0).mean()) if fin.any() else 0.0
         nombre = f"{'Bayer drizzle' if mosaico else 'drizzle'} ×{esc:g} pixfrac {pf:g} ({base['metodo']})"
         candidatos.append({"metodo": nombre, "clave": clave, "escala": esc, "pixfrac": pf, "huecos_pct": huecos,
-                           "ruido_cielo": m["ruido"], "fwhm_px": m["fwhm"], "estrellas": m["estrellas"],
+                           "ruido_cielo": m["ruido"], "ruido_grueso": _ruido_grueso(L, esc), "fwhm_px": m["fwhm"],
+                           "estrellas": m["estrellas"],
                            "calientes_por_mp": _r(calientes, 2), "rechazo_pct": None, "negativos_pct": _r(100 * neg, 3)})
         info["hechos"].append(nombre)
         if max(huecos) > 0.5:
@@ -827,7 +850,8 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
         calientes = _calientes_mp(L, m["ruido"])
         neg = float((L[~sin_datos] < 0).mean()) if (~sin_datos).any() else 0.0
         candidatos.append({"metodo": METODOS[v[0]][3] + (" con pesos 1/σ²" if v[1] else ""), "clave": v,
-                           "ruido_cielo": m["ruido"], "fwhm_px": m["fwhm"], "estrellas": m["estrellas"],
+                           "ruido_cielo": m["ruido"], "ruido_grueso": _ruido_grueso(L), "fwhm_px": m["fwhm"],
+                           "estrellas": m["estrellas"],
                            "calientes_por_mp": _r(calientes, 2), "rechazo_pct": _r(100 * float(np.mean(rech[v])), 2),
                            "negativos_pct": _r(100 * neg, 3)})
         _C._eventos()
@@ -886,6 +910,7 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                 except Exception as e:
                     avisos.append(f"No se pudo abrir el master como vista: {str(e)[:100]}")
         x["ruido_cielo"] = _r(x["ruido_cielo"] * 65535, 3)
+        x["ruido_grueso"] = _r(x["ruido_grueso"] * 65535, 4) if x.get("ruido_grueso") else None
         del x["clave"]
     # Soltar los mmap que quedan en variables (el último a_XXXX.npy se quedaba sin borrar en Windows: IC 1805 Ha, 28 nov)
     a = b = src = None
@@ -909,8 +934,8 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             "referencia": ref_txt, "calibracion": calibracion, "descartes": descartes, "pasos": pasos, "avisos": avisos,
             "tomas": tabla_tomas, "drizzle": info_drz,
             "criterio": ("menos ruido con FWHM ≤ 1,03 × la mejor y calientes ≤ máx(1,5 × mín, mín + 2); los drizzle ×2 solo "
-                         "entran si su FWHM (en píxeles nativos) es ≤ 0,95 × la mejor de escala 1 y casi sin huecos; su ruido "
-                         "se mide binado 2×2. Previas de todos con el mismo estirado en prev/."),
+                         "entran si su FWHM (en píxeles nativos) es ≤ 0,95 × la mejor de escala 1 y casi sin huecos. Con drizzle "
+                         "decide ruido_grueso (bloques de 8×8 píxeles nativos), no el ruido por píxel. Previas de todos con el mismo estirado en prev/."),
             "duracion_min": _r((time.time() - t0) / 60, 1)}
 
 
