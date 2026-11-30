@@ -2908,9 +2908,9 @@
    "nombre": "apilarCandidatos",
    "fichero": "apilado.py",
    "nivel": "disco",
-   "timeout_s": 7200,
+   "timeout_s": 10800,
    "paso": "lineal/04-preprocesado.md",
-   "descripcion": "L3–L4 sin el Stacking Suite: apila UN grupo de lights (el de 'filtro') de varias noches. Calibra (master dark, master flat de cada noche, píxeles calientes del dark y fríos del flat), mide estrellas, FWHM, excentricidad y cielo, descarta por noche los que se salen k MAD (máx. 30 %; en las noches de la lista de aprobados solo la lista), alinea por estrellas con astroalign contra la mejor toma o contra 'referencia' (un master ya hecho: así todos los filtros salen en la misma rejilla), normaliza y apila por franjas con winsorized 3/3 y MAD 3/3, con y sin pesos 1/σ². Recomienda el de menos ruido con FWHM ≤ 1,03 × la mejor; lo guarda en <salida>/<objeto>_<filtro>_<N>x<exp>s.fits (los demás en candidatos_apilado/), con previa, y lo abre. Usar antes planSolo=true para ver grupos, flats elegidos y niveles en ADU.",
+   "descripcion": "L3–L4 sin el Stacking Suite: apila UN grupo de lights (el de 'filtro') de varias noches. Calibra (master dark, master flat de cada noche, píxeles calientes del dark y fríos del flat), mide estrellas, FWHM, excentricidad y cielo, descarta por noche los que se salen k MAD (máx. 30 %; en las noches de la lista de aprobados solo la lista), alinea por estrellas con astroalign contra la mejor toma o contra 'referencia' (un master ya hecho: así todos los filtros salen en la misma rejilla), normaliza y apila por franjas con winsorized 3/3 y MAD 3/3, con y sin pesos 1/σ². Con drizzle 'auto' (por defecto) añade, si el dithering basta, Bayer drizzle ×1 en OSC (cada fotosito a su canal, sin debayer) y ×2 solo con submuestreo (FWHM mediana < 2 px y ≥ 50 tomas), con los pesos y el rechazo del mejor normal. Recomienda el de menos ruido con FWHM ≤ 1,03 × la mejor (un ×2 solo si afina ≥ 5 %); lo guarda en <salida>/<objeto>_<filtro>_<N>x<exp>s.fits (los demás en candidatos_apilado/), con previas de todos con el mismo estirado en prev/, y lo abre. Usar antes planSolo=true para ver grupos, flats elegidos y niveles en ADU.",
    "resumen": "Apilado de un filtro con candidatos de rechazo y pesos.",
    "params": {
     "type": "object",
@@ -2977,6 +2977,10 @@
      "biblioteca_darks": {
       "type": "string",
       "description": "Carpeta de master darks."
+     },
+     "drizzle": {
+      "type": ["string", "boolean", "number"],
+      "description": "Por defecto 'auto' (ver arriba). 'ambos' = ×1 (OSC) y ×2; un número (1, 2) = esa escala aunque el dithering no llegue; false = sin drizzle. Mide el dithering (ocupación de posiciones subpíxel); OSC ×1 ~+30 % de tiempo; ×2 ficheros 4 veces mayores."
      },
      "abrir": {
       "type": "boolean",

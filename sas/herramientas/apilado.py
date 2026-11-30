@@ -10,6 +10,9 @@
 #   filtros salen en la misma rejilla), normaliza y apila por franjas con winsorized 3/3 y MAD 3/3 alrededor de la
 #   mediana, con y sin pesos 1/σ². Mide cada candidato y recomienda como Siril: el de menos ruido con la FWHM a menos
 #   de un 3 % de la mejor. Guarda FITS de 32 bits y abre el recomendado.
+#   drizzle ('auto' por defecto, módulo drizzle.py): con dithering suficiente añade Bayer drizzle ×1 en OSC (cada
+#   fotosito a su canal, sin debayer) y ×2 solo con submuestreo (FWHM mediana < 2 px y ≥ 50 tomas), con los pesos y el
+#   rechazo del mejor apilado normal; un ×2 solo se recomienda si afina la FWHM un 5 % (ruido medido binado 2×2).
 # Los ficheros del usuario no se tocan: las tomas calibradas y alineadas van a <salida>/_trabajo_apilado y se borran.
 
 import math
@@ -27,6 +30,7 @@ import herramientas as H
 import multicapa as _multicapa
 import tomas_estrellas as TE
 import cometas as _C
+import drizzle as _DZ
 
 _r = H._r
 EXT = (".fit", ".fits", ".fts", ".xisf")
@@ -337,6 +341,8 @@ def _cosmetica(p, malos, mosaico):
 
 
 def _calibrar(ctx, ruta, dark, flat_n, malos, mosaico, patron):
+    """Devuelve (calibrada (c,h,w) con debayer en OSC, cabecera, meta, mediana cruda, plano sin interpolar (h,w)): el
+    mosaico CFA calibrado en OSC o el plano mono, que es lo que usa el drizzle."""
     p, cab, meta = _leer(ctx, ruta)
     crudo = float(np.median(p[0, ::8, ::8]))
     if dark is not None:
@@ -344,9 +350,10 @@ def _calibrar(ctx, ruta, dark, flat_n, malos, mosaico, patron):
     if flat_n is not None:
         p = p / flat_n
     p = _cosmetica(p, malos, mosaico)
+    plano = np.ascontiguousarray(p[0], np.float32)
     if mosaico:
         p, _ = _C._debayer(p[0], patron or "RGGB")
-    return np.ascontiguousarray(p, np.float32), cab, meta, crudo
+    return np.ascontiguousarray(p, np.float32), cab, meta, crudo, plano
 
 
 # --- Métricas -----------------------------------------------------------------------------------------------------
@@ -458,14 +465,125 @@ def _cabecera_salida(cab0, g, usadas, extra=None):
     return h
 
 
+def _recomendar(candidatos):
+    """Menos ruido con FWHM ≤ 1,03 × la mejor y sin más calientes; un ×2 solo entra si afina ≥ 5 % frente a escala 1 y
+    casi no tiene huecos (si no, solo cuesta disco y tiempo)."""
+    uno = [x for x in candidatos if (x.get("escala") or 1) == 1]
+    f1 = min((x["fwhm_px"] or 99) for x in uno) if uno else 99
+    eleg = [x for x in candidatos if (x.get("escala") or 1) == 1
+            or ((x["fwhm_px"] or 99) <= 0.95 * f1 and max(x.get("huecos_pct") or [0]) <= 0.5)]
+    fmin = min(x["fwhm_px"] or 99 for x in eleg)
+    hmin = min(x["calientes_por_mp"] for x in eleg)
+    ok = [x for x in eleg if (x["fwhm_px"] or 99) <= 1.03 * fmin and x["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
+    return min(ok or eleg, key=lambda x: x["ruido_cielo"])
+
+
+def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, avisos, pasos):
+    """Rama de drizzle (drizzle.py) sobre las tomas ya calibradas, seleccionadas, alineadas y normalizadas. Usa los
+    pesos y el apilado del mejor candidato normal ('base') como referencia del rechazo. Añade los candidatos a
+    'candidatos' y sus imágenes a 'res'. Devuelve el informe (dithering, escalas hechas u omitidas y por qué)."""
+    conp = base["clave"][1]
+    dith = _DZ.dithering([t["M"] for t in tomas], mosaico, h, w)
+    fw = [t["m"]["fwhm"] for t in tomas if t["m"]["fwhm"]]
+    fw_med = float(np.median(fw)) if fw else None
+    info = {"dithering": dith, "fwhm_mediana_tomas_px": _r(fw_med, 2) if fw_med else None, "tomas": len(tomas),
+            "base": base["metodo"], "hechos": []}
+    if drizzle == "auto":
+        escalas = []
+        if mosaico and dith["suficiente"]:
+            escalas.append(1)
+        if dith["suficiente"] and fw_med and fw_med < 2.0 and len(tomas) >= 50:
+            escalas.append(2)
+        if not escalas:
+            info["omitido"] = (dith["nota"] if not dith["suficiente"] else
+                               f"mono con FWHM mediana {info['fwhm_mediana_tomas_px']} px (≥ 2 px) o menos de 50 tomas: "
+                               "bien muestreado, el ×2 no aporta")
+            return info
+    elif drizzle == "ambos":
+        escalas = ([1] if mosaico else []) + [2]
+    else:
+        escalas = [float(drizzle)]
+    if not dith["suficiente"]:
+        avisos.append(f"drizzle: {dith['nota']}")
+    confs = []
+    for esc in escalas:
+        pfs = (1.0,) if mosaico else ((0.5, 0.7) if esc >= 2 else (0.9,))   # OSC: con menos de 1 quedan huecos de color
+        for pf in pfs:
+            confs.append((esc, pf, _DZ.Drizzle(c, h, w, esc, pf)))
+    canal = _DZ.canal_bayer(patron, *np.load(tomas[0]["plano"], mmap_mode="r").shape) if mosaico else None
+    ref = res[base["clave"]]
+    t1 = time.time()
+    rechazados = 0
+    for t in tomas:
+        plano = np.load(t["plano"])
+        a = np.load(t["npy"], mmap_mode="r")
+        sig = t["m"]["ruido"] * t["norm"][0][0]
+        rech = _DZ.mascara_rechazo(a, t["norm"], ref, sig)
+        peso = t["peso"] if conp else 1.0
+        for _, _, dz in confs:
+            rechazados += dz.add(plano, t["M"], canal, peso, t["norm"], rech)
+        del plano, a, rech
+        _C._eventos()
+    pasos.append(f"Drizzle ({', '.join(f'×{e:g} pixfrac {p:g}' for e, p, _ in confs)}) con los pesos y el rechazo de "
+                 f"{base['metodo']}: {_r((time.time() - t1) / 60, 1)} min, {rechazados} píxeles rechazados")
+    for esc, pf, dz in confs:
+        out, huecos = dz.resultado()
+        del dz
+        hueco = ~np.isfinite(out)
+        if hueco.any():                       # huecos sueltos: del apilado normal (reescalado al ×2)
+            relleno = ref if esc == 1 else np.stack([_C._cv2().resize(np.nan_to_num(ref[k], nan=0.0), (out.shape[2], out.shape[1]),
+                                                                       interpolation=_C._cv2().INTER_LINEAR) for k in range(c)])
+            refin = np.isfinite(ref[0]) if esc == 1 else _C._cv2().resize(np.isfinite(ref[0]).astype(np.uint8),
+                                                                           (out.shape[2], out.shape[1]),
+                                                                           interpolation=_C._cv2().INTER_NEAREST) > 0
+            for k in range(c):
+                fill = hueco[k] & refin
+                out[k][fill] = relleno[k][fill]
+        clave = (f"drz{esc:g}p{pf:g}".replace(".", ""), conp)
+        res[clave] = out
+        L = _C._lum(np.nan_to_num(out, nan=0.0))
+        e = int(round(esc))
+        if e > 1:
+            hh, ww = (L.shape[0] // e) * e, (L.shape[1] // e) * e
+            Lb = L[:hh, :ww].reshape(hh // e, e, ww // e, e).mean(axis=(1, 3))
+            m = _medir(Lb)
+            mf = _medir(L)
+            m["fwhm"] = mf["fwhm"] / e if mf["fwhm"] else None
+            m["estrellas"] = mf["estrellas"]
+            calientes = _calientes_mp(L, mf["ruido"])
+        else:
+            m = _medir(L)
+            calientes = _calientes_mp(L, m["ruido"])
+        fin = np.isfinite(out[0])
+        neg = float((L[fin] < 0).mean()) if fin.any() else 0.0
+        nombre = f"{'Bayer drizzle' if mosaico else 'drizzle'} ×{esc:g} pixfrac {pf:g} ({base['metodo']})"
+        candidatos.append({"metodo": nombre, "clave": clave, "escala": esc, "pixfrac": pf, "huecos_pct": huecos,
+                           "ruido_cielo": m["ruido"], "fwhm_px": m["fwhm"], "estrellas": m["estrellas"],
+                           "calientes_por_mp": _r(calientes, 2), "rechazo_pct": None, "negativos_pct": _r(100 * neg, 3)})
+        info["hechos"].append(nombre)
+        if max(huecos) > 0.5:
+            avisos.append(f"{nombre}: {max(huecos):g} % de huecos en algún canal (pocas tomas o poco dithering); "
+                          "rellenados con el apilado normal y fuera de la recomendación")
+        _C._eventos()
+    return info
+
+
 def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
                      metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=2.5, max_descartes=0.3,
-                     max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True):
+                     max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto"):
     """L3–L4 sin Stacking Suite: un grupo de lights (el de 'filtro') calibrado, medido, seleccionado, alineado y
     apilado con varios rechazos, con y sin pesos. 'referencia': master (FITS/XISF) o light al que alinear (para que
     todos los filtros salgan en la misma rejilla). planSolo: grupos, calibración elegida y niveles de la primera
-    toma de cada noche, sin apilar."""
+    toma de cada noche, sin apilar. drizzle: 'auto' (por defecto), 'ambos', una escala (1, 2) o False; ver _drizzle."""
     t0 = time.time()
+    if drizzle is True:
+        drizzle = "ambos"
+    if isinstance(drizzle, str) and drizzle not in ("auto", "ambos"):
+        try:
+            drizzle = float(drizzle.lower().lstrip("x×"))
+        except ValueError:
+            raise ValueError("drizzle: 'auto', 'ambos', False o una escala (1, 2…)")
+    con_drizzle = drizzle not in (False, None, 0, "no")
     if not Path(carpeta).is_dir():
         raise FileNotFoundError(f"No existe la carpeta {carpeta}.")
     grupos, cuenta = _grupos(carpeta, biblioteca_darks or BIBLIOTECA_DARKS, aprobados)
@@ -505,7 +623,11 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                 _C._eventos()
             seg = sum(len(n["lights"]) for n in g["noches"]) * 22
             r["tiempo_estimado_min"] = _r(seg / 60, 0)
-            r["disco_trabajo_gb"] = _r(g["n"] * g["clave"][4][0] * g["clave"][4][1] * 4 * (3 if g["clave"][5] else 1) / 1e9, 1)
+            r["disco_trabajo_gb"] = _r(g["n"] * g["clave"][4][0] * g["clave"][4][1] * 4 * ((3 if g["clave"][5] else 1)
+                                                                                         + (1 if con_drizzle else 0)) / 1e9, 1)
+            if con_drizzle:
+                r["drizzle"] = ("Bayer drizzle ×1 si hay dithering (una pasada más por las tomas, ~+30 % de tiempo)"
+                                if g["clave"][5] else "×2 solo si la FWHM mediana sale < 2 px y hay ≥ 50 tomas")
             out.append(r)
         return {"plan": out, "cuenta": cuenta, "no_cumple": [x for r in out for x in r["no_cumple"]],
                 "duracion_s": _r(time.time() - t0, 1)}
@@ -546,15 +668,20 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             ls = ls[::max(1, len(ls) // max(1, int(max_tomas)))][:int(max_tomas)]
         for li in ls:
             try:
-                p, cab, meta, crudo = _calibrar(ctx, li["ruta"], dark, flat_n, malos, mosaico, patron)
+                p, cab, meta, crudo, plano = _calibrar(ctx, li["ruta"], dark, flat_n, malos, mosaico, patron)
             except Exception as e:
                 avisos.append(f"{Path(li['ruta']).name}: no se pudo calibrar ({str(e)[:100]})")
                 continue
             m = _medir(_C._lum(p))
             dst = trab / f"c_{len(tomas):04d}.npy"
             np.save(dst, p)
-            tomas.append({"ruta": li["ruta"], "noche": n["noche"], "cab": li["cab"], "meta": meta, "m": m,
-                          "crudo_adu": crudo * 65535, "npy": dst})
+            t_ = {"ruta": li["ruta"], "noche": n["noche"], "cab": li["cab"], "meta": meta, "m": m,
+                  "crudo_adu": crudo * 65535, "npy": dst}
+            if con_drizzle:                     # el plano sin interpolar (CFA en OSC) para el drizzle
+                t_["plano"] = trab / f"p_{len(tomas):04d}.npy"
+                np.save(t_["plano"], plano)
+            tomas.append(t_)
+            del plano
             _C._eventos()
         del flat_n, f
     pasos.append(f"Calibradas y medidas {len(tomas)} tomas ({_r((time.time() - t0) / 60, 1)} min)")
@@ -571,10 +698,11 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                  for t in fuera.values()]
     for t in tomas:
         if t["ruta"] in fuera:
-            try:
-                Path(t["npy"]).unlink()
-            except OSError:
-                pass
+            for clave_f in ("npy", "plano"):
+                try:
+                    Path(t[clave_f]).unlink()
+                except (OSError, KeyError):
+                    pass
     tomas = [t for t in tomas if t["ruta"] not in fuera]
     pasos.append(f"Selección (k = {k_seleccion} MAD por noche, máx. {int(100 * max_descartes)} %): "
                  f"{len(descartes)} fuera, {len(tomas)} dentro")
@@ -605,11 +733,13 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
         if i == iref and not referencia:
             a = np.asarray(src, np.float32)
             t["emparejadas"] = None
+            t["M"] = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
         else:
             try:
                 T, (s, _) = find_transform(np.ascontiguousarray(_C._lum(np.asarray(src))), np.ascontiguousarray(Lr))
                 Mx = np.asarray(T.params, np.float64)[:2]
                 t["emparejadas"] = int(len(s))
+                t["M"] = Mx
             except Exception as e:
                 fallos.append(f"{Path(t['ruta']).name}: {str(e)[:100]}")
                 t["fallo"] = True
@@ -701,39 +831,55 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                            "calientes_por_mp": _r(calientes, 2), "rechazo_pct": _r(100 * float(np.mean(rech[v])), 2),
                            "negativos_pct": _r(100 * neg, 3)})
         _C._eventos()
+    elegido = _recomendar(candidatos)
+    info_drz = None
+    if con_drizzle:
+        try:
+            info_drz = _drizzle(tomas, elegido, res, candidatos, drizzle, mosaico, patron, h, w, c, avisos, pasos)
+        except Exception as e:
+            avisos.append(f"drizzle no hecho: {str(e)[:200]}")
+        if any(x.get("escala") for x in candidatos):
+            elegido = _recomendar(candidatos)
     rmin = min(x["ruido_cielo"] for x in candidatos)
-    fmin = min(x["fwhm_px"] or 99 for x in candidatos)
-    hmin = min(x["calientes_por_mp"] for x in candidatos)
-    ok = [x for x in candidatos if (x["fwhm_px"] or 99) <= 1.03 * fmin and x["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
-    elegido = min(ok or candidatos, key=lambda x: x["ruido_cielo"])
     usadas = tomas
     rutas = {}
+    prev = salida / "prev"
+    prev.mkdir(exist_ok=True)
+    ps_comun = _C._params(np.nan_to_num(res[elegido["clave"]], nan=0.0))   # mismo estirado para comparar a la vista
     for x in candidatos:
         x["ruido_rel"] = _r(x["ruido_cielo"] / rmin, 4)
         x["fwhm_px"] = _r(x["fwhm_px"], 2) if x["fwhm_px"] else None
+        sd_x = ~np.isfinite(res[x["clave"]][0])
         p = np.nan_to_num(res[x["clave"]], nan=0.0)
         extra = {"HISTORY": f"SetiAstroPilot apilarCandidatos: {x['metodo']}"}
+        esc = x.get("escala") or 1
+        if esc != 1:
+            extra["DRIZZLE"] = float(esc)
+            for kp in ("XPIXSZ", "YPIXSZ"):
+                vp = _num(cab0.get(kp)) if cab0 else None
+                if vp:
+                    extra[kp] = vp / esc
         neg = x["negativos_pct"] / 100
         if neg > 0.001:
-            ped = float(-np.percentile(p[:, ~sin_datos], 0.01))
+            ped = float(-np.percentile(p[:, ~sd_x], 0.01))
             p = p + ped
-            p[:, sin_datos] = 0.0
+            p[:, sd_x] = 0.0
             extra["PEDESTAL"] = _r(ped * 65535, 1)
             x["pedestal_adu"] = extra["PEDESTAL"]
         cab = _cabecera_salida(cab0, g, usadas, extra)
         suf = f"{x['clave'][0]}{'_pesos' if x['clave'][1] else ''}"
         if x is elegido:
-            ruta = salida / f"{etiqueta}_{len(usadas)}x{g['exp']:g}s.fits"
+            ruta = salida / f"{etiqueta}_{len(usadas)}x{g['exp']:g}s{'' if esc == 1 else f'_drizzle{esc:g}x'}.fits"
         else:
             ruta = cdir / f"{etiqueta}_{suf}.fits"
         _C._escribir_fits(ruta, p, cab)
         rutas[x["metodo"]] = str(ruta)
         x["fichero"] = str(ruta)
+        try:
+            x["previa"] = _C._previa(p, ps_comun, prev / f"{etiqueta}{'' if x is elegido else '_' + suf}.jpg")
+        except Exception as e:
+            avisos.append(f"previa de {x['metodo']}: {str(e)[:80]}")
         if x is elegido:
-            prev = salida / "prev"
-            prev.mkdir(exist_ok=True)
-            ps = _C._params(p)
-            x["previa"] = _C._previa(p, ps, prev / f"{etiqueta}.jpg")
             if abrir:
                 try:
                     _C._abrir(ctx, p, f"{etiqueta}_master", tomas[0]["meta"])
@@ -761,7 +907,10 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             "previa": elegido.get("previa"), "candidatos": candidatos, "usadas": len(usadas),
             "usadas_por_noche": dict(por_noche), "horas": _r(len(usadas) * g["exp"] / 3600, 2),
             "referencia": ref_txt, "calibracion": calibracion, "descartes": descartes, "pasos": pasos, "avisos": avisos,
-            "tomas": tabla_tomas, "criterio": "menos ruido con FWHM ≤ 1,03 × la mejor y calientes ≤ máx(1,5 × mín, mín + 2)",
+            "tomas": tabla_tomas, "drizzle": info_drz,
+            "criterio": ("menos ruido con FWHM ≤ 1,03 × la mejor y calientes ≤ máx(1,5 × mín, mín + 2); los drizzle ×2 solo "
+                         "entran si su FWHM (en píxeles nativos) es ≤ 0,95 × la mejor de escala 1 y casi sin huecos; su ruido "
+                         "se mide binado 2×2. Previas de todos con el mismo estirado en prev/."),
             "duracion_min": _r((time.time() - t0) / 60, 1)}
 
 

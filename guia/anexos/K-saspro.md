@@ -16,7 +16,7 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | Paso | Herramientas |
 |---|---|
 | L1 Análisis | `analizarMaster`, `cabecera`, `estadisticas`, `previa`; con internet `documentarObjeto`, `simbad`, `wikipedia`, `leerWeb` |
-| L2–L4 Inventario, selección y apilado | `inventarioSubs` (grupos por filtro, exposición y noche; master dark del árbol o de la biblioteca, master flat de cada noche) → **`apilarCandidatos`** (un filtro por llamada; primero `planSolo`; calibra, mide, descarta por noche, alinea por estrellas y apila winsorized 3/3 y MAD 3/3 con y sin pesos 1/σ²; recomienda como Siril). Apilado propio, no el Stacking Suite; para que todos los filtros salgan en la misma rejilla, `referencia` = el master del primer filtro |
+| L2–L4 Inventario, selección y apilado | `inventarioSubs` (grupos por filtro, exposición y noche; master dark del árbol o de la biblioteca, master flat de cada noche) → **`apilarCandidatos`** (un filtro por llamada; primero `planSolo`; calibra, mide, descarta por noche, alinea por estrellas y apila winsorized 3/3 y MAD 3/3 con y sin pesos 1/σ²; recomienda como Siril; con `drizzle` `'auto'` por defecto añade Bayer drizzle ×1 propio en OSC con dithering y ×2 solo con submuestreo, con previas de todos en `prev/`). Apilado propio, no el Stacking Suite; para que todos los filtros salgan en la misma rejilla, `referencia` = el master del primer filtro |
 | L5 Alineado | `alinearMasters` (por astrometría; recorte común) |
 | L6 HDR | `componerHDR` (larga + corta, en lineal) |
 | L7 Dual band | `desmezclarDualBand` de cada dual band; `unirCapas` para las capas de la misma raya (OIII de HaO3 + SO3, SII de SHb + SO3) |

@@ -327,7 +327,7 @@ def _enlazar(ficheros, destino, base, ordenar=True):
             shutil.copy2(f, d)
 
 
-INTERMEDIOS = re.compile(r"(?i)^(process|unidos|(light|dark|flat|bias|darkflat)\d+)$")
+INTERMEDIOS = re.compile(r"(?i)^((process|unidos)(_drz)?|(light|dark|flat|bias|darkflat)\d+)$")
 
 
 def _limpiar_intermedios(trabajo, tambien_masters=False):
@@ -350,19 +350,30 @@ def _progreso(texto):
     H.PROGRESO["desde"] = time.time()
 
 
-def _medir_master(siril, ruta):
-    """Ruido del fondo, estrellas (número, FWHM) y píxeles calientes sueltos del master, cargándolo en Siril."""
+def _medir_master(siril, ruta, escala=1):
+    """Ruido del fondo, estrellas (número, FWHM) y píxeles calientes sueltos del master, cargándolo en Siril.
+    Con escala > 1 (drizzle ×2) el ruido se mide tras binar escala×escala y la FWHM se da en píxeles nativos: así se
+    compara con los apilados a escala 1 (el ruido por píxel de un ×2 no es comparable)."""
     siril.cmd("load", H._arg_cmd(Path(ruta)))
     info = H._info(siril)
     p = H._pixeles(siril, info)
     L = p.mean(axis=0)
-    med = float(np.median(L[::4, ::4]))
-    mad = 1.4826 * float(np.median(np.abs(L[::4, ::4] - med)))
+    e = int(round(escala or 1))
+    if e > 1:
+        hh, ww = (L.shape[0] // e) * e, (L.shape[1] // e) * e
+        Lb = L[:hh, :ww].reshape(hh // e, e, ww // e, e).mean(axis=(1, 3))
+    else:
+        Lb = L
+    med = float(np.median(Lb[::4, ::4]))
+    mad = 1.4826 * float(np.median(np.abs(Lb[::4, ::4] - med)))
     d = L[1:-1, 1:-1]
     vec = np.median(np.stack([L[:-2, 1:-1], L[2:, 1:-1], L[1:-1, :-2], L[1:-1, 2:]]), axis=0)
     calientes = int(((d - vec) > 10 * max(mad, 1e-7)).sum())
     est = H._estrellas(siril)
-    return {"ruido_fondo": _r(mad, 7), "fondo": _r(med, 6), "estrellas": est.get("n"), "fwhm_px": est.get("fwhm_px_mediana"),
+    fw = est.get("fwhm_px_mediana")
+    if fw and e > 1:
+        fw = _r(fw / e, 3)
+    return {"ruido_fondo": _r(mad, 7), "fondo": _r(med, 6), "estrellas": est.get("n"), "fwhm_px": fw,
             "calientes_por_mp": _r(calientes / (L.size / 1e6), 1)}
 
 
@@ -388,6 +399,40 @@ def _regdata_seq(ruta):
         if filas and any(f[0] > 0 for f in filas):
             return filas
     return []
+
+
+def _dithering(ruta_seq, osc, excluidos=()):
+    """Desplazamientos entre tomas tras el registro (traslación de la homografía de cada toma: líneas «R<capa> … H h00
+    h01 h02 h10 h11 h12 …» del .seq) y cuánto cubren las posiciones subpíxel. El drizzle solo rellena bien la rejilla
+    si las tomas caen en sitios distintos de ella: de la rejilla Bayer de 2 px en OSC, del píxel en mono. Con el
+    dithering normal (cada 1–3 tomas, 3–5 px) la ocupación sale alta; sin dithering y con guiado fino, baja."""
+    por_capa = {}
+    for linea in Path(ruta_seq).read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"R(\d+)\s.*?\sH\s+(.+)$", linea)
+        if m:
+            v = [float(x) for x in m.group(2).split()[:9]]
+            if len(v) >= 6:
+                por_capa.setdefault(int(m.group(1)), []).append((v[2], v[5]))
+    filas = []
+    for capa in (1, 0, 2):
+        filas = por_capa.get(capa) or []
+        if filas:
+            break
+    fuera = set(excluidos or ())
+    xy = np.array([f for i, f in enumerate(filas) if i not in fuera], float)
+    if len(xy) < 3:
+        return {"tomas": int(len(xy)), "ocupacion": 0.0, "amplitud_px": 0.0, "suficiente": False,
+                "nota": "sin desplazamientos legibles en el .seq"}
+    per = 2.0 if osc else 1.0
+    celdas = {(int(a), int(b)) for a, b in np.floor(np.mod(xy, per) / per * 4).clip(0, 3)}
+    ocup = len(celdas) / 16
+    d = np.hypot(*(xy - np.median(xy, axis=0)).T)
+    amp = float(np.percentile(d, 90))
+    ok = len(xy) >= 15 and ocup >= 0.5
+    return {"tomas": int(len(xy)), "ocupacion": _r(ocup, 2), "amplitud_px": _r(amp, 1), "suficiente": ok,
+            "nota": ("posiciones subpíxel bien repartidas" if ok else
+                     f"{'pocas tomas (<15)' if len(xy) < 15 else 'posiciones subpíxel poco repartidas (¿sin dithering?)'}: "
+                     "el drizzle dejaría huecos o motivos de rejilla")}
 
 
 def _excluir_en_seq(ruta, indices):
@@ -470,10 +515,13 @@ def _seleccion_filas(pares, k):
             "excluidos": fuera}, [x["sub"] - 1 for x in fuera]
 
 
-def _preparar(siril, trabajo, elegidos, grupos, osc, drizzle, r, cmd, cd):
+def _preparar(siril, trabajo, elegidos, grupos, osc, drizzle, r, cmd, cd, proc="process", hechos=None):
     """Pasos 1–2 de apilarCandidatos (también los usa apilarCometa): masters, calibración de cada noche con lo suyo
-    (debayer en OSC) y, con varias noches, una sola secuencia con todas las calibradas. Devuelve (secuencia, tramos)."""
-    hechos = {}                             # master ya hecho por grupo de calibración (darks compartidos entre noches)
+    (debayer en OSC) y, con varias noches, una sola secuencia con todas las calibradas. Devuelve (secuencia, tramos).
+    proc: carpeta de las calibradas («process_drz» para la rama de Bayer drizzle, que calibra otra vez sin debayer);
+    hechos: masters ya hechos (para no repetirlos en esa segunda rama)."""
+    hechos = {} if hechos is None else hechos   # master ya hecho por grupo de calibración (darks compartidos entre noches)
+    unidos = "unidos" + proc[len("process"):]
 
     def master(g, tipo, extra=()):
         gid = _id_grupo(g)
@@ -482,7 +530,7 @@ def _preparar(siril, trabajo, elegidos, grupos, osc, drizzle, r, cmd, cd):
         base = re.sub(r"\W+", "", f"{tipo}{len(hechos) + 1}")
         _progreso(f"{tipo}: master ({g['n']})")
         _enlazar(g["ficheros"], trabajo / base, base)
-        cd(trabajo / base); cmd("convert", base, "-out=../process"); cd(trabajo / "process")
+        cd(trabajo / base); cmd("convert", base, f"-out=../{proc}"); cd(trabajo / proc)
         seq = base
         if extra:
             cmd("calibrate", base, *extra)
@@ -529,7 +577,7 @@ def _preparar(siril, trabajo, elegidos, grupos, osc, drizzle, r, cmd, cd):
         base = f"light{n_noche}"
         _progreso(f"noche {n_noche}/{len(elegidos)}: calibrar {lg['n']} lights")
         _enlazar(lg["ficheros"], trabajo / base, base)
-        cd(trabajo / base); cmd("convert", base, "-out=../process"); cd(trabajo / "process")
+        cd(trabajo / base); cmd("convert", base, f"-out=../{proc}"); cd(trabajo / proc)
         cmd("calibrate", base, *args)
         r["calibracion"].append(cal)
     # 2) una sola secuencia con todas las calibradas (enlaces + convert), registro contra una referencia común
@@ -538,13 +586,13 @@ def _preparar(siril, trabajo, elegidos, grupos, osc, drizzle, r, cmd, cd):
     if len(elegidos) > 1:
         calibradas, tramos = [], []
         for n_noche in range(1, len(elegidos) + 1):     # en orden de noche: los tramos de la selección salen de aquí
-            de_noche = sorted((trabajo / "process").glob(f"pp_light{n_noche}_*.fit*"))
+            de_noche = sorted((trabajo / proc).glob(f"pp_light{n_noche}_*.fit*"))
             tramos.append((len(calibradas), len(calibradas) + len(de_noche)))
             calibradas += de_noche
         if not calibradas:
             raise RuntimeError("No encuentro las calibradas de cada noche (pp_lightN_*.fit) para unirlas.")
-        _enlazar([str(p) for p in calibradas], trabajo / "unidos", "todas", ordenar=False)
-        cd(trabajo / "unidos"); cmd("convert", "todas", "-out=../process"); cd(trabajo / "process")
+        _enlazar([str(p) for p in calibradas], trabajo / unidos, "todas", ordenar=False)
+        cd(trabajo / unidos); cmd("convert", "todas", f"-out=../{proc}"); cd(trabajo / proc)
         seq = "todas"
     return seq, tramos
 
@@ -558,11 +606,13 @@ def _compatibles_entre_si(gs):
 
 
 def apilarCandidatos(siril, carpeta, grupo=None, proyecto=None, rechazos=("w", "g", "l"), pesos=(False, True),
-                     seleccionar=True, k=2.5, drizzle=False, excluir=None, conservar_intermedios=False):
+                     seleccionar=True, k=2.5, drizzle="auto", excluir=None, conservar_intermedios=False):
     """Pasos 3–4 lineales: masters, calibración, debayer (OSC), registro, selección de subs y apilado comparando métodos
     de rechazo con y sin pesos. Varias noches juntas: cada una se calibra con lo suyo, se unen las calibradas y se
     registran y apilan contra una referencia común. Trabaja en ~/.sirilastropilot/apilado/<proyecto> con enlaces a los
-    ficheros (los del usuario no se tocan). Deja cargado el master recomendado y lo guarda allí sin sobrescribir."""
+    ficheros (los del usuario no se tocan). Deja cargado el master recomendado y lo guarda allí sin sobrescribir.
+    drizzle: 'auto' (por defecto) añade Bayer drizzle ×1 en OSC si hay dithering y ×2 solo con submuestreo; 'ambos',
+    una escala (1, 2) o false (ver _candidatos_drizzle)."""
     t0 = time.perf_counter()
     raiz, fichas, saltados = _recorrer(carpeta, excluir)
     grupos = _agrupar(fichas)
@@ -602,10 +652,20 @@ def apilarCandidatos(siril, carpeta, grupo=None, proyecto=None, rechazos=("w", "
     def cd(p):
         siril.cmd("cd", H._arg_cmd(Path(p)))
 
-    seq, tramos = _preparar(siril, trabajo, elegidos, grupos, osc, drizzle, r, cmd, cd)
+    if drizzle is True:                     # compatibilidad: true era «×2»
+        drizzle = 2
+    if isinstance(drizzle, str) and drizzle not in ("auto", "ambos"):
+        try:
+            drizzle = float(drizzle.lower().lstrip("x×"))
+        except ValueError:
+            raise ValueError("drizzle: 'auto', 'ambos', false o una escala (1, 2…)")
+    hechos = {}
+    seq, tramos = _preparar(siril, trabajo, elegidos, grupos, osc, False, r, cmd, cd, hechos=hechos)
     _progreso("registrar (dos pasadas)")
     cmd("register", seq, "-2pass")
     sel = {"excluidos": []}
+    fuera = []
+    ruta_seq = None
     if seleccionar:
         _progreso("medir y seleccionar subs")
         try:
@@ -617,49 +677,31 @@ def apilarCandidatos(siril, carpeta, grupo=None, proyecto=None, rechazos=("w", "
             r["avisos"].append(f"selección no hecha: {str(e)[:150]}")
     r["seleccion"] = sel
     _progreso("aplicar el registro")
-    if drizzle:
-        # drizzle=True es ×2; un número es la escala. pixfrac 1 en OSC (Bayer drizzle: con menos quedan huecos de color).
-        escala = 2.0 if drizzle is True else float(drizzle)
-        pixfrac = 1.0 if osc else 0.9
-        r["drizzle"] = {"escala": escala, "pixfrac": pixfrac, "bayer": osc}
-        cmd("seqapplyreg", seq, "-filter-incl", "-drizzle", f"-scale={escala:g}", f"-pixfrac={pixfrac:g}")
-    else:
-        cmd("seqapplyreg", seq, "-filter-incl")
-    # 3) candidatos
+    cmd("seqapplyreg", seq, "-filter-incl")
+    # 3) candidatos a escala 1 (debayer normal en OSC)
     n = 0
     for rej in rechazos:
         for peso in pesos:
             n += 1
             et = f"{RECHAZOS.get(rej, rej)}" + (" + pesos" if peso else "")
-            salida = f"../candidatos/apilado_{n}_{rej}{'_w' if peso else ''}"
-            _progreso(f"apilar {n}/{len(rechazos) * len(pesos)}: {et}")
-            try:
-                umbrales = ("0.3", "0.05") if rej == "g" else ("3", "3")   # ESD: fracción de atípicos y significación
-                st = ["stack", f"r_{seq}", "rej", rej, *umbrales, "-norm=addscale", "-output_norm", "-32b"]
-                if osc:
-                    st.append("-rgb_equal")
-                if peso:
-                    st.append("-weight=wfwhm")
-                st.append(f"-out={salida}")
-                t1 = time.perf_counter()
-                cmd(*st)
-                ruta = (trabajo / "process" / salida).resolve().with_suffix(".fit")
-                m = _medir_master(siril, ruta)
-                r["candidatos"].append({"id": f"apilado_{n}", "metodo": et, "fichero": str(ruta), "metricas": m,
-                                        "segundos": _r(time.perf_counter() - t1, 0)})
-            except Exception as e:
-                r["errores"].append(f"{et}: {e}")
+            x = _apilar_candidato(siril, trabajo, "process", f"r_{seq}", rej, peso, osc, f"apilado_{n}_{rej}{'_w' if peso else ''}",
+                                  f"apilado_{n}", et, 1, r, cmd)
+            if x:
+                r["candidatos"].append(x)
+    normales = list(r["candidatos"])
+    # 4) drizzle: Bayer drizzle ×1 en OSC (se salta el debayer) y ×2 solo con submuestreo; mismos rechazo y pesos que
+    #    el mejor apilado normal, para que la comparación sea sólo del drizzle
+    if normales and drizzle not in (False, None, 0, "no"):
+        try:
+            _candidatos_drizzle(siril, trabajo, elegidos, grupos, osc, r, cmd, cd, seq, fuera, drizzle, normales, hechos)
+        except Exception as e:
+            r["errores"].append(f"drizzle: {str(e)[:300]}")
     c = r["candidatos"]
     if c:
-        fw = [x["metricas"]["fwhm_px"] for x in c if x["metricas"]["fwhm_px"]]
-        fmin = min(fw) if fw else None
-        hmin = min(x["metricas"]["calientes_por_mp"] for x in c)
-        ok = [x for x in c if (fmin is None or (x["metricas"]["fwhm_px"] or 99) <= 1.03 * fmin)
-              and x["metricas"]["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
-        mejor = min(ok or c, key=lambda x: x["metricas"]["ruido_fondo"] or 1)
+        mejor, criterio = _recomendar(c)
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: el ruido de fondo más bajo ({mejor['metricas']['ruido_fondo']}) con la FWHM a menos "
-                       f"de un 3 % de la mejor y sin más píxeles calientes sueltos que los demás.")
+                       f"de un 3 % de la mejor y sin más píxeles calientes sueltos que los demás." + criterio)
         siril.cmd("load", H._arg_cmd(Path(mejor["fichero"])))
         final = trabajo / f"master_{nombre}.fit"
         k2 = 2
@@ -676,10 +718,143 @@ def apilarCandidatos(siril, carpeta, grupo=None, proyecto=None, rechazos=("w", "
     r["segundos"] = _r(time.perf_counter() - t0, 0)
     r["leyenda"] = ("ruido_fondo: MAD del fondo (menos es mejor); fwhm_px y estrellas: del master; calientes_por_mp: píxeles sueltos "
                     "muy por encima de sus vecinos (restos de calientes o de rayos). seleccion: subs descartados por FWHM, redondez, "
-                    "estrellas o fondo (k MAD de la mediana; como mucho un 30 %), sobre todas las noches juntas. El master elegido "
-                    "queda cargado y guardado en la carpeta de trabajo; los ficheros del usuario no se tocan.")
+                    "estrellas o fondo (k MAD de la mediana; como mucho un 30 %), sobre todas las noches juntas. escala: 1 normal o "
+                    "Bayer drizzle ×1, 2 drizzle ×2 (su ruido se mide binado 2×2 y su FWHM en píxeles nativos, para compararlo con "
+                    "los de escala 1). drizzle.dithering: ocupación de las posiciones subpíxel (0–1) y amplitud de los "
+                    "desplazamientos. El master elegido queda cargado y guardado en la carpeta de trabajo; los ficheros del "
+                    "usuario no se tocan.")
     _progreso("")
     return r
+
+
+def _apilar_candidato(siril, trabajo, proc, seq_r, rej, peso, osc, nombre_fich, ident, etiqueta, escala, r, cmd):
+    """Un apilado de la secuencia registrada seq_r (en trabajo/proc) a candidatos/, medido. None si falla."""
+    salida = f"../candidatos/{nombre_fich}"
+    _progreso(f"apilar: {etiqueta}")
+    try:
+        umbrales = ("0.3", "0.05") if rej == "g" else ("3", "3")   # ESD: fracción de atípicos y significación
+        st = ["stack", seq_r, "rej", rej, *umbrales, "-norm=addscale", "-output_norm", "-32b"]
+        if osc:
+            st.append("-rgb_equal")
+        if peso:
+            st.append("-weight=wfwhm")
+        st.append(f"-out={salida}")
+        t1 = time.perf_counter()
+        cmd(*st)
+        ruta = (trabajo / proc / salida).resolve().with_suffix(".fit")
+        m = _medir_master(siril, ruta, escala)
+        return {"id": ident, "metodo": etiqueta, "fichero": str(ruta), "metricas": m, "escala": escala,
+                "rechazo": rej, "pesos": bool(peso), "segundos": _r(time.perf_counter() - t1, 0)}
+    except Exception as e:
+        r["errores"].append(f"{etiqueta}: {e}")
+        return None
+
+
+def _mejor_normal(c):
+    fw = [x["metricas"]["fwhm_px"] for x in c if x["metricas"]["fwhm_px"]]
+    fmin = min(fw) if fw else None
+    hmin = min(x["metricas"]["calientes_por_mp"] for x in c)
+    ok = [x for x in c if (fmin is None or (x["metricas"]["fwhm_px"] or 99) <= 1.03 * fmin)
+          and x["metricas"]["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
+    return min(ok or c, key=lambda x: x["metricas"]["ruido_fondo"] or 1)
+
+
+def _recomendar(c):
+    """Regla de siempre (menos ruido con FWHM ≤ 1,03 × la mejor y sin más calientes) sobre los de escala 1 y los ×2 que
+    afinan de verdad: un ×2 solo entra si su FWHM (en píxeles nativos) es ≤ 0,95 × la mejor de escala 1; si no, el
+    ×2 sólo cuesta disco y tiempo."""
+    uno = [x for x in c if (x.get("escala") or 1) == 1]
+    fw1 = [x["metricas"]["fwhm_px"] for x in uno if x["metricas"]["fwhm_px"]]
+    f1 = min(fw1) if fw1 else None
+    elegibles = list(uno)
+    fuera = []
+    for x in c:
+        if (x.get("escala") or 1) == 1:
+            continue
+        fw = x["metricas"]["fwhm_px"]
+        if f1 and fw and fw <= 0.95 * f1:
+            elegibles.append(x)
+        else:
+            fuera.append(x["id"])
+    nota = (f" Los ×2 ({', '.join(fuera)}) no afinan las estrellas al menos un 5 % frente a escala 1: no se recomiendan."
+            if fuera else "")
+    return _mejor_normal(elegibles or c), nota
+
+
+def _candidatos_drizzle(siril, trabajo, elegidos, grupos, osc, r, cmd, cd, seq, fuera, drizzle, normales, hechos):
+    """Rama de drizzle. 'auto': en OSC Bayer drizzle ×1 (pixfrac 1, núcleo square) si hay dithering suficiente; ×2 si
+    además la FWHM mediana de las tomas es < 2 px y hay ≥ 50 tomas (submuestreo de verdad). 'ambos': ×1 (OSC) y ×2.
+    Un número: esa escala aunque el dithering no llegue (con aviso). En OSC se calibra otra vez sin debayer (carpeta
+    process_drz, los masters no se repiten) y se registra; en mono se reaplica el registro de la rama normal.
+    Ref.: documentación de Siril 1.4/1.5, «Drizzle» (Bayer drizzle ×1 ≈ RCD en detalle con ruido y fondo mejores)."""
+    base = _mejor_normal(normales)
+    rej, peso = base["rechazo"], base["pesos"]
+    ruta_seq = _fichero_seq(trabajo / "process", seq)
+    dith = _dithering(ruta_seq, osc, fuera)
+    regs = _regdata_seq(ruta_seq)
+    fw = [f[1] or f[0] for i, f in enumerate(regs) if f[0] > 0 and i not in set(fuera)]
+    fw_med = float(np.median(fw)) if fw else None
+    n_tomas = len(fw) if fw else dith["tomas"]
+    info = {"dithering": dith, "fwhm_mediana_tomas_px": _r(fw_med, 2) if fw_med else None, "tomas": n_tomas,
+            "base": f"{base['metodo']} (el mejor apilado normal)", "hechos": []}
+    r["drizzle"] = info
+    if drizzle == "auto":
+        escalas = []
+        if osc and dith["suficiente"]:
+            escalas.append(1)
+        if dith["suficiente"] and fw_med and fw_med < 2.0 and n_tomas >= 50:
+            escalas.append(2)
+        if not escalas:
+            motivo = []
+            if not dith["suficiente"]:
+                motivo.append(dith["nota"])
+            elif not osc:
+                motivo.append(f"mono con FWHM mediana {info['fwhm_mediana_tomas_px']} px (≥ 2 px) o menos de 50 tomas: "
+                              "bien muestreado, el ×2 no aporta")
+            info["omitido"] = "; ".join(motivo) or "sin motivo para drizzle"
+            return
+    elif drizzle == "ambos":
+        escalas = ([1] if osc else []) + [2]
+    else:
+        escalas = [float(drizzle)]
+    if not dith["suficiente"]:
+        r["avisos"].append(f"drizzle: {dith['nota']}")
+    n = len(r["candidatos"])
+    if osc:
+        # Bayer drizzle: calibradas CFA (sin -debayer), registro propio y la misma selección de tomas (mismo orden)
+        for sub in ("process_drz", "unidos_drz"):
+            (trabajo / sub).mkdir(parents=True, exist_ok=True)
+        r2 = {"avisos": [], "calibracion": [], "pasos": r["pasos"]}
+        _progreso("drizzle: calibrar otra vez sin debayer (Bayer drizzle)")
+        seq_d, _ = _preparar(siril, trabajo, elegidos, grupos, osc, True, r2, cmd, cd, proc="process_drz", hechos=hechos)
+        _progreso("drizzle: registrar las CFA")
+        cmd("register", seq_d, "-2pass")
+        if fuera:
+            _excluir_en_seq(_fichero_seq(trabajo / "process_drz", seq_d), fuera)
+        proc, seq_base = "process_drz", seq_d
+        pixfracs = {1: (1.0,), 2: (1.0,)}          # OSC: con menos de 1 quedan huecos de color (R y B son 1 de cada 4)
+    else:
+        proc, seq_base = "process", seq
+        pixfracs = {1: (0.9,), 2: (0.5, 0.7)}      # mono ×2: pixfrac ≈ 1/escala o algo más (documentación de Siril)
+    cd(trabajo / proc)
+    for esc in escalas:
+        for pf in pixfracs.get(int(esc), (1.0 if osc else 0.7,)):
+            pref = f"d{int(round(esc * 10))}p{int(round(pf * 10))}_"
+            et = (f"{'Bayer drizzle' if osc else 'drizzle'} ×{esc:g} pixfrac {pf:g} ({base['metodo']})")
+            _progreso(f"drizzle ×{esc:g} pixfrac {pf:g}: aplicar el registro")
+            try:
+                cmd("seqapplyreg", seq_base, "-filter-incl", "-drizzle", f"-scale={esc:g}", f"-pixfrac={pf:g}",
+                    "-kernel=square", f"-prefix={pref}")
+            except Exception as e:
+                r["errores"].append(f"{et}: {e}")
+                continue
+            n += 1
+            x = _apilar_candidato(siril, trabajo, proc, f"{pref}{seq_base}", rej, peso, osc,
+                                  f"apilado_{n}_drz{esc:g}_p{pf:g}".replace(".", ""), f"apilado_{n}", et, esc, r, cmd)
+            if x:
+                x["drizzle"] = {"escala": esc, "pixfrac": pf, "nucleo": "square", "bayer": osc}
+                r["candidatos"].append(x)
+                info["hechos"].append(x["id"])
 
 
 LISTA_APILADO = {"inventarioSubs": inventarioSubs, "revisarCalibracion": revisarCalibracion, "apilarCandidatos": apilarCandidatos}

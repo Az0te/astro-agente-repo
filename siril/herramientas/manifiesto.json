@@ -165,7 +165,7 @@
    "nivel": "disco",
    "timeout_s": 14400,
    "paso": "lineal/04-preprocesado.md",
-   "descripcion": "Pasos 3–4 lineales: con una o varias noches de lights (por defecto todas si comparten filtro, exposición y gain; cada noche se calibra con sus darks/flats/bias y luego se unen, se registran juntas y se seleccionan sobre el conjunto) hace los masters (bias o darks de flats, flats, darks), calibra (con -cfa -equalize_cfa -debayer si es OSC), registra en dos pasadas, mide cada sub (FWHM ponderada, redondez, estrellas, fondo) y descarta los que se alejan de la mediana más de k MAD (como mucho un 30 %), y apila comparando métodos de rechazo (winsorized, ESD generalizado, ajuste lineal) con y sin pesos por FWHM. Mide cada master (ruido de fondo, FWHM, estrellas, píxeles calientes sueltos) y recomienda; deja el elegido cargado y guardado. Trabaja en ~/.sirilastropilot/apilado/<proyecto> con enlaces a los ficheros: los del usuario no se tocan. Trabajo largo: el progreso se ve en el estado del puente.",
+   "descripcion": "Pasos 3–4 lineales: con una o varias noches de lights (por defecto todas si comparten filtro, exposición y gain; cada noche se calibra con sus darks/flats/bias y luego se unen, se registran juntas y se seleccionan sobre el conjunto) hace los masters (bias o darks de flats, flats, darks), calibra (con -cfa -equalize_cfa -debayer si es OSC), registra en dos pasadas, mide cada sub (FWHM ponderada, redondez, estrellas, fondo) y descarta los que se alejan de la mediana más de k MAD (como mucho un 30 %), y apila comparando métodos de rechazo (winsorized, ESD generalizado, ajuste lineal) con y sin pesos por FWHM. Con drizzle 'auto' (por defecto) compara además el Bayer drizzle ×1 en OSC con dithering (mide el dithering en el registro: ocupación de posiciones subpíxel) y el ×2 solo con submuestreo. Mide cada master (ruido de fondo, FWHM, estrellas, píxeles calientes sueltos) y recomienda; deja el elegido cargado y guardado. Trabaja en ~/.sirilastropilot/apilado/<proyecto> con enlaces a los ficheros: los del usuario no se tocan. Trabajo largo: el progreso se ve en el estado del puente.",
    "resumen": "Pasos 3–4: masters, calibración, registro, selección de subs y apilado comparando rechazos y pesos; master cargado.",
    "params": {
     "type": "object",
@@ -213,10 +213,11 @@
      },
      "drizzle": {
       "type": [
+       "string",
        "boolean",
        "number"
       ],
-      "description": "Sólo si el usuario lo pide. true = drizzle ×2; un número es la escala (1.5, 3). En OSC hace Bayer drizzle (calibradas sin debayer, pixfrac 1). Más lento y ficheros 4 veces más grandes."
+      "description": "Por defecto 'auto': además de los apilados normales, en OSC con dithering suficiente añade un Bayer drizzle ×1 (calibradas sin debayer, pixfrac 1, núcleo square; se salta el debayer: ruido y color más limpios), y un ×2 solo si la FWHM mediana de las tomas es < 2 px y hay ≥ 50 tomas. Usa el rechazo y los pesos del mejor apilado normal. 'ambos' = ×1 (OSC) y ×2; un número (1, 2) = esa escala aunque el dithering no llegue; false = sin drizzle. Un ×2 solo se recomienda si afina la FWHM ≥ 5 % (ruido medido binado 2×2). En OSC calibra otra vez (más tiempo y disco)."
      },
      "excluir": {
       "type": "array",

@@ -2,6 +2,12 @@
 
 ## Sin publicar
 
+- **Drizzle en el apilado de Siril y SASpro** (30 nov 2026, Rafael, `siril/herramientas/apilado.py`, `sas/herramientas/apilado.py`, `sas/herramientas/drizzle.py` nuevo, manifiestos, ficha 04-preprocesado, Anexos I y K). `apilarCandidatos` compara ahora el drizzle en vez de dejarlo a petición:
+  - `drizzle='auto'` por defecto: en OSC con dithering suficiente, Bayer drizzle ×1 (cada fotosito a su canal, sin debayer; pixfrac 1, núcleo cuadrado) frente al debayer normal; ×2 solo con FWHM mediana de las tomas < 2 px y ≥ 50 tomas (mono con pixfrac 0,5 y 0,7). Usa el rechazo y los pesos del mejor apilado normal. También `'ambos'`, una escala o `false`.
+  - Mide el dithering tras el registro (ocupación de las posiciones subpíxel en el periodo Bayer de 2 px en OSC o en el píxel en mono, y amplitud) y no hace drizzle en `'auto'` si no llega (< 15 tomas u ocupación < 0,5).
+  - Un ×2 solo se recomienda si afina la FWHM ≥ 5 % en píxeles nativos; su ruido se mide binado 2×2 para compararlo con los de escala 1.
+  - Siril: segunda calibración sin `-debayer` en `process_drz` (sin repetir masters) y `seqapplyreg -drizzle -kernel=square -prefix=`. SASpro: drizzle propio (núcleo cuadrado alineado con los ejes, media ponderada por área, rechazo contra el apilado normal ganador, huecos rellenados con él y avisados), previas de todos los candidatos con el mismo estirado. Probado fuera de SASpro con datos sintéticos (posición y flujo conservados, sin huecos con 30 tomas, trazo de satélite rechazado). **Sin probar todavía dentro de Siril ni de SASpro.**
+
 - **Cometas: primera pasada real con el Lemmon (33 CR3 sin flats) en SASpro y Siril** (27–28 nov 2026, Rafael, `cometas.py`, `tomas_estrellas.py` y `limpieza_tomas.py` nuevos en `sas/` y `siril/`, `rc.py`, `hiperbolico.py`, `medidas.py`, `herramientas.py`, `pasos.py`, `apilado.py`, `nucleo.py`, guía). Arreglos de lo que Rafael vio en los finales:
   - **Estrellas redondas y sin pares** (`tomas_estrellas.py`): detecta tomas desdobladas, pesos por toma, R y B alineados al verde y la zona sin datos enmascarada (antes daba pares falsos a 4 px). La capa de estrellas sale de esas variantes; el cometa va con todas las tomas.
   - **Tomas sin flats** (`limpieza_tomas.py`): bandas por toma, motas de polvo con flat local (el cielo debe ser más claro en las 8 direcciones, ya no confunde el viñeteo de las esquinas), recorte a la zona cubierta y desfase del campo en la unión.
