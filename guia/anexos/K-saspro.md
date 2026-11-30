@@ -39,6 +39,7 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | NL8 Estrellas | **`estirarEstrellas`** (de la vista de estrellas; arcsinh a varios p90 y + Halo-B-Gon; `mas_pequenas` si se ven grandes) → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas` (starless + vista de estrellas, screen) |
 | NL10 Exportación | `exportarFinal` (cielo 0,01–0,10; con un cometa hasta 0,13, objetivo ~0,10: [Anexo D](D-flujos-por-tipo-objeto.md#cometas)) |
+| Sin herramienta | L17, NL11: la ficha, con las de siempre (`guardarImagen` en el checkpoint) |
 
 **Orden en SASpro con RGB + Hα (u OIII) inyectado** (el de la tabla del SKILL.md, con sus herramientas; un paso que no
 gana a no hacer nada se salta y se dice):

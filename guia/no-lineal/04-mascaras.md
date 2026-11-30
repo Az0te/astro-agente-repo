@@ -4,6 +4,8 @@
 
 **Por qué.** Casi todos los realces no lineales (contraste local, compresión multiescala, curvas, saturación, inyección de Hα) deben aplicarse **selectivamente**: sin máscara, el proceso actúa igual sobre el núcleo, el fondo y las estrellas, y el resultado típico es un núcleo aplanado y un fondo con ruido amplificado. "Máscaras de luminancia con gamma para contraste local y compresión multiescala: sin gamma los núcleos brillantes reciben el efecto completo y se aplanan".
 
+Una máscara se crea para usarla en el paso siguiente: si no se va a aplicar contraste local, la de fondo no se crea.
+
 **Máscaras de luminancia con gamma**
 
 - `m = exp(γ·ln(max(m, 1e-5)))` con **γ ≈ 2,0 (contraste local)** y **γ ≈ 1,5 (compresión multiescala)**.

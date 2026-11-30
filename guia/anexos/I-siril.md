@@ -31,9 +31,10 @@ Bajo demanda: sólo hace falta con el servidor **sirilastropilot** conectado (Si
 | NL3 Verde | `quitarVerde` |
 | NL5 Realces | **`fondoCandidatos`** (fondo, antes del contraste), **`nucleoCandidatos`** (galaxias, antes de saturar), **`hdrCandidatos`** (zonas quemadas, cualquier objeto), **`contrasteCandidatos`**, (opcional) **`ortonCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato`; opcionales con polvo, IFN o nebulosa oscura: **`polvoContrasteCandidatos`** (antes de saturar) y **`colorSelectivoCandidatos`** (después) |
 | NL6 Ruido final | **`reducirRuidoCandidatos`** → `aplicarCandidato` |
+| NL8 Estrellas | `recombinarEstrellas` con `estirar_estrellas` (estira la capa lineal: arcsinh, `"racional"` o `"comparar"`); si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas`; después, si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
 | NL10 Exportación | `exportarFinal` |
-| Sin herramienta | L6, L17, NL4, NL7, NL8, NL11: la ficha, con `comandoSiril` para lo que esté en la lista blanca |
+| Sin herramienta | L6, L17, NL4, NL7, NL11: la ficha, con `comandoSiril` para lo que esté en la lista blanca |
 
 **Siempre disponibles:** `ping`, `imagen` (datos de la imagen cargada), `estadisticas`, `previa`, `registro` (consola de Siril), `abrirImagen`, `guardarImagen`, `deshacer`, `comandoSiril`, `estado` (trabajos largos), `diagnosticoManchas` (manchas del cielo), `compararFinales` (finales estirados). El puente tiene además `rehacer`, `estrellas`, `listaSPCC`, `quitarPatron2px` y `medirRendimiento`, que el chat no ofrece al modelo (depuración o casos raros).
 
