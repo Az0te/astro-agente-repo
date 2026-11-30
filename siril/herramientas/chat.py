@@ -242,7 +242,7 @@ def prompt_sistema(funcs, internet, idioma="es"):
         "apilarCandidatos (largo: el estado del puente enseña el progreso); si el usuario pide ignorar una subcarpeta, pásala en "
         "excluir a las tres. " + "Pasa tipo (galaxia, nebulosa…) a estirarCandidatos y contrasteCandidatos. Efecto Orton (resplandor "
         "suave): ortonCandidatos, opcional (si el usuario lo pide o en nebulosas difusas), sobre la starless, después del contraste "
-        "y antes de la saturación; es estético: enseña sus previas y que el usuario elija. Las que cambian la imagen dejan deshacer. Mira con previa antes de dar un paso por bueno.",
+        "y antes de la saturación; es estético: enseña sus previas y que el usuario elija. Nebulosas oscuras, polvo e IFN (opcional): polvoContrasteCandidatos sobre la starless, después de fondoCandidatos y antes de la saturación, y colorSelectivoCandidatos (color por tono, con la previa de su máscara) después de la saturación; enseña las previas y que el usuario elija. Las que cambian la imagen dejan deshacer. Mira con previa antes de dar un paso por bueno.",
         "Lee la ficha del paso con la herramienta ficha cuando la necesites (no la recites entera). Pasos con herramienta: "
         + ", ".join(pasos) + ".",
         "No guardes nunca sobre el master original: guardarImagen y exportarFinal con nombres nuevos.",

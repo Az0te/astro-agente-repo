@@ -30,6 +30,7 @@ import halo as _halo
 import syqon as _syqon
 import hiperbolico as _hip
 import orton as _orton
+import polvo as _polvo
 
 TRABAJO = H.DATOS / "trabajo"
 CONFIG = H.DATOS / "config.json"
@@ -5244,6 +5245,194 @@ def ortonCandidatos(siril, modos=None, sigmas=None, fuerzas=None, detalle=None, 
     return r
 
 
+# --- NL5: polvo, nebulosas oscuras e IFN, 30 nov 2026 -----------------------------------------------------------------
+# Rafael eligió dos funciones de los cinco tutoriales de nebulosas oscuras (Naztronomy, The Space Koala, DeHaven, Adam
+# Block). Núcleo en polvo.py (igual en SetiAstroPilot); aquí, la comparación con las medidas y la galería de siempre.
+# Sobre la starless estirada: polvoContrasteCandidatos después de fondoCandidatos y antes de saturacionCandidatos;
+# colorSelectivoCandidatos en el paso de color, después de saturacionCandidatos.
+
+def _previa_gris(v, info, ruta, lado=800):
+    """Miniatura en gris de un mapa 2-D (máscara 0–1 o mapa oscuro) con el mismo paso que _galeria."""
+    paso = max(1, int(np.ceil(max(info["alto"], info["ancho"]) / lado)))
+    return _jpg(np.clip(np.asarray(v, np.float32)[::paso, ::paso], 0, 1)[None], ruta)
+
+
+def polvoContrasteCandidatos(siril, metodos=None, clahe=True, tipo=None):
+    """Contraste del polvo (no lineal, mejor sobre la starless): compara la curva en S limitada a un rango de luminancia
+    (28–72 %, 30–82 % y el rango medido del polvo), «bajar el fondo y subir la nube», el realce del fondo débil, el de
+    estructuras oscuras y un CLAHE suave (límite 2, rejilla 4). Mide el contraste ganado en el polvo, el ruido del cielo
+    y del borde débil del polvo, el cielo, su croma y los recortes. La imagen no cambia: aplicarCandidato(id)."""
+    info = H._info(siril)
+    crudo = _crudo(siril)
+    p = _pantalla(crudo, info)
+    if _lineal_final(p):
+        raise RuntimeError("La imagen parece lineal: el contraste del polvo va después de estirar (y mejor sobre la starless).")
+    tipo_s = str(tipo or "").lower()
+    z = _zonas(p)
+    L = _polvo.lum(p)
+    cie = z["cielo_px"]
+    cielo = float(np.median(L[cie])) if cie.any() else float(np.percentile(L, 10))
+    ruido = _polvo.ruido_px(L, cie) if cie.any() else None
+    if ruido is None:
+        ruido = float(z["ruido"])
+    polvo = _polvo.zona_polvo(L, cielo, ruido, z["est_px"])
+    nube = float(np.median(L[polvo])) if polvo.any() else cielo + 0.05
+    huella = _huella(crudo)
+    grupo = "polvo"
+    _limpiar_grupo(grupo)
+    r = {"antes": {"cielo": _r(cielo, 4), "ruido_cielo": _r(ruido, 5), "nube": _r(nube, 4),
+                   "polvo_pct": _r(100.0 * float(polvo.mean()), 1)}, "candidatos": [], "errores": []}
+    if tipo_s == "galaxia":
+        r["aviso"] = "En galaxias solo tiene sentido para el IFN alrededor; el disco va con contrasteCandidatos."
+    if not polvo.any():
+        r["errores"].append("No encuentro polvo entre el cielo + 3 σ y el p95: la medida de contraste no sirve aquí.")
+
+    def guardar(n, nombre, texto, q, m, fal, extra, t0):
+        x = q if info["top_down"] else q[:, ::-1, :]
+        res = _a_siril(x if x.shape[0] > 1 else x[0], crudo.dtype).reshape(crudo.shape)
+        cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella, "metricas": m})
+        c = {"id": cid, "metodo": nombre, "comando": texto, "metricas": m, "no_cumple": fal,
+             "segundos": _r(time.perf_counter() - t0, 1)}
+        if extra.get("rango"):
+            c["rango"] = extra["rango"]
+        if extra.get("mapa_oscuro") is not None:        # para ver si el mapa sigue estructuras o es ruido moteado
+            D = extra["mapa_oscuro"]
+            try:
+                c["previa_mapa_oscuro"] = _previa_gris(D / max(float(np.percentile(D, 99.5)), 1e-6), info,
+                                                       TRABAJO / f"{cid}_mapa_oscuro.jpg")
+            except Exception as e:
+                c["previa_error"] = str(e)[:120]
+        r["candidatos"].append(c)
+
+    def medir(q, extra):
+        m = _polvo.medir_contraste(p, q, polvo, cie)
+        if extra.get("moteado") is not None:
+            m["moteado"] = extra["moteado"]
+        m = {k: _r(v, 4) for k, v in m.items()}
+        if extra.get("mapa_oscuro") is not None:
+            m["mapa_en_cielo"] = _r(_polvo.mapa_en_cielo(extra["mapa_oscuro"], cie, polvo), 3)
+        return m, _polvo.no_cumple_contraste(m)
+
+    n = 0
+    try:
+        lista = _polvo.contraste_candidatos(metodos)
+    except ValueError as e:
+        r["errores"].append(str(e))
+        lista = []
+    for clave, nombre, prm in lista:
+        n += 1
+        t0 = time.perf_counter()
+        try:
+            q, extra = _polvo.aplicar_contraste(p, clave, prm, cielo, ruido, nube)
+            m, fal = medir(q, extra)
+            texto = f"polvo {clave} " + " ".join(f"{k}={v}" for k, v in prm.items())
+            guardar(n, nombre, texto, q, m, fal, extra, t0)
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    if clahe:
+        n += 1
+        nombre = "CLAHE suave, límite 2, rejilla 4"
+        t0 = time.perf_counter()
+        try:
+            try:
+                siril.cmd("clahe", "2.0", "4")
+                q = _pantalla(_crudo(siril), info)
+            finally:
+                _restaurar(siril, crudo)
+            m, fal = medir(q, {})
+            guardar(n, nombre, "clahe 2.0 4", q, m, fal, {}, t0)
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    mejor = _polvo.elegir_contraste(r["candidatos"])
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: contraste del polvo +{mm.get('contraste_polvo_ganado_pct')} %, ruido del cielo × "
+                       f"{mm.get('ruido_cielo_rel')} y del borde débil del polvo × {mm.get('ruido_borde_rel')}, sin recortes "
+                       "nuevos. Mira las previas de todos (y la de partida; en estructuras oscuras, también su mapa) antes "
+                       "de aplicar.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = ("Ninguno sube el contraste del polvo ≥ 3 % sin subir el ruido, mover el cielo o recortar (ver "
+                       "no_cumple): no aplicar, o mira las previas por si alguno compensa.")
+    r["leyenda"] = ("contraste_polvo_ganado_pct: rango p10–p90 en celdas de 64 px del polvo (cielo + 3 σ a p95), después/antes "
+                    "− 1 (≥ 3 % para recomendar). ruido_cielo_rel: ruido del cielo después/antes (≤ 1,25). ruido_borde_rel: "
+                    "ruido en el 20 % más tenue del polvo (≤ 1,15 veces lo que sube el contraste). croma_cielo_rel ≤ 1,25. "
+                    "moteado (estructuras oscuras): energía del mapa oscuro en < 4 px (> 0,5 = ruido). La imagen NO ha "
+                    "cambiado: aplicarCandidato(id).")
+    _asegurar_restaurado(siril, crudo, huella, r)
+    _galeria(r, info, p, "diferencia")
+    return r
+
+
+def colorSelectivoCandidatos(siril, tonos=None, niveles=("suave", "medio"), ajustes=None, sombras=None, tipo=None):
+    """Color por tono (no lineal, como Selective Color Correction): máscara por tono y croma en Lab (amarillo-pardo del
+    polvo, rojo Hα, azul de reflexión…), limitada en sombras para no coger el fondo, y luminosidad, saturación y
+    contraste dentro de ella. Mide lo que coge la máscara (y del cielo), croma ganado, giro de tono, croma del cielo y
+    recortes. Cada candidato lleva la previa de su máscara. La imagen no cambia: aplicarCandidato(id)."""
+    info = H._info(siril)
+    crudo = _crudo(siril)
+    p = _pantalla(crudo, info)
+    if _lineal_final(p):
+        raise RuntimeError("La imagen parece lineal: el color por tono va después de estirar (y mejor sobre la starless).")
+    if p.shape[0] != 3:
+        raise RuntimeError("El color por tono necesita una imagen en color.")
+    tipo_s = str(tipo or "").lower()
+    z = _zonas(p)
+    cie = z["cielo_px"]
+    lab = _polvo.a_lab(p)
+    cielo_L = float(lab[0][cie].mean()) if cie.any() else float(np.percentile(lab[0], 10))
+    del lab
+    huella = _huella(crudo)
+    grupo = "colorsel"
+    _limpiar_grupo(grupo)
+    r = {"antes": {"cielo_L": _r(cielo_L, 2), "sombras": _r(sombras if sombras is not None else cielo_L + 4, 2)},
+         "candidatos": [], "errores": []}
+    if tipo_s == "galaxia":
+        r["aviso"] = "En galaxias solo para el IFN alrededor; el color del disco va con saturacionCandidatos."
+    try:
+        lista = _polvo.color_candidatos(tonos, niveles, ajustes)
+    except (KeyError, ValueError) as e:
+        r["errores"].append(f"tono o nivel desconocido: {e} (tonos: {', '.join(_polvo.TONOS)}; niveles: suave, medio)")
+        lista = []
+    for n, (nombre, ajs) in enumerate(lista, 1):
+        t0 = time.perf_counter()
+        try:
+            q, mk = _polvo.aplicar_color(p, ajs, cielo_L, sombras)
+            m = {k: _r(v, 3) for k, v in _polvo.medir_color(p, q, mk, cie).items()}
+            fal = _polvo.no_cumple_color(m)
+            x = q if info["top_down"] else q[:, ::-1, :]
+            res = _a_siril(x, crudo.dtype).reshape(crudo.shape)
+            texto = "color por tono " + "; ".join(f"{t} " + " ".join(f"{k}={v:g}" for k, v in a.items()) for t, a in ajs)
+            cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella, "metricas": m})
+            c = {"id": cid, "metodo": nombre, "comando": texto, "metricas": m, "no_cumple": fal,
+                 "segundos": _r(time.perf_counter() - t0, 1)}
+            try:
+                c["previa_mascara"] = _previa_gris(mk, info, TRABAJO / f"{cid}_mascara.jpg")
+            except Exception as e:
+                c["previa_error"] = str(e)[:120]
+            r["candidatos"].append(c)
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    mejor = _polvo.elegir_color(r["candidatos"])
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: croma +{mm.get('croma_mascara_pct')} % en su máscara ({mm.get('mascara_pct')} % de "
+                       f"la imagen, {mm.get('mascara_en_cielo_pct')} % sobre el cielo), giro de tono {mm.get('giro_tono_grados')}°. "
+                       "Es solo una sugerencia: el color es interpretación; mira las previas y sus máscaras (y la de partida) "
+                       "y elige a la vista, o no lo apliques.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = "Ninguno sube el color de su tono sin coger el fondo, girar el tono o recortar (ver no_cumple): no aplicar."
+    r["leyenda"] = ("mascara_pct: % de la imagen con máscara > 0,5 (previa_mascara: la máscara en gris). mascara_en_cielo_pct: "
+                    "máscara media en el cielo (≤ 5 %; si no, subir sombras, en L*). croma_mascara_pct: croma ganado dentro. "
+                    "giro_tono_grados ≤ 10. croma_cielo_rel ≤ 1,10. La imagen NO ha cambiado: aplicarCandidato(id).")
+    _asegurar_restaurado(siril, crudo, huella, r)
+    _galeria(r, info, p, "diferencia")
+    return r
+
+
 LISTA_PASOS = {
     "reducirEstrellasCandidatos": reducirEstrellasCandidatos,
     "reducirRuidoCandidatos": reducirRuidoCandidatos,
@@ -5253,6 +5442,8 @@ LISTA_PASOS = {
     "fondoCandidatos": fondoCandidatos,
     "contrasteCandidatos": contrasteCandidatos,
     "ortonCandidatos": ortonCandidatos,
+    "polvoContrasteCandidatos": polvoContrasteCandidatos,
+    "colorSelectivoCandidatos": colorSelectivoCandidatos,
     "paletasCandidatos": paletasCandidatos,
     "recombinarEstrellas": recombinarEstrellas,
     "exportarFinal": exportarFinal,

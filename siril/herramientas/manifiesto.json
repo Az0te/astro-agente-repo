@@ -1229,6 +1229,53 @@
    }
   },
   {
+   "nombre": "polvoContrasteCandidatos",
+   "fichero": "pasos.py",
+   "nivel": "lectura",
+   "timeout_s": 1200,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "Contraste del polvo, paso OPCIONAL del no lineal para nebulosas oscuras, polvo, IFN y nebulosas con polvo: sobre la starless estirada, después de fondoCandidatos y antes de saturacionCandidatos (las estrellas se recombinan después). Compara, con lo que repiten cinco tutoriales (Naztronomy, The Space Koala, DeHaven, Adam Block): curva en S limitada a un rango de luminancia (28–72 % y 30–82 %, transición 25 %, fuerza 0,5; y el rango medido del polvo, cielo + 3 σ a p98, fuerza 0,5 y 0,9), «bajar el fondo y subir la nube» (5/10 % y 10/20 %, con el cielo + 3 σ fijo para no subir su ruido), realce del fondo débil 0,4 (gran escala a través de una máscara invertida), realce de estructuras oscuras 0,5 (oscurece lo más oscuro que su entorno; guarda la previa del mapa oscuro, previa_mapa_oscuro, para ver si sigue estructuras o es ruido) y un CLAHE suave (límite 2, rejilla 4) con el clahe de Siril. Mide contraste_polvo_ganado_pct (celdas de 64 px del polvo, ≥ 3 % para recomendar), ruido_cielo_rel (≤ 1,25), ruido_borde_rel (el 20 % más tenue del polvo, ≤ 1,15 veces lo que sube el contraste), el cielo (≤ 0,03 de cambio), croma del cielo (≤ 1,25), moteado del mapa oscuro (≤ 0,5) y recortes; recomienda el que más sube el contraste del polvo y cumple, pero enseña las previas de todos (y la de partida) y que el usuario elija. En galaxias solo para el IFN. La imagen NO cambia: aplicarCandidato(id).",
+   "resumen": "Contraste del polvo NL opcional (nebulosas oscuras, IFN): curva por rango de luminancia, bajar fondo y subir nube, fondo débil, estructuras oscuras y CLAHE suave con previas; no cambia la imagen (aplicarCandidato).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "metodos": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "rango_28_72",
+        "rango_28_72_fuerte",
+        "rango_30_82",
+        "rango_auto",
+        "rango_auto_fuerte",
+        "fondo_nube_suave",
+        "fondo_nube_medio",
+        "fondo_debil",
+        "estructuras_oscuras"
+       ]
+      },
+      "description": "Métodos a comparar. Sin metodos: rango_28_72, rango_30_82, rango_auto, rango_auto_fuerte, fondo_nube_suave, fondo_nube_medio, fondo_debil y estructuras_oscuras (rango_28_72_fuerte, fuerza 0,8, solo si se pide)."
+     },
+     "clahe": {
+      "type": "boolean",
+      "description": "Añadir el CLAHE suave (límite 2, rejilla 4) como un candidato más (sí)."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa_oscura",
+       "polvo",
+       "ifn",
+       "nebulosa",
+       "galaxia"
+      ],
+      "description": "Tipo de objeto: nebulosa oscura, polvo, IFN o nebulosa con polvo; en galaxias solo para el IFN de alrededor (avisa)."
+     }
+    }
+   }
+  },
+  {
    "nombre": "saturacionCandidatos",
    "fichero": "pasos.py",
    "nivel": "lectura",
@@ -1291,6 +1338,65 @@
        "type": "number"
       },
       "description": "Saturación sólo de los dos tonos dominantes del objeto (ventana de ±45°, cielo protegido, luminancia conservada). Por defecto 0,5 y 1,0; [] para no probarla."
+     }
+    }
+   }
+  },
+  {
+   "nombre": "colorSelectivoCandidatos",
+   "fichero": "pasos.py",
+   "nivel": "lectura",
+   "timeout_s": 1200,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "Color por tono (como Selective Color Correction), en el paso de color del no lineal, después de saturacionCandidatos y sobre la starless estirada; para nebulosas oscuras, polvo, IFN y nebulosas con polvo. Máscara por tono y croma en Lab (amarillo-pardo del polvo, rojo Hα, azul de reflexión, verde, cian, magenta), con el croma mínimo medido en el ruido del cielo, limitada en sombras (L* del cielo + 4 por defecto) para no coger el fondo, reforzada y difuminada; dentro, luminosidad, saturación y contraste. Por defecto compara amarillo-pardo, rojo y azul en suave (L* +3, saturación +15 %, contraste +15 %) y medio (+6, +30 %, +30 %), el polvo completo (pardo medio + rojo suave) y quitar magenta (−50 %). Cada candidato lleva la previa de su máscara en gris (previa_mascara). Mide mascara_pct (≥ 0,5 %), mascara_en_cielo_pct (≤ 5 %; si no, subir sombras), croma_mascara_pct, giro_tono_grados (≤ 10°), croma del cielo (≤ 1,10), píxeles muy saturados y recortes. Necesita imagen en color. El recomendado es solo una sugerencia: el color es interpretación; enseña las previas y sus máscaras y que el usuario elija, o no lo apliques. En galaxias solo para el IFN. La imagen NO cambia: aplicarCandidato(id).",
+   "resumen": "Color por tono NL opcional (polvo pardo, rojo Hα, azul de reflexión): máscara por tono en Lab con previa; no cambia la imagen (aplicarCandidato).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "tonos": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "rojo",
+        "amarillo_pardo",
+        "verde",
+        "cian",
+        "azul",
+        "magenta"
+       ]
+      },
+      "description": "Tonos a comparar, cada uno en los niveles pedidos. Sin tonos: amarillo_pardo, rojo y azul, más el polvo completo y quitar magenta."
+     },
+     "niveles": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "suave",
+        "medio"
+       ]
+      },
+      "description": "suave: L* +3, saturación +15 %, contraste +15 %; medio: L* +6, +30 %, +30 % (los dos)."
+     },
+     "ajustes": {
+      "type": "object",
+      "description": "Ajuste concreto por tono, en vez de los niveles: {tono: {luminosidad (L*), saturacion (−1…1), contraste (−1…1)}}, p. ej. {\"amarillo_pardo\": {\"luminosidad\": 4, \"saturacion\": 0.2}}."
+     },
+     "sombras": {
+      "type": "number",
+      "description": "L* (0–100) por debajo del cual la máscara no coge nada. Por defecto, L* del cielo + 4; súbelo si mascara_en_cielo_pct > 5 %."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa_oscura",
+       "polvo",
+       "ifn",
+       "nebulosa",
+       "galaxia"
+      ],
+      "description": "Tipo de objeto: nebulosa oscura, polvo, IFN o nebulosa con polvo; en galaxias solo para el IFN de alrededor (avisa)."
      }
     }
    }
