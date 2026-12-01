@@ -651,8 +651,9 @@ def _esquinas_jpg(p, ruta, lado=256):
 
 
 def revisarRecorte(ctx, ficheros, carpeta=None, aplicar=True, margen=8, umbral_ruido=1.25):
-    """Paso 5b lineal (OBLIGATORIO antes del gradiente): revisa los bordes de los masters alineados. Mide en cada canal
-    de cada master la cobertura por el ruido (franjas con menos subs: ruido > umbral × el del centro), la estadística de
+    """Paso 5b lineal (OBLIGATORIO antes del gradiente): revisa los bordes de los masters alineados. Busca el mayor
+    rectángulo con datos (≠ 0 y no NaN) en todos los masters, también con las cuñas diagonales de un master girado, y
+    comprueba que sus cuatro esquinas tienen datos. Dentro de él mide en cada canal de cada master la cobertura por el ruido (franjas con menos subs: ruido > umbral × el del centro), la estadística de
     las franjas de 8/32/64 px de cada lado frente al interior (media, σ y dominante de color) y guarda un mosaico de las
     cuatro esquinas. Propone el recorte común (lo peor de cada lado + margen) y, con aplicar, guarda <nombre>_rec.xisf
     recortados igual (WCS desplazado). Sólo después: desmezclarDualBand, gradienteCandidatos…"""
@@ -661,35 +662,53 @@ def revisarRecorte(ctx, ficheros, carpeta=None, aplicar=True, margen=8, umbral_r
         ficheros = [x.strip() for x in ficheros.split(";") if x.strip()]
     fs = [H._ruta(f) for f in ficheros]
     datos, lados, por_fichero = [], {"izquierda": 0, "derecha": 0, "arriba": 0, "abajo": 0}, {}
-    forma = None
+    forma, vacio = None, None
     for f in fs:
         p, cab, meta = _leer(ctx, f)
         if forma is None:
             forma = p.shape[1:]
+            vacio = np.zeros(forma, dtype=bool)
         elif p.shape[1:] != forma:
             raise RuntimeError(f"{f.name} mide {p.shape[2]}×{p.shape[1]} y el primero {forma[1]}×{forma[0]}: alinéalos antes.")
-        cob = {}
-        for i in range(p.shape[0]):
-            cr = M.cobertura_ruido(p[i], umbral=umbral_ruido)
-            for k, v in cr.items():
-                cob[k] = max(cob.get(k, 0), v)
-        for k in lados:
-            lados[k] = max(lados[k], cob[k])
-        por_fichero[f.name] = {"cobertura_ruido_px": cob, "franjas_antes": M.franjas_borde(p)}
+        v = M.sin_datos_desde_borde(p)
+        por_fichero[f.name] = {"sin_datos_pct": _r(100.0 * float(v.mean()), 3)}
+        vacio |= v
         datos.append((f, p, cab, meta))
     h, w = forma
+    # 1) Mayor rectángulo con datos en TODOS los masters (cuñas de un master girado incluidas: B33, 1 dic 2026).
+    dx0, dy0, dx1, dy1 = M.rect_con_datos(vacio)
+    del vacio
+    # 2) Dentro de él, la cobertura por el ruido (franjas con menos subs), medida ya sin las zonas sin datos.
+    for f, p, cab, meta in datos:
+        sub = p[:, dy0:dy1, dx0:dx1]
+        cob = {}
+        for i in range(sub.shape[0]):
+            cr = M.cobertura_ruido(sub[i], umbral=umbral_ruido)
+            for k, val in cr.items():
+                cob[k] = max(cob.get(k, 0), val)
+        for k in lados:
+            lados[k] = max(lados[k], cob[k])
+        por_fichero[f.name].update(cobertura_ruido_px=cob, franjas_antes=M.franjas_borde(sub))
     m = int(margen)
-    x0, x1 = lados["izquierda"] + m, w - lados["derecha"] - m
-    y0, y1 = lados["arriba"] + m, h - lados["abajo"] - m
+    x0, x1 = dx0 + lados["izquierda"] + m, dx1 - lados["derecha"] - m
+    y0, y1 = dy0 + lados["arriba"] + m, dy1 - lados["abajo"] - m
     if (x1 - x0) < 0.7 * w or (y1 - y0) < 0.7 * h:
         raise RuntimeError(f"El recorte propuesto deja menos del 70 % ({x1 - x0}×{y1 - y0} de {w}×{h}): revisa los masters "
-                           f"(cobertura por lado: {lados}).")
+                           f"(rectángulo con datos {[dx0, dy0, dx1, dy1]}, cobertura por ruido dentro: {lados}).")
     destino = H._ruta(carpeta) if carpeta else fs[0].parent
     prev = Path.home() / ".setiastropilot" / "previas"
     prev.mkdir(parents=True, exist_ok=True)
     salidas, fallos = [], []
     for f, p, cab, meta in datos:
         rec = np.ascontiguousarray(p[:, y0:y1, x0:x1], dtype=np.float32)
+        q = 16
+        esq = {"arriba_izquierda": rec[:, :q, :q], "arriba_derecha": rec[:, :q, -q:],
+               "abajo_izquierda": rec[:, -q:, :q], "abajo_derecha": rec[:, -q:, -q:]}
+        vacias = {k: _r(100.0 * float((~(np.isfinite(t) & (t != 0))).any(axis=0).mean()), 1) for k, t in esq.items()}
+        por_fichero[f.name]["esquinas_sin_datos_pct"] = vacias
+        for k, val in vacias.items():
+            if val > 0:
+                fallos.append(f"{f.name}: esquina {k.replace('_', ' ')} con {val} % de píxeles sin datos (0 o NaN)")
         fr = M.franjas_borde(rec)
         por_fichero[f.name]["franjas_despues"] = fr
         por_fichero[f.name]["esquinas_jpg"] = _esquinas_jpg(rec, prev / f"recorte_{H._seguro(f.stem)}.jpg")
@@ -713,7 +732,8 @@ def revisarRecorte(ctx, ficheros, carpeta=None, aplicar=True, margen=8, umbral_r
         e["alineados"] = [_raiz(s) for s in salidas]
         e["recorte_ok"] = [_raiz(s) for s in salidas] if not fallos else []
         _guardar_estado(e)
-    return {"pasa": not fallos, "fallos": fallos, "cobertura_por_lado_px": lados, "margen_px": m,
+    return {"pasa": not fallos, "fallos": fallos, "rect_con_datos": [dx0, dy0, dx1, dy1],
+            "cobertura_por_lado_px": lados, "margen_px": m,
             "recorte": [x0, y0, x1, y1], "quita_px": {"izquierda": x0, "derecha": w - x1, "arriba": y0, "abajo": h - y1},
             "tam": [x1 - x0, y1 - y0], "recortados": salidas, "por_fichero": por_fichero,
             "nota": ("Mira los mosaicos de esquinas (esquinas_jpg) antes de seguir. Usa los *_rec.xisf para todo lo demás "

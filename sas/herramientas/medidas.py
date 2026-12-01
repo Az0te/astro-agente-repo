@@ -690,6 +690,74 @@ def cobertura_ruido(x, b=16, umbral=1.25, pct=98.0, max_bloques=40):
     return out
 
 
+def sin_datos_desde_borde(p):
+    """Máscara (alto, ancho) de lo que no tiene datos (0 o NaN en algún canal) y se alcanza desde un borde sin pasar por
+    datos, por filas o por columnas: las cuñas y franjas que deja alinear (también diagonales: cada fila de una cuña
+    girada empieza en el borde). Un 0 suelto dentro (polvo recortado, píxel muerto) no cuenta."""
+    p = np.asarray(p)
+    if p.ndim == 2:
+        p = p[None]
+    malo = ~np.all(np.isfinite(p) & (p != 0), axis=0)
+    izq = np.logical_and.accumulate(malo, axis=1)
+    der = np.logical_and.accumulate(malo[:, ::-1], axis=1)[:, ::-1]
+    arr = np.logical_and.accumulate(malo, axis=0)
+    aba = np.logical_and.accumulate(malo[::-1], axis=0)[::-1]
+    return izq | der | arr | aba
+
+
+def _mayor_rectangulo(ok):
+    """Mayor rectángulo de True en una máscara 2D (histograma por filas con pila): (x0, y0, x1, y1), extremos abiertos."""
+    h, w = ok.shape
+    alt = np.zeros(w + 1, dtype=np.int64)
+    mejor = (0, 0, 0, 0, 0)
+    for y in range(h):
+        alt[:w] = np.where(ok[y], alt[:w] + 1, 0)
+        a = alt.tolist()
+        pila = []
+        for x in range(w + 1):
+            ini = x
+            while pila and pila[-1][1] >= a[x]:
+                i, ah = pila.pop()
+                area = ah * (x - i)
+                if area > mejor[0]:
+                    mejor = (area, i, y - ah + 1, x, y + 1)
+                ini = i
+            pila.append((ini, a[x]))
+    return mejor[1:]
+
+
+def rect_con_datos(vacio, max_lado=800):
+    """Mayor rectángulo (x0, y0, x1, y1) sin ningún píxel de 'vacio' (máscara de sin_datos_desde_borde, ya unida para
+    todos los masters). Se busca en bloques b×b (un bloque vale si no tiene ni un píxel vacío) y luego se ensancha cada
+    lado píxel a píxel mientras la fila o columna nueva siga sin vacíos. B33 (1 dic 2026): el master de 30 s alineado por
+    estrellas y girado −172,27° dejaba cuñas en las esquinas que el ruido no veía (sólo se quitaban 88 px)."""
+    h, w = vacio.shape
+    if not vacio.any():
+        return 0, 0, w, h
+    b = max(1, int(np.ceil(max(h, w) / float(max_lado))))
+    hb, wb = -(-h // b), -(-w // b)
+    pad = np.ones((hb * b, wb * b), dtype=bool)
+    pad[:h, :w] = vacio
+    ok = ~pad.reshape(hb, b, wb, b).any(axis=(1, 3))
+    x0, y0, x1, y1 = _mayor_rectangulo(ok)
+    if x1 <= x0 or y1 <= y0:
+        raise RuntimeError("No queda ningún rectángulo con datos en todos los masters: revisa la alineación.")
+    x0, y0, x1, y1 = x0 * b, y0 * b, min(w, x1 * b), min(h, y1 * b)
+    for _ in range(4 * b + 4):
+        cambio = False
+        if x0 > 0 and not vacio[y0:y1, x0 - 1].any():
+            x0 -= 1; cambio = True
+        if x1 < w and not vacio[y0:y1, x1].any():
+            x1 += 1; cambio = True
+        if y0 > 0 and not vacio[y0 - 1, x0:x1].any():
+            y0 -= 1; cambio = True
+        if y1 < h and not vacio[y1, x0:x1].any():
+            y1 += 1; cambio = True
+        if not cambio:
+            break
+    return int(x0), int(y0), int(x1), int(y1)
+
+
 def franjas_borde(p, anchos=(8, 32, 64), interior=(200, 400)):
     """Estadística de los bordes: media y σ por canal en franjas de 8/32/64 px de cada lado frente a una franja interior
     (200–400 px hacia dentro), y dominante de color de cada franja. Para ver bordes con menos señal, más ruido o color."""
