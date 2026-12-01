@@ -365,6 +365,20 @@ def abrir_chat(ctx, forzar=False):
                 return v
         except RuntimeError:                       # la ventana de Qt ya no existe
             v = None
+        # 1 dic 2026: reabrir el chat dentro del mismo SASpro reutilizaba el módulo ya importado (sys.modules) y seguía
+        # el código viejo (sin elegir_ctx). Con la ventana cerrada, si herramientas/*.py cambió desde que se cargó, se
+        # recarga chat (que vuelve a cargar panel_local, por_paso…). Si falla, sigue el de antes.
+        sello = max((f.stat().st_mtime for f in Path(CARPETA_H).glob("*.py")), default=0.0)
+        if getattr(chat, "_sello_puente", None) is None:
+            chat._sello_puente = sello
+        elif sello > chat._sello_puente:
+            try:
+                chat = importlib.reload(chat)
+                chat._sello_puente = sello
+                ctx.log("[SetiAstroPilot] Chat recargado: había cambios en herramientas/.")
+            except Exception as e:
+                chat = sys.modules.get("chat") or chat
+                ctx.log(f"[SetiAstroPilot] No he podido recargar el chat ({type(e).__name__}: {e}); sigue el anterior.")
         # Encima de SASpro salvo que se quite en ~/.setiastropilot/chat.json ("encima_de_sas": false)
         padre = app if chat.leer_ajustes().get("encima_de_sas", True) else None
         v = chat.Ventana(padre)
