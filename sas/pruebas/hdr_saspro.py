@@ -1,8 +1,8 @@
 """componerHDR con metodo='comparar': la HDR propia frente a HDR Composition de SASpro (2.1.2, 1 dic 2026).
 El falso de compose_hdr imita el de SASpro (base la larga, ajuste lineal larga ≈ a·corta + b en lo no saturado,
 máscara que crece hacia fuera, reescalado si el pico pasa de 1). Casos: los dos van y se comparan con las dos vistas
-abiertas (HDR y HDR_sas); la larga con un pedestal que la corta no tiene; y sin el módulo de SASpro, queda la propia
-y se dice por qué.
+abiertas (HDR y HDR_sas); la larga con un pedestal que la corta no tiene; razón larga/corta distinta por canal (mono
+con rueda, cada filtro de otra noche: B33 60/30 s); y sin el módulo de SASpro, queda la propia y se dice por qué.
 Uso: python sas/pruebas/hdr_saspro.py"""
 import sys
 import types
@@ -18,7 +18,7 @@ import multicapa as MC  # noqa: E402
 import medidas as M  # noqa: E402
 
 
-def masters(semilla=5, h=700, w=900, pedestal_larga=0.0):
+def masters(semilla=5, h=700, w=900, pedestal_larga=0.0, razones=(2.0, 2.0, 2.0)):
     """Corta (60 s) y larga (120 s = 2 × corta + pedestal), con un núcleo de galaxia y estrellas que saturan en la larga
     (meseta a 0,92 por canal, como con normalización local)."""
     rng = np.random.default_rng(semilla)
@@ -30,7 +30,7 @@ def masters(semilla=5, h=700, w=900, pedestal_larga=0.0):
         base += f * np.exp(-(((xx - x) ** 2 + (yy - y) ** 2) / (2 * 1.6 ** 2)))
     color = np.array([1.0, 0.92, 0.8], np.float32)[:, None, None]
     corta = base[None] * color
-    larga = 2.0 * corta + pedestal_larga
+    larga = np.asarray(razones, np.float32)[:, None, None] * corta + pedestal_larga
     corta = corta + rng.normal(0, 0.0025, corta.shape)
     larga = larga + rng.normal(0, 0.0035, larga.shape)
     return np.clip(larga, 0, 0.92).astype(np.float32), np.clip(corta, 0, 1).astype(np.float32)
@@ -67,11 +67,11 @@ def instalar_falso(con_modulo):
         sys.modules["setiastro.saspro.hdr_composition"] = None          # import → ImportError
 
 
-def caso(nombre, con_modulo, pedestal=0.0):
+def caso(nombre, con_modulo, pedestal=0.0, razones=(2.0, 2.0, 2.0)):
     instalar_falso(con_modulo)
     app = F.App()
     ctx = F.Ctx(app)
-    L, C = masters(pedestal_larga=pedestal)
+    L, C = masters(pedestal_larga=pedestal, razones=razones)
     for vista, img, exp in (("M_120s", L, 120.0), ("M_60s", C, 60.0)):
         app.doc_manager.open_array(np.moveaxis(img, 0, -1), {"original_header": {"EXPTIME": exp}}, vista)
     r = MC.componerHDR(ctx, "M_120s", "M_60s")
@@ -91,6 +91,11 @@ bien &= abs(r["saspro"]["escalas_corta_a_larga"][0] - 2.0) < 0.1 and abs(r["prop
 bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
 r, _ = caso("pedestal", True, pedestal=0.02)
 bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
+r, _ = caso("razon_por_canal", True, razones=(1.6, 2.4, 2.0))
+rp = r["propia"]["razon_por_canal"]
+print("   razón por canal (propia):", rp, "costura por canal:", r["propia"]["medidas"].get("costura_por_canal_pct"))
+bien &= all(abs(a - b) < 0.1 for a, b in zip(rp, (1.6, 2.4, 2.0)))
+bien &= abs(r["propia"]["medidas"].get("costura_pct", 99)) < 3 and len(r["propia"]["medidas"]["costura_por_canal_pct"]) == 3
 r, abiertas = caso("sin_modulo", False)
 bien &= r["recomendado"] == "propia" and "no se ha podido usar" in r["motivo"] and "HDR_sas" not in abiertas
 print("OK" if bien else "MAL")

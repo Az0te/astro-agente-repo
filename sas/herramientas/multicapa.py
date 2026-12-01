@@ -1807,6 +1807,15 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
     razones = fb / fs
     k = float(np.median(razones))
     dispersion = float(1.4826 * np.median(np.abs(razones - k)) / k)
+    # Razón por canal: con mono y rueda, la larga y la corta de cada filtro pueden ser de noches distintas (otra
+    # transparencia, otra altura). B33 60 s / 30 s: R 1,83, G 2,64, B 2,23 frente a 2,25 de la luminancia; con una sola
+    # razón el borde de la máscara quedaba un ±17 % por canal (anillo de color) aunque la luminancia casaba al 0,4 %.
+    ks = [k] * L.shape[0]
+    if L.shape[0] > 1:
+        for c in range(L.shape[0]):
+            fbc, fsc = _flujos_estrellas(L[c], C[c], max_n=800)
+            if len(fbc) >= 20:
+                ks[c] = float(np.median(fbc / fsc))
     # Meseta de saturación de cada canal de la larga: píxeles pegados a su máximo (con normalización local no llega a 1:
     # guía, Paso 6). Umbral = 85 % de la meseta (la guía usó 0,80 con mesetas de 0,89–0,96). Sin meseta: no hace falta.
     mesetas = []
@@ -1845,7 +1854,7 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
     # dejaba el pedestal de la larga (otra noche, otro cielo) y un escalón que crecía hacia fuera (M31: 9–17 %).
     cel = M.cielo(C)["_celdas"]
     bL, bC = M.cielo_por_canal(L, cel), M.cielo_por_canal(C, cel)
-    Lk = np.stack([(L[c] - bL[c]) / k + bC[c] for c in range(L.shape[0])]).astype(np.float32)
+    Lk = np.stack([(L[c] - bL[c]) / ks[c] + bC[c] for c in range(L.shape[0])]).astype(np.float32)
     out = (1 - w)[None] * Lk + w[None] * C
     out = np.clip(out, 0, 1).astype(np.float32)
     # Escalón: en el borde exterior de la máscara (0,02 < w < 0,2) la larga aún es lineal y larga/k debe coincidir con
@@ -1855,15 +1864,20 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
     if anillo.sum() > 50:
         # suavizado (radio ~6 px): las dos tomas pueden ser de noches con distinto seeing y, píxel a píxel junto al
         # núcleo, el perfil no coincide aunque el flujo sí (M31 120 s / 60 s: 18 % sin suavizar)
-        a = M.suave(Lk.mean(axis=0), 12)[anillo]
-        b = M.suave(C.mean(axis=0).astype(np.float32), 12)[anillo]
-        escalon = float(np.median(a / np.maximum(b, 1e-6)) - 1)
+        # por canal y el peor: un escalón de color no se ve en la media de los canales
+        for c in range(L.shape[0]):
+            a = M.suave(Lk[c], 12)[anillo]
+            b = M.suave(C[c].astype(np.float32), 12)[anillo]
+            e = float(np.median(a / np.maximum(b, 1e-6)) - 1)
+            if escalon is None or abs(e) > abs(escalon):
+                escalon = e
     info = {"aplicado": True, "razon_larga_corta": _r(k, 3), "dispersion_razon_pct": _r(100 * dispersion, 1),
+            "razon_por_canal": [_r(x, 3) for x in ks] if L.shape[0] > 1 else None,
             "estrellas_medidas": int(len(fb)), "umbrales": [_r(u, 3) for u in umbrales],
             "mesetas": [_r(m, 3) if m else None for m in mesetas],
             "sustituido_pct": _r(100.0 * float((w > 0.5).mean()), 3),
             "escalon_transicion_pct": _r(100 * escalon, 1) if escalon is not None else None,
-            "_razon": k, "_mapa_l": ([1.0 / k] * L.shape[0], [bC[c] - bL[c] / k for c in range(L.shape[0])])}
+            "_razon": k, "_mapa_l": ([1.0 / x for x in ks], [bC[c] - bL[c] / ks[c] for c in range(L.shape[0])])}
     return out, w, sat, info
 
 
@@ -1930,11 +1944,22 @@ def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c):
             m["nucleo_meseta_pct"] = _r(100.0 * float((np.abs(nl - ll) < np.abs(nl - cl))[dif].mean()), 2)
     anillo = (w > 0.02) & (w < 0.5) & ~sat
     if anillo.sum() > 50:
-        q = M.suave(Lm.astype(np.float32), 12)[anillo] / np.maximum(M.suave(Cm.astype(np.float32), 12)[anillo], 1e-6) - 1
-        med = float(np.median(q))
-        m["costura_pct"] = _r(100.0 * med, 2)
-        # un escalón que cambia de signo alrededor de los núcleos no se ve en la mediana
-        m["costura_dispersion_pct"] = _r(100.0 * 1.4826 * float(np.median(np.abs(q - med))), 2)
+        # por canal: un escalón de color (razón larga/corta distinta por filtro) no se ve en la media de los canales
+        # (B33 mono 60/30 s: luminancia 0,4 %, canales ±17 %). costura_pct es la del peor canal.
+        Lc, Cc = aL * L + bL, aC * C + bC
+        por_canal, disp = [], []
+        for c in range(L.shape[0]):
+            q = (M.suave(Lc[c].astype(np.float32), 12)[anillo] /
+                 np.maximum(M.suave(Cc[c].astype(np.float32), 12)[anillo], 1e-6) - 1)
+            med = float(np.median(q))
+            por_canal.append(med)
+            # un escalón que cambia de signo alrededor de los núcleos no se ve en la mediana
+            disp.append(1.4826 * float(np.median(np.abs(q - med))))
+        i = int(np.argmax(np.abs(por_canal)))
+        m["costura_pct"] = _r(100.0 * por_canal[i], 2)
+        m["costura_dispersion_pct"] = _r(100.0 * max(disp), 2)
+        if L.shape[0] > 1:
+            m["costura_por_canal_pct"] = [_r(100.0 * x, 2) for x in por_canal]
     return m
 
 
@@ -2109,7 +2134,9 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
     res.update(razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None, recomendado=rec, motivo=por,
                leyenda=("costura_pct: en el borde de la máscara (0,02 < máscara < 0,5, fuera de lo saturado), larga y "
                         "corta llevadas a la escala del resultado (ajustes en la zona sólo larga y en la zona sólo "
-                        "corta) y suavizadas; 0 = sin escalón (pasado de ~3 % se ve como anillo). "
+                        "corta) y suavizadas, en el peor canal (costura_por_canal_pct: los tres); 0 = sin escalón "
+                        "(pasado de ~3 % se ve como anillo; distinto por canal, anillo de color). razon_por_canal: "
+                        "razón larga/corta en estrellas de cada canal (con mono y rueda cambia por filtro). "
                         "costura_dispersion_pct: cuánto cambia alrededor de los núcleos. nucleo_desvio_corta_pct: en lo "
                         "saturado de la larga, cuánto se aparta el resultado de la corta (lo único bueno allí; > 0 si "
                         "se cuela la meseta de la larga). nucleo_meseta_pct: donde la larga recortada y la corta "
