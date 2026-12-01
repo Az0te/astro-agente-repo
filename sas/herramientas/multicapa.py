@@ -1019,12 +1019,13 @@ def _excesos(base, nb, cielo_px, estrellas_px, obj_px):
     return ex, _r(k, 4)
 
 
-def _flujos_estrellas(base, nb, max_n=600):
+def _picos_estrellas(nb, borde=12):
+    """Picos de estrella (máximos locales > 15 σ del paso alto) a más de `borde` px del marco: (ys, xs, altura)."""
     hp = nb - M._caja(nb, 5)
     s = 1.4826 * float(np.median(np.abs(hp[::4, ::4] - np.median(hp[::4, ::4]))))
     cand = hp > 15 * max(s, 1e-12)
-    cand[:12, :] = cand[-12:, :] = False
-    cand[:, :12] = cand[:, -12:] = False
+    cand[:borde, :] = cand[-borde:, :] = False
+    cand[:, :borde] = cand[:, -borde:] = False
     ys, xs = np.nonzero(cand)
     v = hp[ys, xs]
     pico = np.ones(len(ys), bool)
@@ -1033,7 +1034,84 @@ def _flujos_estrellas(base, nb, max_n=600):
             if dy or dx:
                 pico &= v >= hp[ys + dy, xs + dx]
     ys, xs = ys[pico], xs[pico]
-    orden = np.argsort(-hp[ys, xs])[: 4 * max_n]
+    return ys, xs, hp[ys, xs]
+
+
+def _fwhm_estrellas(img, ys, xs, tope, n=300):
+    """FWHM mediana (px) de las estrellas dadas no recortadas: área por encima de la mitad del pico, con el fondo en un
+    anillo de 10–15 px (FWHM = 2·√(área/π))."""
+    R = 15
+    yy, xx = np.mgrid[-R:R + 1, -R:R + 1]
+    rr = np.hypot(yy, xx)
+    an, dentro = (rr >= 10) & (rr <= R), rr <= 9
+    f = []
+    for y, x in zip(ys, xs):
+        if y < R or x < R or y + R >= img.shape[0] or x + R >= img.shape[1]:
+            continue
+        st = img[y - R:y + R + 1, x - R:x + R + 1]
+        if st.max() > tope:
+            continue
+        st = st - np.median(st[an])
+        pk = float(st[R - 1:R + 2, R - 1:R + 2].max())
+        if pk <= 0:
+            continue
+        a = int(((st > 0.5 * pk) & dentro).sum())
+        f.append(2.0 * np.sqrt(a / np.pi))
+        if len(f) >= n:
+            break
+    return float(np.median(f)) if len(f) >= 10 else None
+
+
+def _flujos_estrellas_fwhm(base, nb, max_n=800, radio=None):
+    """Flujos de estrellas en las dos tomas con apertura según el seeing: radio 3 × FWHM de la más ancha de las dos
+    (como HDR Composition de SASpro dev, 1 dic 2026), fondo local en anillo de r+2 a r+2+máx(4, 2·FWHM), fuera las
+    estrellas recortadas en cualquiera de las dos y las que tienen otra estrella dentro del anillo. Con 4 px fijos la
+    razón larga/corta salía corta cuando el seeing cambia entre noches (IC 63 120/30 s: 3,28 frente a 3,61 con 12 px;
+    M31 120/60 s: ~5 % corta). radio: el de otra medida (para los canales). Devuelve (fb, fn, radio, fwhm)."""
+    tb, tn = 0.8 * float(base.max()), 0.8 * float(nb.max())
+    ys, xs, v = _picos_estrellas(nb)
+    orden = np.argsort(-v)
+    ys, xs = ys[orden], xs[orden]
+    fwhm = None
+    if radio is None:
+        fb_, fn_ = _fwhm_estrellas(base, ys, xs, tb), _fwhm_estrellas(nb, ys, xs, tn)
+        if fb_ is None or fn_ is None:
+            return np.array([]), np.array([]), None, None
+        fwhm = max(fb_, fn_)
+        radio = float(np.clip(3.0 * fwhm, 4.0, 30.0))
+    r_in = radio + 2.0
+    r_out = r_in + max(4.0, 2.0 * (fwhm if fwhm else radio / 3.0))
+    R = int(np.ceil(r_out))
+    yy, xx = np.mgrid[-R:R + 1, -R:R + 1]
+    rr = np.hypot(yy, xx)
+    ap, an = rr <= radio, (rr >= r_in) & (rr <= r_out)
+    # vecinas: picos a menos de r_out (con su propio pico ≥ 5 % del de la estrella medida)
+    from scipy.spatial import cKDTree
+    arbol = cKDTree(np.c_[ys, xs]) if len(ys) else None
+    vs = v[orden]
+    fb, fn = [], []
+    for j in range(min(len(ys), 6 * max_n)):
+        y, x = ys[j], xs[j]
+        if y < R or x < R or y + R >= base.shape[0] or x + R >= base.shape[1]:
+            continue
+        cerca = [i for i in arbol.query_ball_point((y, x), r_out) if i != j]
+        if any(vs[i] >= 0.05 * vs[j] for i in cerca):
+            continue
+        bb, nn = base[y - R:y + R + 1, x - R:x + R + 1], nb[y - R:y + R + 1, x - R:x + R + 1]
+        if bb.max() > tb or nn.max() > tn:
+            continue
+        f1 = float((bb[ap] - np.median(bb[an])).sum())
+        f2 = float((nn[ap] - np.median(nn[an])).sum())
+        if f1 > 0 and f2 > 0:
+            fb.append(f1); fn.append(f2)
+        if len(fb) >= max_n:
+            break
+    return np.array(fb), np.array(fn), radio, fwhm
+
+
+def _flujos_estrellas(base, nb, max_n=600):
+    ys, xs, v = _picos_estrellas(nb)
+    orden = np.argsort(-v)[: 4 * max_n]
     yy, xx = np.mgrid[-9:10, -9:10]
     rr = np.hypot(yy, xx)
     ap, an = rr <= 4, (rr >= 6) & (rr <= 9)
@@ -1830,7 +1908,10 @@ def _suave_valido(x, valido, r):
 def _hdr_propio(L, C, umbral, crecer, suavizar):
     """La HDR propia con arrays (canales, alto, ancho). Devuelve (out, w, sat, info); si no hace falta HDR,
     (None, None, None, info) con 'aplicado': False y el aviso."""
-    fb, fs = _flujos_estrellas(L.mean(axis=0), C.mean(axis=0), max_n=800)
+    fb, fs, radio, fwhm = _flujos_estrellas_fwhm(L.mean(axis=0), C.mean(axis=0), max_n=800)
+    if len(fb) < 20:                     # pocas estrellas aisladas: apertura fija de 4 px, como antes
+        fb, fs = _flujos_estrellas(L.mean(axis=0), C.mean(axis=0), max_n=800)
+        radio = fwhm = None
     if len(fb) < 20:
         raise RuntimeError(f"Sólo {len(fb)} estrellas no saturadas comunes: no puedo medir la razón larga/corta.")
     razones = fb / fs
@@ -1842,7 +1923,8 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
     ks = [k] * L.shape[0]
     if L.shape[0] > 1:
         for c in range(L.shape[0]):
-            fbc, fsc = _flujos_estrellas(L[c], C[c], max_n=800)
+            fbc, fsc = (_flujos_estrellas_fwhm(L[c], C[c], max_n=800, radio=radio)[:2] if radio
+                        else _flujos_estrellas(L[c], C[c], max_n=800))
             if len(fbc) >= 20:
                 ks[c] = float(np.median(fbc / fsc))
     # Meseta de saturación de cada canal de la larga: píxeles pegados a su máximo (con normalización local no llega a 1:
@@ -1903,7 +1985,8 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
                 escalon = e
     info = {"aplicado": True, "razon_larga_corta": _r(k, 3), "dispersion_razon_pct": _r(100 * dispersion, 1),
             "razon_por_canal": [_r(x, 3) for x in ks] if L.shape[0] > 1 else None,
-            "estrellas_medidas": int(len(fb)), "umbrales": [_r(u, 3) for u in umbrales],
+            "estrellas_medidas": int(len(fb)), "fwhm_px": _r(fwhm, 2) if fwhm else None,
+            "apertura_px": _r(radio, 1) if radio else 4, "umbrales": [_r(u, 3) for u in umbrales],
             "mesetas": [_r(m, 3) if m else None for m in mesetas],
             "sustituido_pct": _r(100.0 * float((w > 0.5).mean()), 3),
             "escalon_transicion_pct": _r(100 * escalon, 1) if escalon is not None else None,

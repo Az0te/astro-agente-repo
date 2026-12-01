@@ -2,7 +2,7 @@
 El falso de compose_hdr imita el de SASpro (base la larga, ajuste lineal larga ≈ a·corta + b en lo no saturado,
 máscara que crece hacia fuera, reescalado si el pico pasa de 1). Casos: los dos van y se comparan con las dos vistas
 abiertas (HDR y HDR_sas); la larga con un pedestal que la corta no tiene; razón larga/corta distinta por canal (mono
-con rueda, cada filtro de otra noche: B33 60/30 s); y sin el módulo de SASpro, queda la propia y se dice por qué.
+con rueda, cada filtro de otra noche: B33 60/30 s), con la razón medida con apertura según la FWHM; y sin el módulo de SASpro, queda la propia y se dice por qué.
 Uso: python sas/pruebas/hdr_saspro.py"""
 import sys
 import types
@@ -89,6 +89,9 @@ bien &= "HDR" in abiertas and "HDR_sas" in abiertas
 bien &= r["recomendado"] in ("propia", "saspro") and r["saspro"]["medidas"]["px_sobre_1_pct"] == 0
 bien &= abs(r["saspro"]["escalas_corta_a_larga"][0] - 2.0) < 0.1 and abs(r["propia"]["razon_larga_corta"] - 2.0) < 0.1
 bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
+# apertura según la FWHM (estrellas de σ 1,6 px: FWHM ≈ 3,8, radio ≈ 11 px), no los 4 px fijos
+print("   FWHM:", r["propia"].get("fwhm_px"), "apertura:", r["propia"].get("apertura_px"))
+bien &= 3.0 < (r["propia"].get("fwhm_px") or 0) < 4.8 and 9 < (r["propia"].get("apertura_px") or 0) < 15
 r, _ = caso("pedestal", True, pedestal=0.02)
 bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
 r, _ = caso("razon_por_canal", True, razones=(1.6, 2.4, 2.0))
