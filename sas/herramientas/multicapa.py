@@ -1789,18 +1789,18 @@ def _paletas_lineales(ctx, dh, Ha, O, S, vista, paletas, dominante_max, normaliz
 
 # --- L6: composición HDR con tomas cortas (alternativa propia de la ficha) ----------------------------------
 
-def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HDR"):
-    """L6: combina en lineal un master largo y uno corto (vistas alineadas, mismo tamaño): mide la razón de flujo
-    larga/corta en estrellas no saturadas, sustituye en la larga lo que satura (cualquier canal ≥ umbral; por defecto el
-    90 % de la meseta medida de cada canal) por la corta escalada, con una máscara dilatada y suavizada, y crea una vista
-    nueva en la escala de la corta (HDR ≈ larga / razón: lineal y sin pasar de 1). Comprueba el escalón en la transición."""
-    dl, dc = H._doc(ctx, larga), H._doc(ctx, corta)
-    L, C = H._p(dl.image), H._p(dc.image)
-    if L.shape != C.shape:
-        raise RuntimeError(f"La larga mide {L.shape[2]}×{L.shape[1]} y la corta {C.shape[2]}×{C.shape[1]}: alinéalas antes "
-                           "(alinearMasters).")
-    if not M.lineal(L[:, ::8, ::8]) or not M.lineal(C[:, ::8, ::8]):
-        raise RuntimeError("La HDR se compone en lineal: las dos vistas deben estar sin estirar.")
+# HDR Composition de SASpro 2.1.2 (1 dic 2026, leído en su código): compose_hdr(images, threshold=0.8, growth=1,
+# smoothness=7.0, names, exposures, auto_order=True) -> (result HxW[xC], mask, steps), sin vistas ni ventana. Ordena
+# por la exposición MEDIDA en los píxeles (la cabecera sólo desempata), la más larga es la base (su escala), cambia lo
+# que en la larga pasa del umbral por la corta escalada con un ajuste lineal robusto por canal (larga ≈ a·corta + b)
+# con una máscara que crece hacia fuera, y si el pico recuperado pasa de 1 divide todo por él (steps[0]['rescaled_by']).
+# componerHDR hace las dos y las compara; elige el usuario.
+SAS_HDR_UMBRAL = 0.8
+
+
+def _hdr_propio(L, C, umbral, crecer, suavizar):
+    """La HDR propia con arrays (canales, alto, ancho). Devuelve (out, w, sat, info); si no hace falta HDR,
+    (None, None, None, info) con 'aplicado': False y el aviso."""
     fb, fs = _flujos_estrellas(L.mean(axis=0), C.mean(axis=0), max_n=800)
     if len(fb) < 20:
         raise RuntimeError(f"Sólo {len(fb)} estrellas no saturadas comunes: no puedo medir la razón larga/corta.")
@@ -1817,10 +1817,11 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
         mesetas.append(mx if int((L[c] >= 0.98 * mx).sum()) >= 20 else None)
     if umbral is None:
         if not any(mesetas):
-            return {"aplicado": False, "razon_larga_corta": _r(k, 3), "estrellas_medidas": int(len(fb)),
-                    "maximos": [_r(float(L[c].max()), 3) for c in range(L.shape[0])],
-                    "aviso": "La larga no tiene mesetas de saturación (ningún canal con ≥ 20 px pegados a su máximo): "
-                             "no hace falta HDR. Con umbral se puede forzar."}
+            return None, None, None, {
+                "aplicado": False, "razon_larga_corta": _r(k, 3), "estrellas_medidas": int(len(fb)),
+                "maximos": [_r(float(L[c].max()), 3) for c in range(L.shape[0])],
+                "aviso": "La larga no tiene mesetas de saturación (ningún canal con ≥ 20 px pegados a su máximo): "
+                         "no hace falta HDR. Con umbral se puede forzar."}
         umbrales = [0.85 * m if m else 1.01 for m in mesetas]
     else:
         umbrales = [float(umbral)] * L.shape[0]
@@ -1828,8 +1829,9 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
     for c in range(L.shape[0]):
         sat |= L[c] >= umbrales[c]
     if not sat.any():
-        return {"aplicado": False, "razon_larga_corta": _r(k, 3), "umbrales": [_r(u, 3) for u in umbrales],
-                "aviso": "La larga no tiene píxeles saturados por encima del umbral: no hace falta HDR."}
+        return None, None, None, {"aplicado": False, "razon_larga_corta": _r(k, 3),
+                                  "umbrales": [_r(u, 3) for u in umbrales],
+                                  "aviso": "La larga no tiene píxeles saturados por encima del umbral: no hace falta HDR."}
     w = (M._caja(sat.astype(np.float32), int(crecer)) > 0).astype(np.float32)
     w = np.clip(M.suave(w, 2 * int(suavizar)), 0, 1)
     # La larga se lleva a la escala de la corta con su fondo: (L − cielo_L)/k + cielo_C por canal. Sólo dividir por k
@@ -1849,25 +1851,272 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
         a = M.suave(Lk.mean(axis=0), 12)[anillo]
         b = M.suave(C.mean(axis=0).astype(np.float32), 12)[anillo]
         escalon = float(np.median(a / np.maximum(b, 1e-6)) - 1)
+    info = {"aplicado": True, "razon_larga_corta": _r(k, 3), "dispersion_razon_pct": _r(100 * dispersion, 1),
+            "estrellas_medidas": int(len(fb)), "umbrales": [_r(u, 3) for u in umbrales],
+            "mesetas": [_r(m, 3) if m else None for m in mesetas],
+            "sustituido_pct": _r(100.0 * float((w > 0.5).mean()), 3),
+            "escalon_transicion_pct": _r(100 * escalon, 1) if escalon is not None else None,
+            "_razon": k, "_mapa_l": ([1.0 / k] * L.shape[0], [bC[c] - bL[c] / k for c in range(L.shape[0])])}
+    return out, w, sat, info
+
+
+def _hdr_saspro(L, C, umbral, crecer, suavizar, nombres, exposiciones):
+    """compose_hdr de SASpro (2.1.2) con arrays (canales, alto, ancho), sin vistas. Devuelve (out, mascara, info)."""
+    try:
+        from setiastro.saspro.hdr_composition import compose_hdr
+    except ImportError as e:
+        raise RuntimeError(f"Esta SASpro no tiene HDR Composition sin ventana (setiastro.saspro.hdr_composition, "
+                           f"2.1.2 o posterior): {e}")
+    imgs = [np.ascontiguousarray(np.moveaxis(x, 0, -1)) if x.shape[0] > 1 else np.ascontiguousarray(x[0])
+            for x in (L, C)]
+    kw = dict(threshold=float(umbral), growth=int(crecer), smoothness=float(suavizar), names=list(nombres))
+    if all(exposiciones):
+        kw["exposures"] = [float(e) for e in exposiciones]
+    t0 = time.perf_counter()
+    res, mask, steps = compose_hdr(imgs, **kw)
+    seg = time.perf_counter() - t0
+    out = H._p(res)
+    m = np.asarray(mask, dtype=np.float32)
+    if m.ndim == 3:
+        m = m.mean(axis=-1) if m.shape[-1] in (1, 3) else m.mean(axis=0)
+    s0 = dict(steps[0]) if steps else {}
+    orden = s0.get("order_names") or s0.get("order")
+    rep = s0.get("replaced")
+    info = {"segundos": _r(seg, 1), "umbral": _r(float(umbral), 3), "crecer": int(crecer), "suavizar": _r(float(suavizar), 2),
+            "orden_larga_a_corta": [str(x) for x in orden] if orden is not None else None,
+            "orden_medido": s0.get("order_measured", s0.get("measured")),
+            "escalas_corta_a_larga": [_r(float(x), 4) for x in (s0.get("scales") or [])],
+            "desplazamientos": [_r(float(x), 5) for x in (s0.get("offsets") or [])],
+            "sustituido_pct": _r(float(rep), 3) if rep is not None else _r(100.0 * float((m > 0.5).mean()), 3),
+            "reescalado_por": _r(float(s0["rescaled_by"]), 4) if s0.get("rescaled_by") else None}
+    if s0.get("size_note"):
+        info["recorte"] = str(s0["size_note"])
+    if s0.get("order_names") and len(orden) == 2 and str(orden[0]) != str(nombres[0]):
+        info["aviso_orden"] = (f"ha medido como más larga «{orden[0]}» (no la que se pasó como larga): su base es la "
+                               "corta. Revisa los masters")
+    return out, m, info
+
+
+def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c):
+    """Medidas comunes de una HDR R (canales, alto, ancho) con su máscara de sustitución w (0 larga – 1 corta), la zona
+    saturada de la larga y cómo lleva cada método la larga y la corta a su escala (por canal: a·x + b). Ruido en la
+    escala de la CORTA (cada método deja la suya)."""
+    aL, bL = (np.asarray(v, np.float32)[:, None, None] for v in mapa_l)
+    aC, bC = (np.asarray(v, np.float32)[:, None, None] for v in mapa_c)
+    Rl = R.mean(axis=0)
+    Lm, Cm = (aL * L + bL).mean(axis=0), (aC * C + bC).mean(axis=0)
+    c = M.cielo(R)
+    mx = float(R.max())
+    a_corta = float(aC.mean())
+    m = {"maximo": _r(mx, 4), "px_sobre_1_pct": _r(100.0 * float((R > 1.0).mean()), 4),
+         "px_recortados_pct": _r(100.0 * float((R >= 0.9999).mean()), 4), "cielo": c["cielo"],
+         "escala_vs_corta": _r(a_corta, 4), "ruido_cielo_escala_corta": _r(c["ruido"] / max(a_corta, 1e-9), 7),
+         "rango_dinamico": _r((mx - c["cielo"]) / max(c["ruido"], 1e-9), 0)}
+    if sat.sum() >= 20:
+        nl, cl, ll = Rl[sat], Cm[sat], Lm[sat]
+        m["nucleo_px"] = int(sat.sum())
+        # lo saturado de la larga sólo tiene datos buenos en la corta: cuánto se aparta el resultado de ella
+        m["nucleo_desvio_corta_pct"] = _r(100.0 * float(np.median(np.abs(nl - cl) / np.maximum(cl, 1e-6))), 2)
+        # meseta que queda: donde la larga recortada y la corta ya no coinciden (> 5 %), píxeles más cerca de la larga
+        dif = np.abs(ll - cl) > 0.05 * np.maximum(cl, 1e-6)
+        if dif.sum() >= 10:
+            m["nucleo_meseta_pct"] = _r(100.0 * float((np.abs(nl - ll) < np.abs(nl - cl))[dif].mean()), 2)
+    anillo = (w > 0.02) & (w < 0.5) & ~sat
+    if anillo.sum() > 50:
+        q = M.suave(Lm.astype(np.float32), 12)[anillo] / np.maximum(M.suave(Cm.astype(np.float32), 12)[anillo], 1e-6) - 1
+        med = float(np.median(q))
+        m["costura_pct"] = _r(100.0 * med, 2)
+        # un escalón que cambia de signo alrededor de los núcleos no se ve en la mediana
+        m["costura_dispersion_pct"] = _r(100.0 * 1.4826 * float(np.median(np.abs(q - med))), 2)
+    return m
+
+
+def _abrir_hdr(ctx, dl, out, nombre):
     m = dict(H._meta(dl))
     m.pop("file_path", None)
     m.update(display_name=nombre, mono=out.shape[0] == 1)
     img = out[0] if out.shape[0] == 1 else np.moveaxis(out, 0, -1)
     nuevo = ctx.open_new_document(np.ascontiguousarray(img), metadata=m, name=nombre)
-    exp_l = (H._cabecera(dl).get("EXPTIME") or H._cabecera(dl).get("EXPOSURE"))
-    exp_c = (H._cabecera(dc).get("EXPTIME") or H._cabecera(dc).get("EXPOSURE"))
-    r = {"vista": H._nombre(H._base(nuevo)) if nuevo is not None else nombre,
-         "razon_larga_corta": _r(k, 3), "razon_exposiciones": _r(float(exp_l) / float(exp_c), 3) if exp_l and exp_c else None,
-         "dispersion_razon_pct": _r(100 * dispersion, 1), "estrellas_medidas": int(len(fb)),
-         "umbrales": [_r(u, 3) for u in umbrales], "mesetas": [_r(m, 3) if m else None for m in mesetas],
-         "sustituido_pct": _r(100.0 * float((w > 0.5).mean()), 3),
-         "escalon_transicion_pct": _r(100 * escalon, 1) if escalon is not None else None,
-         "corta_satura_pct": _r(100.0 * float((C.max(axis=0) >= 0.98).mean()), 4),
-         "nota": "HDR lineal en la escala de la corta (se ve más oscura: es normal). Revisa con previa un recorte de la "
-                 "estrella o núcleo más brillante (sin escalón ni anillo de color). Las estrellas, mejor de esta HDR."}
-    if escalon is not None and abs(escalon) > 0.05:
-        r["aviso"] = (f"Escalón del {_r(100 * escalon, 1)} % en la transición: sube suavizar/crecer o revisa el umbral.")
-    return r
+    return H._nombre(H._base(nuevo)) if nuevo is not None else nombre
+
+
+def _recomendar_hdr(pr, sa):
+    """Reglas. Fallo grave de una HDR: > 0,01 % de píxeles sobre 1, desvío del núcleo frente a la corta > 10 % (no
+    recupera los núcleos, que es el objetivo), costura > 5 % (anillo visible) u orden larga/corta al revés (SASpro). Si
+    sólo una falla, gana la otra. Si no, SASpro pierde con 1 punto más de costura, 2 más de meseta o 2 más de desvío, y
+    gana si mejora en algo de eso sin perder en nada; si no, equivalentes y queda la propia."""
+    if not pr.get("aplicado", True) or "vista" not in pr:
+        if "vista" not in sa:
+            return "ninguna", ("la propia dice que no hace falta HDR (" + pr.get("aviso", "") + ")" +
+                               (f"; SASpro: {sa['error']}" if "error" in sa else ""))
+        if (sa.get("sustituido_pct") or 0) > 0.001:
+            return "saspro", (f"la propia no ve mesetas de saturación, pero SASpro con umbral {sa.get('umbral')} cambia "
+                              f"el {sa.get('sustituido_pct')} %: mira los núcleos a 1:1 antes de usarla")
+        return "ninguna", "ninguna de las dos encuentra zonas saturadas: no hace falta HDR"
+    if "error" in sa:
+        return "propia", "HDR Composition de SASpro no se ha podido usar: " + sa["error"]
+    mp, ms = pr["medidas"], sa["medidas"]
+
+    def graves(m, x):
+        g = []
+        if (m.get("px_sobre_1_pct") or 0) > 0.01:
+            g.append(f"{m['px_sobre_1_pct']} % de píxeles por encima de 1 (máx. {m['maximo']})")
+        if (m.get("nucleo_desvio_corta_pct") or 0) > 10:
+            g.append(f"el núcleo saturado se aparta un {m['nucleo_desvio_corta_pct']} % de la corta (> 10 %: no lo "
+                     "recupera)")
+        if abs(m.get("costura_pct") or 0) > 5:
+            g.append(f"costura del {m['costura_pct']} % en el borde de la máscara (> 5 %)")
+        if x.get("aviso_orden"):
+            g.append(x["aviso_orden"])
+        return g
+
+    gp, gs = graves(mp, pr), graves(ms, sa)
+    cp, cs = abs(mp.get("costura_pct") or 0), abs(ms.get("costura_pct") or 0)
+    mtp, mts = mp.get("nucleo_meseta_pct") or 0, ms.get("nucleo_meseta_pct") or 0
+    dp, ds = mp.get("nucleo_desvio_corta_pct") or 0, ms.get("nucleo_desvio_corta_pct") or 0
+    contra, a_favor = [], []
+    if cs > cp + 1.0:
+        contra.append(f"tiene más costura en el borde de la máscara ({ms.get('costura_pct')} % frente a "
+                      f"{mp.get('costura_pct')} %, > 1 punto)")
+    if mts > mtp + 2.0:
+        contra.append(f"deja más meseta de la larga en el núcleo ({mts} % frente a {mtp} %)")
+    if ds > dp + 2.0:
+        contra.append(f"se aparta más de la corta en el núcleo ({ds} % frente a {dp} %)")
+    if cs < cp - 1.0:
+        a_favor.append(f"menos costura en el borde de la máscara ({ms.get('costura_pct')} % frente a "
+                       f"{mp.get('costura_pct')} %)")
+    if mts < mtp - 2.0:
+        a_favor.append(f"menos meseta de la larga en el núcleo ({mts} % frente a {mtp} %)")
+    if ds < dp - 2.0:
+        a_favor.append(f"sigue mejor a la corta en el núcleo ({ds} % de desvío frente a {dp} %)")
+    if gs and not gp:
+        rec, por = "propia", "SASpro: " + "; ".join(gs)
+    elif gp and not gs:
+        rec, por = "saspro", ("la propia: " + "; ".join(gp) + ". SASpro, sin fallos graves" +
+                              (", aunque " + "; ".join(contra) if contra else ""))
+    elif gp and gs:
+        rec, por = "propia", ("las dos fallan (propia: " + "; ".join(gp) + "; SASpro: " + "; ".join(gs) +
+                              "): queda la propia; revisa umbral/crecer/suavizar o la toma corta")
+    elif contra:
+        rec, por = "propia", "SASpro " + "; ".join(contra)
+    elif a_favor:
+        rec, por = "saspro", "SASpro: " + "; ".join(a_favor)
+    else:
+        rec, por = "propia", (f"equivalentes (costura {mp.get('costura_pct')} % la propia y {ms.get('costura_pct')} % "
+                              f"SASpro; desvío del núcleo {dp} y {ds} %; meseta {mtp} y {mts} %): queda la propia, "
+                              "en la escala de la corta como el resto de la guía")
+    d = sa.get("escala_vs_razon_estrellas_pct")
+    if d is not None and abs(d) > 10:
+        por += (f". Ojo: la escala de SASpro difiere un {d} % de la razón medida en estrellas (seeing o pedestal "
+                "distintos entre noches)")
+    return rec, por
+
+
+def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HDR", metodo="comparar"):
+    """L6: combina en lineal un master largo y uno corto (vistas alineadas, mismo tamaño).
+    metodo 'propia': mide la razón de flujo larga/corta en estrellas no saturadas, sustituye en la larga lo que satura
+    (cualquier canal ≥ umbral; por defecto el 85 % de la meseta medida de cada canal) por la corta escalada, con una
+    máscara dilatada y suavizada, y crea una vista nueva en la escala de la corta (HDR ≈ larga / razón: lineal y sin
+    pasar de 1). Comprueba el escalón en la transición.
+    metodo 'saspro': HDR Composition de SASpro 2.1.2 (ajuste lineal robusto por canal, base y escala de la larga;
+    umbral 0,8 si no se da), vista <nombre>_sas.
+    metodo 'comparar' (por defecto): las dos, con sus medidas lado a lado y una recomendación; si la de SASpro falla,
+    queda la propia y se dice por qué."""
+    metodo = str(metodo or "comparar").lower().replace("-", "").replace(" ", "")
+    metodo = {"propio": "propia", "sas": "saspro"}.get(metodo, metodo)
+    if metodo not in ("propia", "saspro", "comparar"):
+        raise ValueError("metodo: 'propia', 'saspro' o 'comparar'.")
+    dl, dc = H._doc(ctx, larga), H._doc(ctx, corta)
+    L, C = H._p(dl.image), H._p(dc.image)
+    if L.shape != C.shape:
+        raise RuntimeError(f"La larga mide {L.shape[2]}×{L.shape[1]} y la corta {C.shape[2]}×{C.shape[1]}: alinéalas antes "
+                           "(alinearMasters).")
+    if not M.lineal(L[:, ::8, ::8]) or not M.lineal(C[:, ::8, ::8]):
+        raise RuntimeError("La HDR se compone en lineal: las dos vistas deben estar sin estirar.")
+    try:
+        exp_l = float(H._cabecera(dl).get("EXPTIME") or H._cabecera(dl).get("EXPOSURE") or 0) or None
+        exp_c = float(H._cabecera(dc).get("EXPTIME") or H._cabecera(dc).get("EXPOSURE") or 0) or None
+    except (TypeError, ValueError):
+        exp_l = exp_c = None
+    nota = ("Revisa con previa un recorte de la estrella o núcleo más brillante (sin escalón ni anillo de color). Las "
+            "estrellas, mejor de esta HDR.")
+    res, info, k = {}, {}, None
+    out = w = sat = mapa_l = None
+    if metodo in ("propia", "comparar"):
+        out, w, sat, info = _hdr_propio(L, C, umbral, crecer, suavizar)
+        k, mapa_l = info.pop("_razon", None), info.pop("_mapa_l", None)
+        if out is None:
+            res["propia"] = info
+            if metodo == "propia":
+                return info
+        else:
+            pr = {"vista": _abrir_hdr(ctx, dl, out, nombre), **info,
+                  "corta_satura_pct": _r(100.0 * float((C.max(axis=0) >= 0.98).mean()), 4)}
+            if info["escalon_transicion_pct"] is not None and abs(info["escalon_transicion_pct"]) > 5:
+                pr["aviso"] = (f"Escalón del {info['escalon_transicion_pct']} % en la transición: sube suavizar/crecer "
+                               "o revisa el umbral.")
+            if metodo == "propia":
+                return {**pr, "razon_exposiciones": _r(exp_l / exp_c, 3) if exp_l and exp_c else None,
+                        "nota": "HDR lineal en la escala de la corta (se ve más oscura: es normal). " + nota}
+            pr["metodo"] = "propia: razón de flujo en estrellas y cielo por canal; escala de la corta"
+            res["propia"] = pr
+    if metodo in ("saspro", "comparar"):
+        u_sas, nota_u = (float(umbral) if umbral is not None else SAS_HDR_UMBRAL), None
+        validos = [u for u in info.get("umbrales") or [] if u <= 1.0]
+        if umbral is None and validos and min(validos) < u_sas:      # la meseta medida de la larga no llega a su 0,8
+            u_sas = float(min(validos))
+            nota_u = f"umbral bajado de 0,8 a {_r(u_sas, 3)}: la meseta medida de la larga no llega a 0,8"
+        try:
+            out_s, m_s, inf_s = _hdr_saspro(L, C, u_sas, crecer, suavizar, [H._nombre(dl), H._nombre(dc)],
+                                            [exp_l, exp_c])
+            sa = {"vista": _abrir_hdr(ctx, dl, out_s, f"{nombre}_sas"), **inf_s}
+            if nota_u:
+                sa["nota_umbral"] = nota_u
+            esc = inf_s.get("escalas_corta_a_larga") or []
+            if k and esc:
+                sa["escala_vs_razon_estrellas_pct"] = _r(100.0 * (float(np.mean(esc)) / k - 1), 1)
+            if metodo == "saspro":
+                return {**sa, "nota": "HDR lineal en la escala de la larga (la de SASpro). " + nota}
+            sat_s = np.zeros(L.shape[1:], bool)
+            for c in range(L.shape[0]):
+                sat_s |= L[c] >= u_sas
+            sa["metodo"] = "HDR Composition de SASpro 2.1.2: ajuste lineal robusto por canal; escala de la larga"
+            pk = float(inf_s.get("reescalado_por") or 1.0)
+            nc = L.shape[0]
+            esc_s = (inf_s.get("escalas_corta_a_larga") or [k or 1.0] * nc)[:nc]
+            des_s = (inf_s.get("desplazamientos") or [0.0] * nc)[:nc]
+            if out is not None:                  # las dos con la MISMA zona saturada (cada una tiene su umbral)
+                sat_s |= sat
+                sat = sat_s
+            sa["medidas"] = _medir_hdr(out_s, L, C, m_s, sat_s, ([1.0 / pk] * nc, [0.0] * nc),
+                                       ([e / pk for e in esc_s], [d / pk for d in des_s]))
+        except Exception as e:
+            if metodo == "saspro":
+                raise
+            sa = {"error": f"{type(e).__name__}: {e}"}
+        res["saspro"] = sa
+    if out is not None:
+        res["propia"]["medidas"] = _medir_hdr(out, L, C, w, sat, mapa_l, ([1.0] * L.shape[0], [0.0] * L.shape[0]))
+    H._reactivar(ctx, dl)
+    rec, por = _recomendar_hdr(res["propia"], res["saspro"])
+    res.update(razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None, recomendado=rec, motivo=por,
+               leyenda=("costura_pct: en el borde de la máscara (0,02 < máscara < 0,5, fuera de lo saturado), larga y "
+                        "corta llevadas a la escala del resultado (ajustes en la zona sólo larga y en la zona sólo "
+                        "corta) y suavizadas; 0 = sin escalón (pasado de ~3 % se ve como anillo). "
+                        "costura_dispersion_pct: cuánto cambia alrededor de los núcleos. nucleo_desvio_corta_pct: en lo "
+                        "saturado de la larga, cuánto se aparta el resultado de la corta (lo único bueno allí; > 0 si "
+                        "se cuela la meseta de la larga). nucleo_meseta_pct: donde la larga recortada y la corta "
+                        "difieren > 5 %, píxeles que siguen más cerca de la larga (meseta sin recuperar). Las dos se "
+                        "miden con la misma zona saturada. "
+                        "ruido_cielo_escala_corta: ruido del cielo pasado a la escala de la corta (comparable entre las "
+                        "dos). rango_dinamico: (máximo − cielo)/ruido. px_sobre_1_pct y px_recortados_pct: lo que pasa "
+                        "de 1 o queda pegado a 1. escalas_corta_a_larga (SASpro) frente a razon_larga_corta (propia, "
+                        "en estrellas)."),
+               nota=(f"Quedan abiertas las dos HDR ({res['propia'].get('vista', '—')}: propia, escala de la corta; "
+                     f"{res['saspro'].get('vista', '—')}: SASpro, escala de la larga). Míralas con el MISMO estirado en "
+                     "el núcleo y en la costura (previa con recorte), sigue con la elegida y cierra la otra con "
+                     "cerrarVista."))
+    return res
 
 
 # --- Paso 16 lineal: resta del continuo (port de medirContinuo / restarContinuo de guia/herramientas/bandaestrecha.js) --

@@ -700,8 +700,8 @@
    "nivel": "vista",
    "timeout_s": 900,
    "paso": "lineal/06-hdr-composition.md",
-   "descripcion": "L6 HDR con tomas cortas, en lineal: combina un master largo y uno corto (vistas alineadas con alinearMasters). Mide la razón de flujo larga/corta en estrellas no saturadas, detecta la meseta de saturación de cada canal de la larga (umbral = 85 % de la meseta; sin meseta, no hace falta HDR), sustituye esas zonas por la corta con una máscara dilatada y suavizada, lleva la larga a la escala de la corta con su fondo ((larga − cielo)/razón + cielo de la corta) y crea una vista nueva. Mide el escalón en el borde de la transición (< 5 %).",
-   "resumen": "L6: HDR larga + corta en lineal, vista nueva.",
+   "descripcion": "L6 HDR con tomas cortas, en lineal: combina un master largo y uno corto (vistas alineadas con alinearMasters). Mide la razón de flujo larga/corta en estrellas no saturadas, detecta la meseta de saturación de cada canal de la larga (umbral = 85 % de la meseta; sin meseta, no hace falta HDR), sustituye esas zonas por la corta con una máscara dilatada y suavizada, lleva la larga a la escala de la corta con su fondo ((larga − cielo)/razón + cielo de la corta) y crea una vista nueva. Mide el escalón en el borde de la transición (< 5 %). Por defecto (metodo 'comparar') hace DOS HDR y las compara: la propia (vista <nombre>, escala de la corta) y HDR Composition de SASpro 2.1.2 (vista <nombre>_sas, escala de la larga: ajuste lineal robusto por canal larga ≈ a·corta + b, umbral 0,8 si no se da o el de la meseta si es menor; si el pico pasa de 1 lo divide). Devuelve lado a lado la costura en el borde de la máscara, el desvío frente a la corta y la meseta en el núcleo, ruido del cielo en la escala de la corta, máximo y % de píxeles > 1, la razón larga/corta en estrellas frente a las escalas de SASpro, y un recomendado con su motivo. Enseña los valores al usuario (y las dos a 1:1 con el mismo estirado) y que elija; luego cierra la otra. Si SASpro falla, queda la propia y se dice por qué.",
+   "resumen": "L6: HDR larga + corta en lineal; compara la propia con HDR Composition de SASpro.",
    "params": {
     "type": "object",
     "properties": {
@@ -727,7 +727,16 @@
      },
      "nombre": {
       "type": "string",
-      "description": "Nombre de la vista nueva (por defecto HDR)."
+      "description": "Nombre de la vista nueva (por defecto HDR; la de SASpro, <nombre>_sas)."
+     },
+     "metodo": {
+      "type": "string",
+      "enum": [
+       "comparar",
+       "propia",
+       "saspro"
+      ],
+      "description": "comparar (por defecto): las dos HDR con sus medidas y un recomendado; propia: sólo la nuestra; saspro: sólo HDR Composition de SASpro 2.1.2. umbral, crecer y suavizar valen para las dos."
      }
     },
     "required": [

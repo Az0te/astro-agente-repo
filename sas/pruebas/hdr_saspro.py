@@ -1,0 +1,97 @@
+"""componerHDR con metodo='comparar': la HDR propia frente a HDR Composition de SASpro (2.1.2, 1 dic 2026).
+El falso de compose_hdr imita el de SASpro (base la larga, ajuste lineal larga ≈ a·corta + b en lo no saturado,
+máscara que crece hacia fuera, reescalado si el pico pasa de 1). Casos: los dos van y se comparan con las dos vistas
+abiertas (HDR y HDR_sas); la larga con un pedestal que la corta no tiene; y sin el módulo de SASpro, queda la propia
+y se dice por qué.
+Uso: python sas/pruebas/hdr_saspro.py"""
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+
+AQUI = Path(__file__).resolve().parent
+sys.path[:0] = [str(AQUI.parent / "herramientas"), str(AQUI / "falso")]
+import sas_falso as F  # noqa: E402
+import herramientas as H  # noqa: E402
+import multicapa as MC  # noqa: E402
+import medidas as M  # noqa: E402
+
+
+def masters(semilla=5, h=700, w=900, pedestal_larga=0.0):
+    """Corta (60 s) y larga (120 s = 2 × corta + pedestal), con un núcleo de galaxia y estrellas que saturan en la larga
+    (meseta a 0,92 por canal, como con normalización local)."""
+    rng = np.random.default_rng(semilla)
+    yy, xx = np.mgrid[:h, :w].astype(np.float32)
+    base = 0.012 + 0.12 * np.exp(-(((xx - 450) / 160.0) ** 2 + ((yy - 350) / 70.0) ** 2))
+    base += 0.40 * np.exp(-(((xx - 450) / 14.0) ** 2 + ((yy - 350) / 10.0) ** 2))        # núcleo
+    for _ in range(260):
+        x, y, f = rng.integers(15, w - 15), rng.integers(15, h - 15), rng.uniform(0.01, 0.6)
+        base += f * np.exp(-(((xx - x) ** 2 + (yy - y) ** 2) / (2 * 1.6 ** 2)))
+    color = np.array([1.0, 0.92, 0.8], np.float32)[:, None, None]
+    corta = base[None] * color
+    larga = 2.0 * corta + pedestal_larga
+    corta = corta + rng.normal(0, 0.0025, corta.shape)
+    larga = larga + rng.normal(0, 0.0035, larga.shape)
+    return np.clip(larga, 0, 0.92).astype(np.float32), np.clip(corta, 0, 1).astype(np.float32)
+
+
+def compose_hdr_falso(images, threshold=0.8, growth=1, smoothness=7.0, names=None, exposures=None, auto_order=True):
+    from scipy.ndimage import binary_dilation, distance_transform_edt
+    L, C = (np.asarray(x, np.float32) for x in images)
+    sat = (L >= threshold).any(axis=-1)
+    core = binary_dilation(sat, iterations=int(growth)) if growth else sat
+    mask = np.clip(1 - distance_transform_edt(~core) / max(float(smoothness), 1e-6), 0, 1).astype(np.float32)
+    ok = (mask == 0) & (L.max(axis=-1) < threshold) & (C.max(axis=-1) > 0.05)
+    out, scales, offsets = L.copy(), [], []
+    for c in range(L.shape[-1]):
+        a, b = np.polyfit(C[..., c][ok], L[..., c][ok], 1)
+        scales.append(float(a)), offsets.append(float(b))
+        out[..., c] = (1 - mask) * L[..., c] + mask * (a * C[..., c] + b)
+    steps = [{"name": names[1], "scales": scales, "offsets": offsets, "replaced": 100.0 * float((mask > 0.5).mean()),
+              "order": [0, 1], "order_names": list(names), "measured": True}]
+    pico = float(out.max())
+    if pico > 1:
+        out /= pico
+        steps[0]["rescaled_by"] = pico
+    return out, mask, steps
+
+
+def instalar_falso(con_modulo):
+    sys.modules.pop("setiastro.saspro.hdr_composition", None)
+    if con_modulo:
+        m = types.ModuleType("setiastro.saspro.hdr_composition")
+        m.compose_hdr = compose_hdr_falso
+        sys.modules["setiastro.saspro.hdr_composition"] = m
+    else:
+        sys.modules["setiastro.saspro.hdr_composition"] = None          # import → ImportError
+
+
+def caso(nombre, con_modulo, pedestal=0.0):
+    instalar_falso(con_modulo)
+    app = F.App()
+    ctx = F.Ctx(app)
+    L, C = masters(pedestal_larga=pedestal)
+    for vista, img, exp in (("M_120s", L, 120.0), ("M_60s", C, 60.0)):
+        app.doc_manager.open_array(np.moveaxis(img, 0, -1), {"original_header": {"EXPTIME": exp}}, vista)
+    r = MC.componerHDR(ctx, "M_120s", "M_60s")
+    abiertas = sorted(H._nombre(x) for x in H._docs(ctx))
+    print(nombre, "recomendado:", r["recomendado"], "|", r["motivo"][:200])
+    for k in ("propia", "saspro"):
+        print(f"   {k:7}:", r[k].get("medidas") or r[k].get("error"))
+    print("   vistas:", abiertas)
+    return r, abiertas
+
+
+bien = True
+r, abiertas = caso("con_saspro", True)
+bien &= "HDR" in abiertas and "HDR_sas" in abiertas
+bien &= r["recomendado"] in ("propia", "saspro") and r["saspro"]["medidas"]["px_sobre_1_pct"] == 0
+bien &= abs(r["saspro"]["escalas_corta_a_larga"][0] - 2.0) < 0.1 and abs(r["propia"]["razon_larga_corta"] - 2.0) < 0.1
+bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
+r, _ = caso("pedestal", True, pedestal=0.02)
+bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
+r, abiertas = caso("sin_modulo", False)
+bien &= r["recomendado"] == "propia" and "no se ha podido usar" in r["motivo"] and "HDR_sas" not in abiertas
+print("OK" if bien else "MAL")
+sys.exit(0 if bien else 1)
