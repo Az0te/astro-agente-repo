@@ -1062,12 +1062,13 @@ def _fwhm_estrellas(img, ys, xs, tope, n=300):
     return float(np.median(f)) if len(f) >= 10 else None
 
 
-def _flujos_estrellas_fwhm(base, nb, max_n=800, radio=None):
+def _flujos_estrellas_fwhm(base, nb, max_n=800, radio=None, fwhms=None):
     """Flujos de estrellas en las dos tomas con apertura según el seeing: radio 3 × FWHM de la más ancha de las dos
     (como HDR Composition de SASpro dev, 1 dic 2026), fondo local en anillo de r+2 a r+2+máx(4, 2·FWHM), fuera las
     estrellas recortadas en cualquiera de las dos y las que tienen otra estrella dentro del anillo. Con 4 px fijos la
     razón larga/corta salía corta cuando el seeing cambia entre noches (IC 63 120/30 s: 3,28 frente a 3,61 con 12 px;
-    M31 120/60 s: ~5 % corta). radio: el de otra medida (para los canales). Devuelve (fb, fn, radio, fwhm)."""
+    M31 120/60 s: ~5 % corta). radio: el de otra medida (para los canales). fwhms (dict): si se da, guarda en él la
+    FWHM de cada toma ('base', 'nb'). Devuelve (fb, fn, radio, fwhm)."""
     tb, tn = 0.8 * float(base.max()), 0.8 * float(nb.max())
     ys, xs, v = _picos_estrellas(nb)
     orden = np.argsort(-v)
@@ -1075,6 +1076,8 @@ def _flujos_estrellas_fwhm(base, nb, max_n=800, radio=None):
     fwhm = None
     if radio is None:
         fb_, fn_ = _fwhm_estrellas(base, ys, xs, tb), _fwhm_estrellas(nb, ys, xs, tn)
+        if fwhms is not None:
+            fwhms.update(base=fb_, nb=fn_)
         if fb_ is None or fn_ is None:
             return np.array([]), np.array([]), None, None
         fwhm = max(fb_, fn_)
@@ -1905,10 +1908,11 @@ def _suave_valido(x, valido, r):
     return M.suave(x.astype(np.float32) * m, r) / np.maximum(M.suave(m, r), 1e-6)
 
 
-def _hdr_propio(L, C, umbral, crecer, suavizar):
-    """La HDR propia con arrays (canales, alto, ancho). Devuelve (out, w, sat, info); si no hace falta HDR,
-    (None, None, None, info) con 'aplicado': False y el aviso."""
-    fb, fs, radio, fwhm = _flujos_estrellas_fwhm(L.mean(axis=0), C.mean(axis=0), max_n=800)
+def _razones_hdr(L, C):
+    """Razón de flujo larga/corta en estrellas no saturadas comunes (luminancia y por canal) y la FWHM de la larga.
+    Devuelve un dict: k, ks, dispersion, n, radio, fwhm (la de las dos), fwhm_larga."""
+    fw = {}
+    fb, fs, radio, fwhm = _flujos_estrellas_fwhm(L.mean(axis=0), C.mean(axis=0), max_n=800, fwhms=fw)
     if len(fb) < 20:                     # pocas estrellas aisladas: apertura fija de 4 px, como antes
         fb, fs = _flujos_estrellas(L.mean(axis=0), C.mean(axis=0), max_n=800)
         radio = fwhm = None
@@ -1927,6 +1931,104 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
                         else _flujos_estrellas(L[c], C[c], max_n=800))
             if len(fbc) >= 20:
                 ks[c] = float(np.median(fbc / fsc))
+    return {"k": k, "ks": ks, "dispersion": dispersion, "n": int(len(fb)), "radio": radio, "fwhm": fwhm,
+            "fwhm_larga": fw.get("base")}
+
+
+# Rampa de la máscara según el ruido de la corta (Frank, 1 dic 2026). r = ruido del paso alto (imagen − mediana 5×5,
+# MAD) en el cielo de la corta ESCALADA a la larga / el de la larga, peor canal. Si la corta escalada no es más ruidosa
+# (r ≤ umbral_ruido) una rampa ancha (crecer ≈ 6 FWHM) esconde la costura sin meter ruido; si lo es, la rampa estrecha
+# (crecer 3, bajada en suavizar px) mete la corta sólo donde hace falta. M31 120/60 s: r 0,93; B33 60/30 s:
+# 1,75–2,05; IC 63 120/30 s: 3,3–3,5. Con r ~2 la ancha ya dobla el ruido junto a las estrellas (B33).
+HDR_UMBRAL_RUIDO = 1.3
+
+
+def _ruido_relativo_corta(L, C, ks, max_celdas=300):
+    """r por canal: σ(paso alto de ks·C) / σ(paso alto de L) en las celdas de cielo de la corta. Devuelve (r_max, lista)."""
+    from scipy.ndimage import median_filter
+    ys, xs, S = M.cielo(C)["_celdas"]
+    if len(ys) > max_celdas:
+        sel = np.random.default_rng(0).choice(len(ys), max_celdas, replace=False)
+        ys, xs = ys[sel], xs[sel]
+    r = []
+    for c in range(L.shape[0]):
+        hl, hc = [], []
+        for y, x in zip(ys, xs):
+            bl = L[c, y * S:(y + 1) * S, x * S:(x + 1) * S].astype(np.float32)
+            bc = C[c, y * S:(y + 1) * S, x * S:(x + 1) * S].astype(np.float32) * float(ks[c])
+            hl.append((bl - median_filter(bl, 5))[3:-3, 3:-3].ravel())
+            hc.append((bc - median_filter(bc, 5))[3:-3, 3:-3].ravel())
+        sl, sc = _sigma_mad(np.concatenate(hl)), _sigma_mad(np.concatenate(hc))
+        r.append(float(sc / sl) if sl > 0 else None)
+    validos = [x for x in r if x is not None]
+    return (max(validos) if validos else None), r
+
+
+def _elegir_rampa(rampa, crecer, suavizar, umbral_ruido, r, fwhm):
+    """Rampa de la máscara para las dos HDR. Devuelve un dict con modo, crecer_sas (growth de SASpro) y propia
+    ({crecer, ancho}: máscara por distancia a lo saturado, la misma forma que la de SASpro; None = la de antes, dilatar
+    y desenfocar) y el motivo."""
+    sv = float(suavizar)
+    F = float(fwhm) if fwhm else None
+    Fu = F or 3.0
+    nota_f = "" if F else " (FWHM de la larga sin medir: se toma 3 px)"
+    modo = str(rampa if rampa is not None else "auto").strip().lower()
+    if modo == "auto" and crecer is not None:
+        return {"modo": "manual", "crecer_sas": int(crecer), "propia": None,
+                "motivo": f"crecer={int(crecer)} dado a mano: máscara de antes (dilatar crecer y desenfocar suavizar)"}
+    if modo == "auto":
+        if r is None:
+            modo, mot = "estrecha", "r sin medir: se usa la estrecha (la que no mete ruido)"
+        elif r <= umbral_ruido:
+            modo, mot = "ancha", (f"r = {_r(r, 2)} ≤ {umbral_ruido}: la corta escalada apenas es más ruidosa que la "
+                                  "larga, la rampa ancha esconde la costura sin subir el ruido")
+        else:
+            modo, mot = "estrecha", (f"r = {_r(r, 2)} > {umbral_ruido}: la corta escalada es más ruidosa, la rampa "
+                                     "estrecha la mete sólo junto al núcleo")
+    else:
+        mot = "pedida a mano"
+    if modo == "ancha":
+        cs = max(3, int(round(6 * Fu)))
+        pro = {"crecer": cs, "ancho": max(1, int(round(sv)))}
+    elif modo == "estrecha":
+        cs = 3
+        # la propia, como la de SASpro: crecer 3 (o 2 FWHM si es menos) y la bajada en suavizar px. Con todo dentro de
+        # 2 FWHM (B33: 1 + 4 px) la costura en el borde subía al 18,9 % en R (12,1 % con 3 + 8)
+        pro = {"crecer": min(3, max(1, int(round(2 * Fu)))), "ancho": max(1, int(round(sv)))}
+    else:
+        try:
+            cs = max(0, int(round(float(modo))))
+        except ValueError:
+            raise ValueError("rampa: 'auto', 'ancha', 'estrecha' o un número de px (crecer de las dos).")
+        modo, mot = "px", f"crecer = {cs} px pedido a mano"
+        pro = {"crecer": cs, "ancho": max(1, int(round(sv)))}
+    return {"modo": modo, "crecer_sas": cs, "propia": pro, "motivo": mot + nota_f}
+
+
+def _mascara_rampa(sat, crecer, ancho):
+    """w = 1 en lo saturado y hasta `crecer` px; luego bajada smoothstep en `ancho` px (como _feather de SASpro dev)."""
+    from scipy.ndimage import distance_transform_edt, find_objects
+    w = np.zeros(sat.shape, np.float32)
+    caja = find_objects(sat.astype(np.int8))
+    if not caja:
+        return w
+    m = int(crecer) + int(ancho) + 2
+    y0, y1 = max(caja[0][0].start - m, 0), min(caja[0][0].stop + m, sat.shape[0])
+    x0, x1 = max(caja[0][1].start - m, 0), min(caja[0][1].stop + m, sat.shape[1])
+    d = distance_transform_edt(~sat[y0:y1, x0:x1]).astype(np.float32)
+    t = np.clip((d - float(crecer)) / max(float(ancho), 1e-6), 0, 1)
+    u = 1 - t
+    w[y0:y1, x0:x1] = u * u * (3 - 2 * u)
+    w[sat] = 1.0
+    return w
+
+
+def _hdr_propio(L, C, umbral, crecer, suavizar, razones=None, rampa=None):
+    """La HDR propia con arrays (canales, alto, ancho). Devuelve (out, w, sat, info); si no hace falta HDR,
+    (None, None, None, info) con 'aplicado': False y el aviso. rampa: la 'propia' de _elegir_rampa ({crecer, ancho},
+    máscara por distancia) o None (dilatar crecer y desenfocar suavizar, la de antes)."""
+    rz = razones or _razones_hdr(L, C)
+    k, ks, dispersion, radio, fwhm = rz["k"], rz["ks"], rz["dispersion"], rz["radio"], rz["fwhm"]
     # Meseta de saturación de cada canal de la larga: píxeles pegados a su máximo (con normalización local no llega a 1:
     # guía, Paso 6). Umbral = 85 % de la meseta (la guía usó 0,80 con mesetas de 0,89–0,96). Sin meseta: no hace falta.
     mesetas = []
@@ -1938,7 +2040,7 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
     if umbral is None:
         if not any(mesetas):
             return None, None, None, {
-                "aplicado": False, "razon_larga_corta": _r(k, 3), "estrellas_medidas": int(len(fb)),
+                "aplicado": False, "razon_larga_corta": _r(k, 3), "estrellas_medidas": rz["n"],
                 "maximos": [_r(float(L[c].max()), 3) for c in range(L.shape[0])],
                 "aviso": "La larga no tiene mesetas de saturación (ningún canal con ≥ 20 px pegados a su máximo): "
                          "no hace falta HDR. Con umbral se puede forzar."}
@@ -1955,12 +2057,16 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
     # Máscara que crece hacia fuera (como la de SASpro): se dilata crecer + el alcance del desenfoque (3 cajas de radio
     # suavizar) y luego se desenfoca, así dentro de lo saturado w = 1 y la rampa queda fuera. Antes se desenfocaba la
     # dilatación de crecer y en núcleos de estrella pequeños w no pasaba de ~0,5: se colaba la meseta de la larga (M31
-    # 120/60 s: el núcleo se apartaba un 25,5 % de la corta).
-    kr = max(1, int(round(int(suavizar))))
-    rd = int(crecer) + 3 * kr
-    w = (M._caja(sat.astype(np.float32), rd) > 0.1 / (2 * rd + 1) ** 2).astype(np.float32)
-    w = np.clip(M.suave(w, 2 * int(suavizar)), 0, 1)
-    w[sat] = 1.0
+    # 120/60 s: el núcleo se apartaba un 25,5 % de la corta). Con rampa (componerHDR, rampa auto): por distancia, la
+    # misma forma que la de SASpro dev.
+    if rampa:
+        w = _mascara_rampa(sat, rampa["crecer"], rampa["ancho"])
+    else:
+        kr = max(1, int(round(int(suavizar))))
+        rd = int(crecer if crecer is not None else 3) + 3 * kr
+        w = (M._caja(sat.astype(np.float32), rd) > 0.1 / (2 * rd + 1) ** 2).astype(np.float32)
+        w = np.clip(M.suave(w, 2 * int(suavizar)), 0, 1)
+        w[sat] = 1.0
     # La larga se lleva a la escala de la corta con su fondo: (L − cielo_L)/k + cielo_C por canal. Sólo dividir por k
     # dejaba el pedestal de la larga (otra noche, otro cielo) y un escalón que crecía hacia fuera (M31: 9–17 %).
     cel = M.cielo(C)["_celdas"]
@@ -1985,11 +2091,14 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
                 escalon = e
     info = {"aplicado": True, "razon_larga_corta": _r(k, 3), "dispersion_razon_pct": _r(100 * dispersion, 1),
             "razon_por_canal": [_r(x, 3) for x in ks] if L.shape[0] > 1 else None,
-            "estrellas_medidas": int(len(fb)), "fwhm_px": _r(fwhm, 2) if fwhm else None,
+            "estrellas_medidas": rz["n"], "fwhm_px": _r(fwhm, 2) if fwhm else None,
             "apertura_px": _r(radio, 1) if radio else 4, "umbrales": [_r(u, 3) for u in umbrales],
             "mesetas": [_r(m, 3) if m else None for m in mesetas],
             "sustituido_pct": _r(100.0 * float((w > 0.5).mean()), 3),
             "escalon_transicion_pct": _r(100 * escalon, 1) if escalon is not None else None,
+            "mascara": ({"tipo": "distancia", "crecer_px": int(rampa["crecer"]), "rampa_px": int(rampa["ancho"])} if rampa
+                        else {"tipo": "dilatar_y_desenfocar", "crecer_px": int(crecer if crecer is not None else 3),
+                              "suavizar": suavizar}),
             "_razon": k, "_mapa_l": ([1.0 / x for x in ks], [bC[c] - bL[c] / ks[c] for c in range(L.shape[0])])}
     return out, w, sat, info
 
@@ -2318,7 +2427,8 @@ def _recomendar_hdr(pr, sa):
     return rec, por
 
 
-def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HDR", metodo="comparar"):
+def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre="HDR", metodo="comparar", rampa="auto",
+                umbral_ruido=HDR_UMBRAL_RUIDO):
     """L6: combina en lineal un master largo y uno corto (vistas alineadas, mismo tamaño).
     metodo 'propia': mide la razón de flujo larga/corta en estrellas no saturadas, sustituye en la larga lo que satura
     (cualquier canal ≥ umbral; por defecto el 85 % de la meseta medida de cada canal) por la corta escalada, con una
@@ -2327,7 +2437,11 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
     metodo 'saspro': HDR Composition de SASpro 2.1.2 (ajuste lineal robusto por canal, base y escala de la larga;
     umbral 0,8 si no se da), vista <nombre>_sas.
     metodo 'comparar' (por defecto): las dos, con sus medidas lado a lado y una recomendación; si la de SASpro falla,
-    queda la propia y se dice por qué."""
+    queda la propia y se dice por qué.
+    rampa (las dos): 'auto' (por defecto) mide r = ruido del cielo de la corta escalada / el de la larga (paso alto, peor
+    canal) y la FWHM de la larga; r ≤ umbral_ruido (1,3): 'ancha' (crecer ≈ 6 FWHM, bajada en suavizar px); si no,
+    'estrecha' (crecer 3, o 2 FWHM si es menos, y bajada en suavizar px). También 'ancha', 'estrecha' o un número de px.
+    Con crecer dado y rampa 'auto', la máscara de antes con ese crecer."""
     metodo = str(metodo or "comparar").lower().replace("-", "").replace(" ", "")
     metodo = {"propio": "propia", "sas": "saspro"}.get(metodo, metodo)
     if metodo not in ("propia", "saspro", "comparar"):
@@ -2348,8 +2462,24 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
             "estrellas, mejor de esta HDR.")
     res, info, k = {}, {}, None
     out = w = sat = sat_p = mapa_l = comun = None
+    try:
+        rz = _razones_hdr(L, C)
+    except RuntimeError:
+        if metodo != "saspro":
+            raise
+        rz = None
+    try:
+        r_max, r_can = _ruido_relativo_corta(L, C, rz["ks"]) if rz else (None, None)
+    except Exception:
+        r_max, r_can = None, None
+    ram = _elegir_rampa(rampa, crecer, suavizar, float(umbral_ruido), r_max, rz["fwhm_larga"] if rz else None)
+    inf_rampa = {"modo": ram["modo"], "r": _r(r_max, 2) if r_max is not None else None,
+                 "r_por_canal": [_r(x, 2) if x is not None else None for x in r_can] if r_can else None,
+                 "fwhm_larga_px": _r(rz["fwhm_larga"], 2) if rz and rz["fwhm_larga"] else None,
+                 "umbral_ruido": float(umbral_ruido), "crecer_sas": ram["crecer_sas"], "propia": ram["propia"],
+                 "motivo": ram["motivo"]}
     if metodo in ("propia", "comparar"):
-        out, w, sat, info = _hdr_propio(L, C, umbral, crecer, suavizar)
+        out, w, sat, info = _hdr_propio(L, C, umbral, crecer, suavizar, razones=rz, rampa=ram["propia"])
         k, mapa_l = info.pop("_razon", None), info.pop("_mapa_l", None)
         if out is None:
             res["propia"] = info
@@ -2362,7 +2492,7 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
                 pr["aviso"] = (f"Escalón del {info['escalon_transicion_pct']} % en la transición: sube suavizar/crecer "
                                "o revisa el umbral.")
             if metodo == "propia":
-                return {**pr, "razon_exposiciones": _r(exp_l / exp_c, 3) if exp_l and exp_c else None,
+                return {**pr, "rampa": inf_rampa, "razon_exposiciones": _r(exp_l / exp_c, 3) if exp_l and exp_c else None,
                         "nota": "HDR lineal en la escala de la corta (se ve más oscura: es normal). " + nota}
             pr["metodo"] = "propia: razón de flujo en estrellas y cielo por canal; escala de la corta"
             res["propia"] = pr
@@ -2373,7 +2503,7 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
             u_sas = float(min(validos))
             nota_u = f"umbral bajado de 0,8 a {_r(u_sas, 3)}: la meseta medida de la larga no llega a 0,8"
         try:
-            out_s, m_s, inf_s = _hdr_saspro(L, C, u_sas, crecer, suavizar, [H._nombre(dl), H._nombre(dc)],
+            out_s, m_s, inf_s = _hdr_saspro(L, C, u_sas, ram["crecer_sas"], suavizar, [H._nombre(dl), H._nombre(dc)],
                                             [exp_l, exp_c])
             sa = {"vista": _abrir_hdr(ctx, dl, out_s, f"{nombre}_sas"), **inf_s}
             if nota_u:
@@ -2382,7 +2512,7 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
             if k and esc:
                 sa["escala_vs_razon_estrellas_pct"] = _r(100.0 * (float(np.mean(esc)) / k - 1), 1)
             if metodo == "saspro":
-                return {**sa, "nota": "HDR lineal en la escala de la larga (la de SASpro). " + nota}
+                return {**sa, "rampa": inf_rampa, "nota": "HDR lineal en la escala de la larga (la de SASpro). " + nota}
             sat_s = np.zeros(L.shape[1:], bool)
             for c in range(L.shape[0]):
                 sat_s |= L[c] >= u_sas
@@ -2411,8 +2541,16 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
         res["propia"]["medidas"] = _medir_hdr(out, L, C, w, sat, mapa_l, ([1.0] * L.shape[0], [0.0] * L.shape[0]),
                                               valido=~(sat_p if sat_p is not None else sat), comun=comun)
     H._reactivar(ctx, dl)
+    cm = [abs(x["medidas"].get("costura_mascara_pct") or 0) for x in (res["propia"], res["saspro"]) if "medidas" in x]
+    if ram["modo"] == "estrecha" and cm and max(cm) > 5:
+        f6 = max(3, int(round(6 * (rz["fwhm_larga"] if rz and rz["fwhm_larga"] else 3.0))))
+        inf_rampa["aviso"] = (f"Con la rampa estrecha la costura en el borde de la máscara pasa del 5 % ({_r(max(cm), 1)} %). "
+                              f"Es el precio de no meter el ruido de la corta (r = {inf_rampa['r']}): un número entre 3 y "
+                              f"{f6} px en rampa la baja a cambio de más ruido junto a las estrellas (B33 60/30 s, propia: "
+                              "3 px 12 % y ruido ×1,1; 6 px 7,5 % y ×1,2; 13 px 1,3 % y ×1,9). Mira las dos a 1:1.")
     rec, por = _recomendar_hdr(res["propia"], res["saspro"])
-    res.update(razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None, recomendado=rec, motivo=por,
+    res.update(rampa=inf_rampa, razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None,
+               recomendado=rec, motivo=por,
                leyenda=("costura_pct: en un anillo COMÚN a las dos (2–8 px fuera de lo saturado, sin estrellas vecinas), "
                         "larga y corta con el cielo restado, llevadas a la escala del resultado y suavizadas sólo con "
                         "píxeles sin recortar, donde la corta pasa de 30 × su ruido, en el peor canal "
@@ -2435,7 +2573,9 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
                         "ruido_cielo_escala_corta: ruido del cielo pasado a la escala de la corta (comparable entre las "
                         "dos). rango_dinamico: (máximo − cielo)/ruido. px_sobre_1_pct y px_recortados_pct: lo que pasa "
                         "de 1 o queda pegado a 1. escalas_corta_a_larga (SASpro) frente a razon_larga_corta (propia, "
-                        "en estrellas)."),
+                        "en estrellas). rampa: r = ruido del cielo (paso alto) de la corta escalada / el de la larga, "
+                        "peor canal; r ≤ umbral_ruido → ancha (crecer ≈ 6 FWHM de la larga), si no estrecha (crecer 3). "
+                        "rampa.aviso: con la estrecha la costura del borde pasa del 5 % (compromiso ruido/costura)."),
                nota=(f"Quedan abiertas las dos HDR ({res['propia'].get('vista', '—')}: propia, escala de la corta; "
                      f"{res['saspro'].get('vista', '—')}: SASpro, escala de la larga). Míralas con el MISMO estirado en "
                      "el núcleo y en la costura (previa con recorte), sigue con la elegida y cierra la otra con "

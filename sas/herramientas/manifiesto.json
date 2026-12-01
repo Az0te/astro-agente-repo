@@ -700,7 +700,7 @@
    "nivel": "vista",
    "timeout_s": 900,
    "paso": "lineal/06-hdr-composition.md",
-   "descripcion": "L6 HDR con tomas cortas, en lineal: combina un master largo y uno corto (vistas alineadas con alinearMasters). Mide la razón de flujo larga/corta en estrellas no saturadas, detecta la meseta de saturación de cada canal de la larga (umbral = 85 % de la meseta; sin meseta, no hace falta HDR), sustituye esas zonas por la corta con una máscara dilatada y suavizada, lleva la larga a la escala de la corta con su fondo ((larga − cielo)/razón + cielo de la corta) y crea una vista nueva. Mide el escalón en el borde de la transición (< 5 %). Por defecto (metodo 'comparar') hace DOS HDR y las compara: la propia (vista <nombre>, escala de la corta) y HDR Composition de SASpro 2.1.2 (vista <nombre>_sas, escala de la larga: ajuste lineal robusto por canal larga ≈ a·corta + b, umbral 0,8 si no se da o el de la meseta si es menor; si el pico pasa de 1 lo divide). Devuelve lado a lado la costura en el borde de la máscara, el desvío frente a la corta y la meseta en el núcleo, ruido del cielo en la escala de la corta, máximo y % de píxeles > 1, la razón larga/corta en estrellas frente a las escalas de SASpro, y un recomendado con su motivo. Enseña los valores al usuario (y las dos a 1:1 con el mismo estirado) y que elija; luego cierra la otra. Si SASpro falla, queda la propia y se dice por qué.",
+   "descripcion": "L6 HDR con tomas cortas, en lineal: combina un master largo y uno corto (vistas alineadas con alinearMasters). Mide la razón de flujo larga/corta en estrellas no saturadas, detecta la meseta de saturación de cada canal de la larga (umbral = 85 % de la meseta; sin meseta, no hace falta HDR), sustituye esas zonas por la corta con una máscara que crece hacia fuera (rampa 'auto' por defecto: mide r = ruido del cielo, paso alto, de la corta escalada / el de la larga, peor canal, y la FWHM de la larga; r ≤ 1,3 → rampa ancha, crecer ≈ 6 FWHM y bajada en suavizar px; si no, estrecha: crecer 3 en las dos (si la costura del borde pasa del 5 %, rampa.aviso propone un número de px intermedio). M31 120/60 s r 0,93 → ancha; B33 60/30 s r 2,04 e IC 63 120/30 s r 3,5 → estrecha; la elección y su motivo van en 'rampa'), lleva la larga a la escala de la corta con su fondo ((larga − cielo)/razón + cielo de la corta) y crea una vista nueva. Mide el escalón en el borde de la transición (< 5 %). Por defecto (metodo 'comparar') hace DOS HDR y las compara: la propia (vista <nombre>, escala de la corta) y HDR Composition de SASpro 2.1.2 (vista <nombre>_sas, escala de la larga: ajuste lineal robusto por canal larga ≈ a·corta + b, umbral 0,8 si no se da o el de la meseta si es menor; si el pico pasa de 1 lo divide). Devuelve lado a lado la costura en el borde de la máscara, el desvío frente a la corta y la meseta en el núcleo, ruido del cielo en la escala de la corta, máximo y % de píxeles > 1, la razón larga/corta en estrellas frente a las escalas de SASpro, y un recomendado con su motivo. Enseña los valores al usuario (y las dos a 1:1 con el mismo estirado) y que elija; luego cierra la otra. Si SASpro falla, queda la propia y se dice por qué.",
    "resumen": "L6: HDR larga + corta en lineal; compara la propia con HDR Composition de SASpro.",
    "params": {
     "type": "object",
@@ -719,11 +719,19 @@
      },
      "crecer": {
       "type": "integer",
-      "description": "Dilatación de la máscara en px (por defecto 3)."
+      "description": "Dilatación de la máscara en px. Si se da (con rampa 'auto'), máscara de antes: dilatar y desenfocar, en las dos. Por defecto la decide rampa."
      },
      "suavizar": {
       "type": "integer",
-      "description": "Suavizado de la máscara en px (por defecto 8)."
+      "description": "Suavizado de la máscara en px (por defecto 8): ancho de la bajada de la rampa ancha y smoothness de SASpro."
+     },
+     "rampa": {
+      "type": "string",
+      "description": "auto (por defecto): ancha si r (ruido de la corta escalada / larga en el cielo) ≤ umbral_ruido, si no estrecha. 'ancha' (crecer ≈ 6 FWHM), 'estrecha' (crecer 3) o un número de px (crecer de las dos)."
+     },
+     "umbral_ruido": {
+      "type": "number",
+      "description": "r máximo para la rampa ancha en 'auto' (por defecto 1,3)."
      },
      "nombre": {
       "type": "string",

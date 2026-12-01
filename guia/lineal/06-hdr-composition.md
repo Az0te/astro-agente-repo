@@ -20,7 +20,7 @@
 | Orden | Dos masters cada vez, larga y corta (con tres exposiciones, larga + media y luego + corta) |
 | Trabajo | En lineal; resultado lineal, que se ve muy oscuro: verlo con `previa` |
 | **Umbral** (`umbral`) | Parámetro clave: a partir de qué nivel se considera saturado (por defecto, el 85 % de la meseta medida) |
-| Suavizado / crecimiento de la máscara (`suavizar`, `crecer`) | Controlan suavidad y extensión de la transición (transición visible = subir suavizado/crecimiento o añadir un escalón intermedio) |
+| Rampa de la máscara (`rampa`, `suavizar`, `crecer`) | Por defecto `rampa="auto"` la elige según el ruido de la corta (ver abajo): ancha si la corta escalada no mete ruido, estrecha si lo mete. `suavizar` es el ancho de la bajada; `crecer` a mano deja la máscara de antes. Transición visible con la estrecha = añadir un escalón intermedio antes que ensanchar |
 | OSC | Los canales se saturan a distinto nivel: sustituir en cuanto se satura **cualquier** canal; bajar el umbral para evitar anillos de color |
 | Gradientes | Se corrigen **después**, sobre la HDR (Paso 9). Sólo si un master tiene un gradiente muy distinto de los otros (otra luna, otra contaminación) y la HDR muestra el escalón de fondo, se le quita antes a ese master, y se dice por qué |
 | Máscara | Conservar la primera máscara (zonas sustituidas): sirve para proteger o tratar núcleos |
@@ -43,6 +43,18 @@
 | IC 63 OSC 120/30 s | 0,66 % | 7,53 % | 4,12 % (1/7: 2,85 %) | dev |
 
 La 2.1.2 instalada falla en la escala con masters de noches distintas (B33: −11 / −25 %); cuando salga la versión con el arreglo de dev, `componerHDR` puede pasar a usar la de SASpro por defecto.
+
+**Rampa según el ruido de la corta (`rampa="auto"`, 1 dic 2026, con Frank).** Una rampa ancha esconde la costura pero mete la corta escalada en el halo de las estrellas, y la corta escalada es más ruidosa en la proporción r = ruido del cielo (paso alto: imagen − mediana 5×5, MAD) de la corta × su escala / el de la larga, peor canal. `componerHDR` mide r y la FWHM de la larga: con **r ≤ 1,3** usa la **ancha** (crecer ≈ 6 FWHM, bajada en `suavizar` px), si no la **estrecha** (crecer 3, bajada en `suavizar` px), en la propia y en la de SASpro. Medido (costura en el borde de la máscara R/G/B; ruido = media 4–32 px del resultado / la larga, peor canal):
+
+| Objeto | r | FWHM larga | Rampa | Propia: costura · ruido · s | SASpro dev 994e2b2: costura · ruido · s |
+|---|---|---|---|---|---|
+| M31 OSC 120/60 s | 0,93 | 2,76 | ancha (17 px) | 1,6/0,9/0,8 % · 0,82 · 27 s | 0,55/0,24/0,20 % · 0,82 · 5,6 s |
+| B33 A 60/30 s | 2,04 | 2,26 | estrecha (3 px) | 12,1/4,8/−1,8 % · 1,11 · 23 s | 11,0/5,8/−1,0 % · 1,00 · 3,9 s |
+| IC 63 OSC 120/30 s | 3,51 | 4,58 | estrecha (3 px) | −1,1/−0,7/6,5 % · 1,00 · 98 s | −1,9/−0,7/5,1 % · 1,00 · 17 s |
+
+Con la ancha en B33 la costura bajaba al 0,2–0,6 % pero el ruido junto a las estrellas se doblaba (1,95–2,03): es un compromiso. Propia en B33: 3 px 12 % y ruido ×1,1; 6 px 7,5 % y ×1,2; 13 px 1,3 % y ×1,9 (con toda la rampa en 2 FWHM, 1 + 4 px, la costura subía al 18,9 %). Si con la estrecha la costura del borde pasa del 5 %, `rampa.aviso` lo dice y propone un número de px intermedio (`rampa=6`…); mirar las dos a 1:1. `crecer` dado a mano deja la máscara de antes.
+
+**Perfil L/(k·S) junto a los núcleos recortados (IC 63).** Ni joroba azul a 10–20 px ni crecimiento con el brillo de la estrella (no es un reflejo de filtro): B va ~5 % sobre G de 2 a 30 px. El anillo de colores de γ Cas es de la corta (una tanda, un ángulo de rotador: anillos de +3–8 % a 390–700 px con saltos de color de ±6–8 %); en la larga (3 noches, rotador 0° y 196°) quedan emborronados. La costura de la HDR cae dentro de ese halo y se ve como un aro de color: con estrellas de halo grande, mejor sacar las estrellas de la larga o tratar el halo aparte (`halosCandidatos`).
 
 La propia: color del núcleo igual al de la corta; con ella da igual combinar el RGB antes o hacer el HDR por canal. **Razón por canal:** con mono y rueda, la larga y la corta de cada filtro pueden ser de noches distintas (B33: R 1,83, G 2,64, B 2,23 frente a 2,25 en luminancia); con una sola razón la costura llegaba a ±17 % en un canal. `componerHDR` mide la razón de cada canal en estrellas (con < 20, la de luminancia) y da la costura del peor canal. Fallos ya corregidos: la máscara no llegaba a 1 en núcleos de estrella pequeños (M31: desvío 25,5 %). Ver las dos a 1:1 **con el mismo estirado** en el núcleo y en la costura antes de elegir; seguir con una y cerrar la otra.
 
