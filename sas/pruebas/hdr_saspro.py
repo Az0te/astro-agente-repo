@@ -90,9 +90,10 @@ bien &= r["recomendado"] in ("propia", "saspro") and r["saspro"]["medidas"]["px_
 bien &= abs(r["saspro"]["escalas_corta_a_larga"][0] - 2.0) < 0.1 and abs(r["propia"]["razon_larga_corta"] - 2.0) < 0.1
 bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
 # costura en el anillo común (el mismo para las dos) y, aparte, la del borde de la máscara de cada una
-ac = [r[k]["medidas"].get("anillo_comun_px") or 0 for k in ("propia", "saspro")]
+ac = [r[k]["medidas"].get("costura_px") or 0 for k in ("propia", "saspro")]
 bien &= ac[0] == ac[1] > 1000
-bien &= all("costura_mascara_pct" in r[k]["medidas"] for k in ("propia", "saspro"))
+bien &= all("costura_mascara_pct" in r[k]["medidas"] and abs(r[k]["medidas"].get("costura_lejana_pct", 99)) < 3
+            for k in ("propia", "saspro"))
 # apertura según la FWHM (estrellas de σ 1,6 px: FWHM ≈ 3,8, radio ≈ 11 px), no los 4 px fijos
 print("   FWHM:", r["propia"].get("fwhm_px"), "apertura:", r["propia"].get("apertura_px"))
 bien &= 3.0 < (r["propia"].get("fwhm_px") or 0) < 4.8 and 9 < (r["propia"].get("apertura_px") or 0) < 15
@@ -103,6 +104,18 @@ rp = r["propia"]["razon_por_canal"]
 print("   razón por canal (propia):", rp, "costura por canal:", r["propia"]["medidas"].get("costura_por_canal_pct"))
 bien &= all(abs(a - b) < 0.1 for a, b in zip(rp, (1.6, 2.4, 2.0)))
 bien &= abs(r["propia"]["medidas"].get("costura_pct", 99)) < 3 and len(r["propia"]["medidas"]["costura_por_canal_pct"]) == 3
+# regla: el fallo grave (> 5 %) se mira en el borde de la máscara de cada una; el anillo común (alas de las estrellas,
+# M31: +40 % con cualquier escala) sólo compara las dos
+base = {"px_sobre_1_pct": 0, "nucleo_desvio_corta_pct": 0, "nucleo_meseta_pct": 0}
+pr = {"vista": "HDR", "medidas": {**base, "costura_pct": 41.8, "costura_mascara_pct": 1.0}}
+sa = {"vista": "HDR_sas", "medidas": {**base, "costura_pct": 44.4, "costura_mascara_pct": 8.9}}
+rec, por = MC._recomendar_hdr(pr, sa)
+print("   regla:", rec, "|", por[:120])
+bien &= rec == "propia" and "las dos fallan" not in por and "borde de su máscara" in por
+sa["medidas"].update(costura_pct=40.7, costura_mascara_pct=4.1)
+rec, por = MC._recomendar_hdr(pr, sa)
+print("   regla:", rec, "|", por[:120])
+bien &= rec == "saspro" and "anillo común" in por
 r, abiertas = caso("sin_modulo", False)
 bien &= r["recomendado"] == "propia" and "no se ha podido usar" in r["motivo"] and "HDR_sas" not in abiertas
 print("OK" if bien else "MAL")
