@@ -9,7 +9,8 @@ Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Olla
 
 Las lecturas van en un hilo aparte (urllib con 2 s de plazo y un PowerShell cada ~5 s) y el panel sólo pinta lo último
 leído: nunca frena ni rompe el chat; lo que no se puede leer sale como «—». No carga modelos.
-Variable de entorno ASTROPILOT_PANEL=0: panel apagado. El fichero es idéntico en siril/herramientas y sas/herramientas.
+Variable de entorno ASTROPILOT_PANEL=0: panel apagado. Con Ollama, elegir_ctx sube el contexto según la VRAM libre
+(ASTROPILOT_CTX_AUTO=0 lo apaga) y el panel enseña el elegido y por qué. El fichero es idéntico en siril/herramientas y sas/herramientas.
 """
 import json
 import os
@@ -198,6 +199,7 @@ class PanelLocal(QGroupBox):
         G = self.gpu if self.gpu and time.time() - self.gpu["hora"] < 20 else None
         ocupado = bool(self.f_ocupado())
         avisos, partes, nombre, ctx, pct, estado = [], [], "", 0, None, ""
+        elegido = ELEGIDO.get(str(self.f_modelo() or "")) if prov == "ollama" else None
         try:
             ps = (json.loads(D["ps"]).get("models") or []) if D.get("ps") else None
         except Exception:
@@ -293,7 +295,7 @@ class PanelLocal(QGroupBox):
         U = ULTIMO if ULTIMO.get("proveedor") == prov else {}
         usados = U.get("entrada", 0) + U.get("salida", 0)
         try:
-            tope = int(self.f_tope() or 0)
+            tope = int((elegido or {}).get("limite") or self.f_tope() or 0)
         except Exception:
             tope = 0
         fc = usados / ctx if ctx and usados else 0.0
@@ -321,7 +323,11 @@ class PanelLocal(QGroupBox):
         self.v_mem.setToolTip(tx("Memoria dedicada usada en la gráfica (todos los programas), del contador de Windows.",
                                  "Dedicated GPU memory in use (all programs), from the Windows counter."))
 
-        self.l_modelo.setText(f"<b>{nombre or '—'}</b>" + (" · " + " · ".join(partes) if partes else "") +
+        nota_ctx = ""
+        if elegido:
+            nota_ctx = (f'<br><span style="color:#888888">' + tx("Contexto elegido ", "Chosen context ") +
+                        f'{round(elegido["ctx"] / 1024)}k: {esc(elegido["motivo"])}</span>')
+        self.l_modelo.setText(f"<b>{nombre or '—'}</b>" + (" · " + " · ".join(partes) if partes else "") + nota_ctx +
                               "".join(f'<br><span style="color:{c}">⚠ {t}</span>' for c, t in avisos))
         color = "#888888" if pct is None else verde if pct >= 100 else rojo
         self.l_gpu.setText(f'<div align="right"><span style="font-size:20pt; font-weight:600; color:{color}">'
@@ -369,6 +375,166 @@ class PanelLocal(QGroupBox):
 
     def parar(self):
         self.timer.stop()
+
+
+# --- Contexto de Ollama según la VRAM libre (1 dic 2026, Rafael con LFM2.5 24B-A2B: 17,2 GB de 24 con 48k y «contexto
+# casi lleno» con el tope del historial en 24k). El chat pedía el num_ctx justo para la guía y las herramientas; ahora,
+# con Ollama, se sube en saltos de 8k hasta dejar MARGEN_VRAM libres en la gráfica, sin pasar del contexto del modelo ni
+# de CTX_TECHO. Memoria por token de la caché KV, de /api/show: capas con atención × cabezas KV × (key + value) × bytes
+# del tipo de caché (OLLAMA_KV_CACHE_TYPE: q8_0, q4_0 o f16). LFM2.5 sólo tiene atención en 10 de 40 capas (las demás
+# son convoluciones sin caché) y Qwen 3.8 en una de cada 4. Se elige una vez por carga del modelo: mientras Ollama lo
+# tenga cargado con ese contexto se repite (cambiarlo recarga el modelo). ASTROPILOT_CTX_AUTO=0 lo apaga.
+CTX_TECHO = 131072
+MARGEN_VRAM = 1.5 * GIB
+SOBRECARGA = 1.0 * GIB            # buffers de cálculo de Ollama además de pesos y caché (sólo sin el modelo cargado)
+ELEGIDO = {}                      # modelo → {ctx, motivo, limite, minimo}
+BYTES_KV = {"f16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32}
+# Medidas: tamaño del modelo cargado (size de /api/ps) con cada contexto, por modelo. Con dos contextos separados ≥ 16k
+# la memoria por token sale de la pendiente (× 1,25: la VRAM sube algo más al llenar el contexto) y manda sobre la
+# estimación. Qwen 3.8 (qwen35) en Ollama/Vulkan: la fórmula da 36 KB/token y lo medido son ~5 KB (64k → 16,43 GB,
+# 128k → 16,74 GB; 128k con 98k tokens dentro: 22,1 GB de 24 en total, 100 % en la GPU, 1 dic 2026).
+MEDIDAS = os.path.join(os.path.expanduser("~"), ".astropilot", "ctx_medido.json")
+
+
+def ctx_auto():
+    return os.environ.get("ASTROPILOT_CTX_AUTO", "1").strip().lower() not in ("0", "no", "false", "off")
+
+
+def _entorno(nombre):
+    """Variable de entorno del proceso o, si el chat se abrió antes de crearla, la del registro de Windows (la que ve
+    Ollama al arrancar)."""
+    v = os.environ.get(nombre)
+    if v or sys.platform != "win32":
+        return v
+    try:
+        import winreg
+        for raiz, ruta in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                           (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+            try:
+                with winreg.OpenKey(raiz, ruta) as k:
+                    return str(winreg.QueryValueEx(k, nombre)[0])
+            except OSError:
+                pass
+    except Exception:
+        pass
+    return None
+
+
+def _json(url, cuerpo=None, timeout=5.0):
+    try:
+        req = urllib.request.Request(url, data=json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as f:
+            return json.loads(f.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def kv_por_token(url_ollama, modelo):
+    """(bytes de caché KV por token, tipo de caché) del modelo, o (None, tipo) si /api/show no da lo necesario."""
+    tipo = (_entorno("OLLAMA_KV_CACHE_TYPE") or "f16").strip().lower()
+    if tipo != "f16" and (_entorno("OLLAMA_FLASH_ATTENTION") or "").strip().lower() in ("0", "false"):
+        tipo = "f16"                                   # sin flash attention Ollama no cuantiza la caché
+    b = BYTES_KV.get(tipo, 2.0)
+    s = _json(url_ollama + "/api/show", {"model": modelo})
+    mi = (s or {}).get("model_info") or {}
+    arq = mi.get("general.architecture") or ""
+    g = lambda k: mi.get(f"{arq}.{k}")
+    capas, cabezas, kv = g("block_count"), g("attention.head_count"), g("attention.head_count_kv")
+    emb = g("embedding_length")
+    try:
+        dim_k = g("attention.key_length") or (emb // (cabezas[0] if isinstance(cabezas, list) else cabezas))
+        dim_v = g("attention.value_length") or dim_k
+        if isinstance(kv, list):                       # por capa (0 = capa sin atención: LFM2)
+            suma = sum(int(x) for x in kv)
+        else:
+            n = int(capas)
+            intervalo = g("full_attention_interval")   # Qwen 3.5/3.8: atención completa en 1 de cada N capas
+            if intervalo:
+                n = -(-n // int(intervalo))
+            suma = n * int(kv)
+        return suma * (int(dim_k) + int(dim_v)) * b, tipo
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None, tipo
+
+
+def _medidas():
+    try:
+        with open(MEDIDAS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def anotar_medida(modelo, ctx, tam):
+    d = _medidas()
+    m = d.setdefault(str(modelo).removesuffix(":latest"), {})
+    if m.get(str(ctx)) == int(tam):
+        return
+    m[str(ctx)] = int(tam)
+    try:
+        os.makedirs(os.path.dirname(MEDIDAS), exist_ok=True)
+        with open(MEDIDAS, "w", encoding="utf-8") as f:
+            json.dump(d, f, indent=1)
+    except OSError:
+        pass
+
+
+def kv_medido(modelo):
+    """Bytes por token medidos (pendiente del tamaño cargado entre contextos), o None con menos de dos medidas."""
+    p = sorted((int(c), int(t)) for c, t in _medidas().get(str(modelo).removesuffix(":latest"), {}).items())
+    if len(p) < 2 or p[-1][0] - p[0][0] < 16384:
+        return None
+    return max(256.0, (p[-1][1] - p[0][1]) / (p[-1][0] - p[0][0])) * 1.25
+
+
+def elegir_ctx(url_ollama, modelo, minimo, tope_modelo, en=False):
+    """num_ctx para 'modelo' según la VRAM libre: (ctx, motivo). Nunca menos de 'minimo' (lo que necesitan la guía, las
+    herramientas, la respuesta y un mínimo de historial); el motivo se enseña en el panel."""
+    tx = (lambda es, en_: en_) if en else (lambda es, en_: es)
+    tope = int(min(tope_modelo or minimo, CTX_TECHO))
+    if not ctx_auto():
+        return minimo, tx("ASTROPILOT_CTX_AUTO=0: el justo para la guía y las herramientas",
+                          "ASTROPILOT_CTX_AUTO=0: just enough for the guide and the tools")
+    ps = (_json(url_ollama + "/api/ps") or {}).get("models")
+    m = next((x for x in ps or [] if (x.get("name") or "") in (modelo, modelo + ":latest")), None)
+    e = ELEGIDO.get(modelo)
+    if e and e["minimo"] >= minimo and (m is None and time.time() - e["t"] < 60 or
+                                        m is not None and m.get("context_length") == e["ctx"]):
+        return e["ctx"], e["motivo"]
+    if m is not None and m.get("context_length") and m.get("size"):
+        anotar_medida(modelo, m["context_length"], m["size"])
+    gpu = _gpu()
+    bpt, tipo = kv_por_token(url_ollama, modelo)
+    medido = kv_medido(modelo)
+    if medido:
+        bpt, tipo = medido, tipo + tx(" medido", " measured")
+    if not gpu or not gpu.get("total") or not bpt:
+        motivo = tx("sin lectura de la VRAM o de la memoria por token: el justo",
+                    "no VRAM or per-token memory reading: just enough")
+        ELEGIDO[modelo] = dict(ctx=minimo, motivo=motivo, minimo=minimo, t=time.time())
+        return minimo, motivo
+    libre = gpu["total"] - gpu["vram"]
+    if m is not None and m.get("context_length"):
+        c0 = int(m["context_length"])
+        maximo = c0 + (libre - MARGEN_VRAM) / bpt
+        base = tx(f"cargado a {round(c0 / 1024)}k, {libre / GIB:.1f} GB libres".replace(".", ","),
+                  f"loaded at {round(c0 / 1024)}k, {libre / GIB:.1f} GB free")
+    else:
+        peso = next((x.get("size") for x in (_json(url_ollama + "/api/tags") or {}).get("models") or []
+                     if (x.get("name") or "") in (modelo, modelo + ":latest")), None) or 0
+        maximo = (libre - MARGEN_VRAM - peso - SOBRECARGA) / bpt if peso else 0
+        base = tx(f"{libre / GIB:.1f} GB libres, pesos {peso / GIB:.1f} GB".replace(".", ","),
+                  f"{libre / GIB:.1f} GB free, weights {peso / GIB:.1f} GB")
+    ctx = max(minimo, min(tope, int(maximo // 8192) * 8192))
+    porque = (tx("tope del modelo", "model limit") if tope == tope_modelo else tx("tope 128k", "128k cap")) \
+        if ctx == tope else tx("deja ~1,5 GB libres", "leaves ~1.5 GB free") if ctx > minimo else \
+        tx("no cabe más: el justo", "no room for more: just enough")
+    motivo = f"{base}, KV {tipo} {bpt / 1024:.1f} KB/token → {round(ctx / 1024)}k ({porque})"
+    if not en:
+        motivo = motivo.replace(f"{bpt / 1024:.1f}", f"{bpt / 1024:.1f}".replace(".", ","))
+    ELEGIDO[modelo] = dict(ctx=ctx, motivo=motivo, minimo=minimo, t=time.time())
+    return ctx, motivo
 
 
 # --- Cambio automático Ollama ⇄ RDNA-FAST (30 nov 2026, Rafael: «cuando se selecciona uno u otro, ¿no se puede hacer

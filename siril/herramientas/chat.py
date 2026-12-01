@@ -403,9 +403,13 @@ def num_ctx_local(modelo, herramientas, mensajes):
     base, tope = ctx_modelo(modelo)
     sistema = sum(len(str(m.get("content") or "")) for m in mensajes if m.get("role") == "system")
     falta = (len(json.dumps(herramientas, ensure_ascii=False)) + sistema) / CHARS_POR_TOKEN + RESERVA_RESPUESTA + HISTORIAL_MIN
-    if falta <= base:
-        return base
-    return int(min(tope, max(base, -(-falta // 8192) * 8192)))
+    justo = base if falta <= base else int(min(tope, max(base, -(-falta // 8192) * 8192)))
+    if panel_local:                       # 1 dic 2026: más contexto si la VRAM libre lo permite (panel_local.elegir_ctx)
+        try:
+            return int(panel_local.elegir_ctx(OLLAMA, modelo, justo, tope)[0])
+        except Exception:
+            pass
+    return justo
 
 
 def _compactar(mensajes, guardar_ultimos=2, limite=LIMITE_TOKENS_LOCAL):
@@ -846,11 +850,18 @@ class MotorLocal:
                     emitir({"tipo": "aviso", "texto": "El modelo no respondió (turno vacío)."})
             else:
                 ctx = num_ctx_local(self.modelo, herr, self.mensajes)
-                if ctx > ctx_modelo(self.modelo)[0] and getattr(self, "_aviso_ctx", None) != ctx:
-                    self._aviso_ctx = ctx
-                    emitir({"tipo": "aviso", "texto": f"La guía y las herramientas no caben en el contexto de "
-                            f"{ctx_modelo(self.modelo)[0] // 1024}k de {self.modelo}: uso {ctx // 1024}k (más memoria)."})
-                estimado = _compactar(self.mensajes, limite=limite_historial(herr, ctx))
+                # El tope del historial escala con el contexto (contexto − herramientas − respuesta; el prompt de sistema
+                # va dentro de los mensajes): antes el panel decía 24k fijos y el final de turno compactaba a 24k.
+                self._limite_local = limite_historial(herr, ctx)
+                elegido = panel_local.ELEGIDO.get(self.modelo) if panel_local else None
+                if elegido is not None:
+                    elegido["limite"] = self._limite_local
+                if ctx != ctx_modelo(self.modelo)[0] and getattr(self, "_aviso_ctx", None) != (self.modelo, ctx):
+                    self._aviso_ctx = (self.modelo, ctx)
+                    emitir({"tipo": "aviso", "texto": f"Contexto de {self.modelo}: {ctx // 1024}k (el del modelo es "
+                            f"{ctx_modelo(self.modelo)[0] // 1024}k)" + (f"; {elegido['motivo']}" if elegido else "") +
+                            f". Tope del historial {self._limite_local // 1000}k."})
+                estimado = _compactar(self.mensajes, limite=self._limite_local)
                 if reg:
                     reg.herramientas(herr)
                 cuerpo = {"model": self.modelo, "messages": [{k: v for k, v in m.items() if not k.startswith("_")}
@@ -1074,7 +1085,8 @@ class MotorLocal:
             reg.guardar(hasta_final=hasta_final or None)
         emitir({"tipo": "fin", "tokens_entrada": tok_in, "tokens_salida": tok_out, "coste": 0.0,
                 "segundos": round(time.time() - t0, 1),
-                "contexto": _compactar(self.mensajes, limite=self.api["limite"] if self.api else LIMITE_TOKENS_LOCAL),
+                "contexto": _compactar(self.mensajes, limite=self.api["limite"] if self.api else
+                                       getattr(self, "_limite_local", None) or LIMITE_TOKENS_LOCAL),
                 "empujones": empujones})
 
 
