@@ -233,6 +233,40 @@ def _escala(cab):
         return None
 
 
+def _escala_texto(v):
+    """Escala dada por el modelo -> ("/px float o None, aviso o None). Acepta número o texto ("1.52", "1,52 \"/px",
+    "/px 0.0062"). 30 nov 2026 (SASpro con LFM2.5): llegó "/px 0.0062" (ValueError de float) y luego 0.0062, que son
+    grados por píxel o nada. Un número < 0,1 que por 3600 da una escala razonable se toma por °/px y se convierte."""
+    if v is None or v == "" or isinstance(v, bool):
+        return None, None
+    if isinstance(v, (int, float)):
+        x, txt = float(v), ""
+    else:
+        txt = str(v).strip().lower()
+        m = re.search(r"\d+(?:[.,]\d+)?(?:e-?\d+)?|[.,]\d+", txt)
+        if not m:
+            raise ValueError(f"escala {v!r}: no hay ningún número. Pasa la escala en segundos de arco por píxel, p. ej. 1.52.")
+        x = float(m.group(0).replace(",", "."))
+    aviso = None
+    if x > 0 and ("°" in txt or "deg" in txt or "grad" in txt or (x < 0.1 and 0.1 <= x * 3600 <= 30)):
+        aviso = f"escala {v!r} parece grados por píxel: se usa {x * 3600:.3f} \"/px (× 3600)."
+        x *= 3600
+    elif x > 0 and (("'" in txt and '"' not in txt) or "arcmin" in txt) and 0.1 <= x * 60 <= 30:
+        aviso = f"escala {v!r} parece minutos de arco por píxel: se usa {x * 60:.3f} \"/px (× 60)."
+        x *= 60
+    return x, aviso
+
+
+def _astap_instalado():
+    import shutil
+    rutas = [shutil.which("astap"), shutil.which("astap_cli")]
+    for base in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramFiles(x86)", ""), r"C:\astap"):
+        if base:
+            rutas += [os.path.join(base, "astap", "astap.exe"), os.path.join(base, "astap.exe"),
+                      os.path.join(base, "astap", "astap_cli.exe")]
+    return next((r for r in rutas if r and os.path.isfile(r)), None)
+
+
 def _tiene_wcs(doc):
     m = _meta(doc)
     if m.get("wcs") is not None or m.get("wcs_header") is not None:
@@ -4018,7 +4052,8 @@ def _copiar_wcs(origen, destino):
             pass
 
 
-def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucionador="gaia_only", ciega=False):
+def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucionador="gaia_only", ciega=False,
+                        focal=None):
     """L8: plate solve de SASpro. Por defecto con su índice Gaia local (gaia_only): ASTAP y astrometry.net sólo si se
     piden y están configurados en SASpro. Semilla: ra/dec/escala dados, o los de la cabecera (RA/DEC u OBJCTRA/OBJCTDEC,
     FOCALLEN + XPIXSZ); ciega: true sin semilla. Una starless no tiene estrellas: se resuelve la vista gemela con
@@ -4026,6 +4061,32 @@ def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucio
     d = _doc(ctx, vista)
     if solucionador not in ("gaia_only", "both", "astap_only", "astrometry_only"):
         raise ValueError("solucionador: gaia_only, both, astap_only o astrometry_only.")
+    # Escala: la de la cabecera (FOCALLEN × XPIXSZ × XBINNING, o CDELT1) manda; la dada se limpia (texto, °/px) y se
+    # comprueba. Con focal (mm) y el XPIXSZ de la cabecera también sale.
+    cab0 = _cabecera(d)
+    esc_cab, avisos = (_escala(cab0) if cab0 else None), []
+    if esc_cab is None and focal:
+        try:
+            px = float(cab0.get("XPIXSZ") or cab0.get("PIXSIZE") or 0) * max(1, int(cab0.get("XBINNING") or 1))
+            f = float(re.search(r"\d+(?:[.,]\d+)?", str(focal)).group(0).replace(",", "."))
+        except (AttributeError, TypeError, ValueError):
+            px = f = 0
+        if px > 0 and f > 0:
+            esc_cab = 206.265 * px / f
+            avisos.append(f"Escala de focal {f:g} mm y píxel {px:g} µm (cabecera): {esc_cab:.3f} \"/px.")
+        elif f > 0:
+            avisos.append("focal dada pero la cabecera no trae XPIXSZ: pasa escala (\"/px) directamente.")
+    esc_dada, aviso = _escala_texto(escala)
+    if aviso:
+        avisos.append(aviso)
+    if esc_dada is not None and not (0.1 <= esc_dada <= 30):
+        txt_cab = f" La de la cabecera es {esc_cab:.3f} \"/px: no pases escala." if esc_cab else (
+            " La cabecera no trae focal: pide al usuario la focal del telescopio (mm) y pásala en focal, o la escala "
+            "en \"/px (206,265 × píxel µm / focal mm).")
+        raise ValueError(f"escala {escala!r} = {esc_dada:g} \"/px no es razonable (entre 0,1 y 30 \"/px).{txt_cab}")
+    if esc_dada is not None and esc_cab and abs(esc_dada - esc_cab) / esc_cab > 0.15:
+        avisos.append(f"escala {esc_dada:.3f} \"/px no cuadra con la de la cabecera ({esc_cab:.3f}): se usa la de la cabecera.")
+        esc_dada = None
     pct = _pct_estrellas(d)
     objetivos = [d]
     if pct < 0.5:                 # M31: starless 0,05–0,19 %, con estrellas 3,6–4,7 %
@@ -4034,16 +4095,20 @@ def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucio
             raise RuntimeError(f"'{_nombre(d)}' no tiene estrellas ({pct:.3f} % de píxeles de estrella: ¿starless?) y no hay "
                                "otra vista abierta del mismo tamaño con estrellas: abre la de estrellas o el master y "
                                "resuelve ese (se copia la astrometría).")
-    fallos, r = [], None
+    fallos, r, semilla_cab = [], None, False
     for objetivo in objetivos:
-        cab = _cabecera(objetivo) or _cabecera(d)
-        esc = escala if escala is not None else _escala(cab)
+        cab = _cabecera(objetivo) or cab0
+        esc = esc_dada if esc_dada is not None else (esc_cab or _escala(cab))
         ra1, dec1 = ra, dec
         if not ciega and (ra1 is None or dec1 is None):
             ra1 = ra1 if ra1 is not None else cab.get("RA") or cab.get("OBJCTRA") or cab.get("CRVAL1")
             dec1 = dec1 if dec1 is not None else cab.get("DEC") or cab.get("OBJCTDEC") or cab.get("CRVAL2")
+            semilla_cab = ra is None and ra1 is not None
         preset = {"solver": solucionador}
-        ra_g, dec_g = _a_grados(ra1, True), _a_grados(dec1, False)
+        try:
+            ra_g, dec_g = _a_grados(ra1, True), _a_grados(dec1, False)
+        except (TypeError, ValueError):
+            ra_g = dec_g = None
         if ciega or ra_g is None or dec_g is None:
             preset["seed_mode"] = "none"
         elif _sas_al_menos(1, 24, 5):
@@ -4058,23 +4123,51 @@ def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucio
             break
         except Exception as e:
             fallos.append(f"'{_nombre(objetivo)}' (estrellas {_pct_estrellas(objetivo):.2f} %, semilla "
-                          f"{preset.get('seed_mode')}, escala {esc}): {e}")
+                          f"{preset.get('seed_mode')}, escala {_r(esc, 3) if esc else None}): {e}")
     if r is None:
-        pista = ("" if escala else " Sin escala la resolución ciega casi nunca encuentra: pasa escala (\"/px, de "
-                 "analizarMaster o de FOCALLEN y XPIXSZ).")
-        raise RuntimeError("No se ha podido resolver. " + " | ".join(fallos) + pista)
+        raise RuntimeError("No se ha podido resolver. " + " | ".join(fallos + avisos) + " " +
+                           _consejo_astrometria(cab0, esc, esc_dada is not None, preset, solucionador))
     r_extra = {}
     if objetivo is not d:
         r_extra = {"resuelta_en": _nombre(objetivo), "nota": "La vista no tiene estrellas: se resolvió una gemela con "
                                                              "estrellas y se copió su astrometría."}
     if fallos:
         r_extra["intentos_fallidos"] = fallos
+    if avisos:
+        r_extra["avisos"] = avisos
     if objetivo is not d and _tiene_wcs(objetivo):
         _copiar_wcs(objetivo, d)
-    r.update(r_extra, semilla=preset.get("seed_mode"), escala_usada=_r(escala, 3) if escala else None,
+    r.update(r_extra, semilla=preset.get("seed_mode") + (" (cabecera)" if semilla_cab else ""),
+             escala_usada=_r(esc, 3) if esc else None,
+             escala_origen=("dada" if esc_dada is not None else "cabecera") if esc else None,
              vista=_nombre(d), astrometria=_tiene_wcs(d))
     r.pop("aviso", None)
     return r
+
+
+def _consejo_astrometria(cab, esc, esc_dada, preset, solucionador):
+    """Qué hacer cuando el plate solve no encuentra (para el modelo y el usuario)."""
+    c = []
+    if not esc:
+        if cab.get("XPIXSZ") or cab.get("PIXSIZE"):
+            c.append("La cabecera no trae FOCALLEN: pide al usuario la focal del telescopio y pásala en focal (mm); la "
+                     "escala sale de ella y del XPIXSZ de la cabecera. Sin escala la resolución ciega casi nunca encuentra.")
+        else:
+            c.append("La cabecera no trae ni focal ni píxel: pide al usuario la escala (\"/px = 206,265 × píxel µm / "
+                     "focal mm) y pásala en escala.")
+    elif not esc_dada:
+        c.append(f"Ya se usó la escala {esc:.3f} \"/px (de la cabecera o de la focal): no la cambies a ciegas.")
+    if preset.get("seed_mode") == "none":
+        c.append("Sin coordenadas en la cabecera: pasa ra y dec del objeto (de simbad con su nombre; pregunta al "
+                 "usuario qué objeto es si no lo sabes).")
+    if solucionador == "gaia_only":
+        astap = _astap_instalado()
+        c.append("Con escala y centro y aun así sin solución: prueba solucionador \"both\"" +
+                 (f" (ASTAP está en {astap}; configúralo en SASpro si no lo está)." if astap else
+                  "; ASTAP no está instalado: instalarlo (con su base de estrellas D50) y configurarlo en SASpro "
+                  "(Preferencias) resuelve casi siempre, también a ciegas."))
+    c.append("No repitas la llamada cambiando la escala al azar.")
+    return " ".join(c)
 
 
 def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False, forzar=False, patron=True):

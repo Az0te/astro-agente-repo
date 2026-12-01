@@ -154,6 +154,13 @@ def leerWeb(ctx, url, maximo=8000):
     return {"url": url, "caracteres": len(t), "texto": t[:n] + ("…" if len(t) > n else "")}
 
 
+def _sep_grados(a1, d1, a2, d2):
+    import math
+    a1, d1, a2, d2 = map(math.radians, (float(a1), float(d1), float(a2), float(d2)))
+    c = math.sin(d1) * math.sin(d2) + math.cos(d1) * math.cos(d2) * math.cos(a1 - a2)
+    return math.degrees(math.acos(max(-1.0, min(1.0, c))))
+
+
 def documentarObjeto(ctx, objeto=None, idioma="es", vista=None):
     """Ficha del objeto de una vista: lo identifica por OBJECT (o por la astrometría), y junta tipo, tamaño, señal
     esperada, resumen de Wikipedia y estrellas brillantes del campo (posibles halos y reflejos)."""
@@ -180,6 +187,18 @@ def documentarObjeto(ctx, objeto=None, idioma="es", vista=None):
             ra, dec = float(cab.get("CRVAL1")), float(cab.get("CRVAL2"))
         except (TypeError, ValueError):
             ra = dec = None
+    # 30 nov 2026 (SASpro con LFM2.5): sin OBJECT ni astrometría el modelo pasó objeto «M 79» (inventado) para la
+    # Hélice; la ficha salió de un cúmulo globular. Un objeto dado se marca como no comprobado, o se avisa si no cuadra.
+    if r.get("identificado_por") == "objeto":
+        s0 = r["simbad"]
+        if ra is not None and s0.get("ra_grados") is not None:
+            sep = _sep_grados(ra, dec, s0["ra_grados"], s0["dec_grados"])
+            if sep > 1.0:
+                r["aviso_objeto"] = (f"«{objeto}» está a {sep:.1f}° del centro de la imagen (astrometría): no es este "
+                                     "objeto. Pide el nombre al usuario.")
+        elif not str(cab.get("OBJECT") or "").strip():
+            r["aviso_objeto"] = (f"«{objeto}» no sale de la imagen (la cabecera no trae OBJECT ni hay astrometría): "
+                                 "confírmalo con el usuario antes de seguir; no lo deduzcas.")
     if "simbad" not in r and ra is not None:
         try:
             filas = _tap("SELECT TOP 1 main_id FROM basic WHERE otype IN ('HII','PN','SNR','RNe','DNe','G','GiG','GiP','OpC','GlC','ISM') "

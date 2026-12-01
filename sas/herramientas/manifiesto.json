@@ -2488,7 +2488,7 @@
    "nivel": "vista",
    "timeout_s": 900,
    "paso": "lineal/08-plate-solve.md",
-   "descripcion": "L8 astrometría con el índice Gaia local de SASpro (gaia_only por defecto; ASTAP y astrometry.net sólo si se piden y están configurados). Semilla de la cabecera (RA/DEC, OBJCTRA/OBJCTDEC, FOCALLEN + XPIXSZ) o la dada; ciega: true sin semilla. Si la vista no tiene estrellas (starless), resuelve otra vista abierta del mismo tamaño con estrellas (la imagen completa antes que la capa de estrellas) y copia su astrometría. Sin escala la resolución ciega casi nunca encuentra: pásala (sale de analizarMaster).",
+   "descripcion": "L8 astrometría con el índice Gaia local de SASpro (gaia_only por defecto; ASTAP y astrometry.net sólo si se piden y están configurados). Semilla de la cabecera (RA/DEC, OBJCTRA/OBJCTDEC, FOCALLEN + XPIXSZ) o la dada; ciega: true sin semilla. Si la vista no tiene estrellas (starless), resuelve otra vista abierta del mismo tamaño con estrellas (la imagen completa antes que la capa de estrellas) y copia su astrometría. La escala sale de la cabecera (206,265 × XPIXSZ × XBINNING / FOCALLEN \"/px); sin FOCALLEN pide la focal al usuario y pásala en focal. Sin escala la resolución ciega casi nunca encuentra. Si falla, lee el consejo del error: no repitas cambiando la escala al azar.",
    "params": {
     "type": "object",
     "properties": {
@@ -2504,7 +2504,11 @@
      },
      "escala": {
       "type": "number",
-      "description": "Escala en \"/px."
+      "description": "Escala en segundos de arco por píxel (\"/px), sólo el número, p. ej. 1.52. No la pases si la cabecera trae FOCALLEN y XPIXSZ (se calcula sola y manda). Entre 0,1 y 30; un valor en grados/px (0.0004) se convierte × 3600."
+     },
+     "focal": {
+      "type": "number",
+      "description": "Focal del telescopio en mm (p. ej. 530), sólo si la cabecera no trae FOCALLEN y el usuario la ha dicho: la escala sale de ella y del XPIXSZ de la cabecera."
      },
      "solucionador": {
       "type": "string",

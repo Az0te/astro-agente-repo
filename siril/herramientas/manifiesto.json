@@ -512,7 +512,7 @@
    "nivel": "vista",
    "timeout_s": 300,
    "paso": "lineal/08-plate-solve.md",
-   "descripcion": "Paso 8 lineal: resuelve la astrometría con platesolve de Siril (escribe la solución en la imagen; no cambia los píxeles salvo voltearla si está al revés). Devuelve si se resolvió, AR/Dec, focal y píxel, y las líneas del registro de Siril. Si la cabecera no trae focal o píxel, pásalos. Píxel, focal y centro salen de la cabecera: no los pases (píxel o focal distintos se rechazan; un centro a más de 2° del de la cabecera se ignora con aviso). Pasa centro sólo si la cabecera no trae coordenadas.",
+   "descripcion": "Paso 8 lineal: resuelve la astrometría con platesolve de Siril (escribe la solución en la imagen; no cambia los píxeles salvo voltearla si está al revés). Devuelve si se resolvió, AR/Dec, focal y píxel, y las líneas del registro de Siril. Si la cabecera no trae focal o píxel, pásalos. Píxel, focal y centro salen de la cabecera: no los pases (píxel o focal distintos se rechazan; un centro a más de 2° del de la cabecera se ignora con aviso). Pasa centro sólo si la cabecera no trae coordenadas. Escala de la cabecera: 206,265 × XPIXSZ × XBINNING / FOCALLEN \"/px; sin FOCALLEN pide la focal al usuario. Si falla, lee el consejo: no repitas cambiando la escala al azar.",
    "resumen": "Paso 8: plate solve con platesolve de Siril (focal, pixel, centro opcionales).",
    "params": {
     "type": "object",
@@ -523,7 +523,7 @@
      },
      "focal": {
       "type": "number",
-      "description": "Focal en mm."
+      "description": "Focal en mm (p. ej. 530). Sólo si la cabecera no trae FOCALLEN y el usuario la ha dicho."
      },
      "pixel": {
       "type": "number",
@@ -544,6 +544,10 @@
      "reducir": {
       "type": "boolean",
       "description": "Reducir la imagen para detectar estrellas más rápido (-downscale)."
+     },
+     "escala": {
+      "type": "number",
+      "description": "Escala en segundos de arco por píxel (\"/px), sólo el número, p. ej. 1.52; sólo si la cabecera no trae FOCALLEN (con FOCALLEN y XPIXSZ se calcula sola y manda). Entre 0,1 y 30; un valor en grados/px (0.0004) se convierte × 3600."
      }
     }
    }

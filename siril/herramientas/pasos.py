@@ -483,6 +483,36 @@ def _distancia_grados(a1, d1, a2, d2):
     return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
 
 
+def _numero_texto(v, nombre):
+    """Número de un parámetro que el modelo pudo mandar como texto ("530 mm", "3,76 µm", "/px 1.52")."""
+    if v is None or v == "" or isinstance(v, bool):
+        return None, ""
+    if isinstance(v, (int, float)):
+        return float(v), ""
+    txt = str(v).strip().lower()
+    m = re.search(r"\d+(?:[.,]\d+)?(?:e-?\d+)?|[.,]\d+", txt)
+    if not m:
+        raise ValueError(f"{nombre} {v!r}: no hay ningún número.")
+    return float(m.group(0).replace(",", ".")), txt
+
+
+def _escala_texto(v):
+    """Escala dada por el modelo -> ("/px float o None, aviso o None). Acepta número o texto ("1.52", "1,52 \"/px",
+    "/px 0.0062"). 30 nov 2026 (SASpro con LFM2.5): llegó "/px 0.0062" y luego 0.0062, que son grados por píxel o nada.
+    Un número < 0,1 que por 3600 da una escala razonable se toma por °/px y se convierte."""
+    x, txt = _numero_texto(v, "escala")
+    if x is None:
+        return None, None
+    aviso = None
+    if x > 0 and ("°" in txt or "deg" in txt or "grad" in txt or (x < 0.1 and 0.1 <= x * 3600 <= 30)):
+        aviso = f"escala {v!r} parece grados por píxel: se usa {x * 3600:.3f} \"/px (× 3600)."
+        x *= 3600
+    elif x > 0 and (("'" in txt and '"' not in txt) or "arcmin" in txt) and 0.1 <= x * 60 <= 30:
+        aviso = f"escala {v!r} parece minutos de arco por píxel: se usa {x * 60:.3f} \"/px (× 60)."
+        x *= 60
+    return x, aviso
+
+
 def _wcs(siril):
     """Astrometría de la imagen cargada: {"wcs": bool, "escala": "/px o None}. Siril sólo pone PLTSOLVD cuando resuelve
     él: un master con WCS válida en la cabecera (de otro programa) daba pltsolvd falso y SPCC se negaba (IC 405 de
@@ -507,9 +537,11 @@ def _wcs(siril):
 
 
 def resolverAstrometria(siril, forzar=False, focal=None, pixel=None, centro=None, catalogo=None, astrometrynet=False,
-                        reducir=False):
+                        reducir=False, escala=None):
     """Plate solve con platesolve de Siril. No cambia los píxeles (-noflip)."""
     H._hay_imagen(siril)
+    focal, _ = _numero_texto(focal, "focal")
+    pixel, _ = _numero_texto(pixel, "pixel")
     # Píxel y focal: los de la cabecera mandan. 11 nov 2026: un modelo local pasó 2,35 µm para una cámara de 3,76 µm.
     try:
         k0 = siril.get_image_keywords()
@@ -517,6 +549,27 @@ def resolverAstrometria(siril, forzar=False, focal=None, pixel=None, centro=None
         fo_cab = float(k0.focal_length or 0) if k0 else 0.0
     except Exception:
         px_cab = fo_cab = 0.0
+    # Escala ("/px): platesolve no la toma directa; se pasa como focal = 206,265 × píxel / escala. La de la cabecera
+    # (FOCALLEN × XPIXSZ) manda; una dada fuera de 0,1–30 "/px se rechaza.
+    esc_cab = 206.265 * px_cab / fo_cab if px_cab and fo_cab else None
+    avisos = []
+    esc_dada, aviso = _escala_texto(escala)
+    if aviso:
+        avisos.append(aviso)
+    if esc_dada is not None:
+        if not (0.1 <= esc_dada <= 30):
+            raise ValueError(f"escala {escala!r} = {esc_dada:g} \"/px no es razonable (entre 0,1 y 30 \"/px)." + (
+                f" La de la cabecera es {esc_cab:.3f} \"/px: no pases escala." if esc_cab else
+                " La cabecera no trae focal: pide al usuario la focal del telescopio (mm) y pásala en focal."))
+        if esc_cab and abs(esc_dada - esc_cab) / esc_cab > 0.15:
+            avisos.append(f"escala {esc_dada:.3f} \"/px no cuadra con la de la cabecera ({esc_cab:.3f}): se usa la de la cabecera.")
+        elif not focal:
+            px_e = pixel or px_cab
+            if not px_e:
+                raise ValueError("Para usar escala hace falta el píxel: la cabecera no trae XPIXSZ; pasa pixel (µm) o focal (mm).")
+            focal = round(206.265 * px_e / esc_dada, 1)
+            fo_cab = 0.0 if not esc_cab else fo_cab          # sin FOCALLEN no hay con qué comparar
+            avisos.append(f"escala {esc_dada:.3f} \"/px con píxel {px_e:g} µm: focal {focal} mm.")
     if pixel and px_cab and abs(float(pixel) - px_cab) / px_cab > 0.05:
         raise ValueError(f"La cabecera dice píxel {px_cab:g} µm (XPIXSZ × binning) y has pasado {float(pixel):g}: no pases pixel "
                          "(se toma de la cabecera) salvo que el usuario diga que la cabecera está mal.")
@@ -614,6 +667,10 @@ def resolverAstrometria(siril, forzar=False, focal=None, pixel=None, centro=None
         r["aviso"] = aviso_centro
     if aviso_escala:
         r["aviso_escala"] = aviso_escala
+    if avisos:
+        r["avisos"] = avisos
+    if esc_cab:
+        r["escala_cabecera"] = _r(esc_cab, 3)
     if not ok:
         r["error"] = err
     if not r["resuelta"] and any("remote catalogue" in l or "libcurl" in l for l in r["registro"]):
@@ -622,8 +679,20 @@ def resolverAstrometria(siril, forzar=False, focal=None, pixel=None, centro=None
                         "(script Catalog_Installer) y usa catalogo: \"localgaia\".")
         r["registro"] = [l[:300] for l in r["registro"]]
     elif not r["resuelta"]:
-        r["consejo"] = ("Sin solución: pasa focal y pixel si la cabecera no los trae, o centro (AR,Dec) del objeto; "
-                        "con astrometrynet: true usa Astrometry.net local si está instalado.")
+        c = []
+        if not fo_cab and not focal:
+            c.append("La cabecera no trae FOCALLEN: pide al usuario la focal del telescopio (mm) y pásala en focal (o la "
+                     "escala en \"/px en escala); sin ella Siril busca a una escala equivocada.")
+        elif esc_cab and not focal:
+            c.append(f"Ya se usó la escala de la cabecera ({esc_cab:.3f} \"/px): no la cambies a ciegas.")
+        if not px_cab and not pixel:
+            c.append("La cabecera no trae XPIXSZ: pasa pixel (µm) de la cámara.")
+        if not any(a[:1].isdigit() for a in args):
+            c.append("Sin coordenadas en la cabecera: pasa centro (AR,Dec) del objeto (de simbad con su nombre; pregunta "
+                     "al usuario qué objeto es si no lo sabes).")
+        c.append("Con focal, píxel y centro correctos y aun así sin solución: astrometrynet: true (Astrometry.net local, "
+                 "si está instalado) resuelve a ciegas. No repitas cambiando la escala al azar.")
+        r["consejo"] = " ".join(c)
     return r
 
 
