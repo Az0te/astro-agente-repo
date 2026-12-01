@@ -1832,8 +1832,15 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
         return None, None, None, {"aplicado": False, "razon_larga_corta": _r(k, 3),
                                   "umbrales": [_r(u, 3) for u in umbrales],
                                   "aviso": "La larga no tiene píxeles saturados por encima del umbral: no hace falta HDR."}
-    w = (M._caja(sat.astype(np.float32), int(crecer)) > 0).astype(np.float32)
+    # Máscara que crece hacia fuera (como la de SASpro): se dilata crecer + el alcance del desenfoque (3 cajas de radio
+    # suavizar) y luego se desenfoca, así dentro de lo saturado w = 1 y la rampa queda fuera. Antes se desenfocaba la
+    # dilatación de crecer y en núcleos de estrella pequeños w no pasaba de ~0,5: se colaba la meseta de la larga (M31
+    # 120/60 s: el núcleo se apartaba un 25,5 % de la corta).
+    kr = max(1, int(round(int(suavizar))))
+    rd = int(crecer) + 3 * kr
+    w = (M._caja(sat.astype(np.float32), rd) > 0.1 / (2 * rd + 1) ** 2).astype(np.float32)
     w = np.clip(M.suave(w, 2 * int(suavizar)), 0, 1)
+    w[sat] = 1.0
     # La larga se lleva a la escala de la corta con su fondo: (L − cielo_L)/k + cielo_C por canal. Sólo dividir por k
     # dejaba el pedestal de la larga (otra noche, otro cielo) y un escalón que crecía hacia fuera (M31: 9–17 %).
     cel = M.cielo(C)["_celdas"]
