@@ -696,6 +696,8 @@ def revisarRecorte(ctx, ficheros, carpeta=None, aplicar=True, margen=8, umbral_r
         raise RuntimeError(f"El recorte propuesto deja menos del 70 % ({x1 - x0}×{y1 - y0} de {w}×{h}): revisa los masters "
                            f"(rectángulo con datos {[dx0, dy0, dx1, dy1]}, cobertura por ruido dentro: {lados}).")
     destino = H._ruta(carpeta) if carpeta else fs[0].parent
+    if aplicar:
+        destino.mkdir(parents=True, exist_ok=True)   # una carpeta nueva fallaba al guardar el primero (1 dic 2026)
     prev = Path.home() / ".setiastropilot" / "previas"
     prev.mkdir(parents=True, exist_ok=True)
     salidas, fallos = [], []
