@@ -2031,11 +2031,33 @@ def _hdr_saspro(L, C, umbral, crecer, suavizar, nombres, exposiciones):
     return out, m, info
 
 
-def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c, valido=None):
+def _anillo_comun(sat, L, C, dentro=2, fuera=8):
+    """Anillo de costura COMÚN a todos los métodos: de `dentro` a `fuera` px de la zona saturada, sin estrellas vecinas
+    (manchas del paso alto de la corta > 5 σ, dilatadas 2 px, que no tocan lo saturado), con el cielo por canal de las
+    dos tomas y el ruido de la corta. Cada método medía en el borde de SU máscara (la propia, ~27 px fuera, casi sólo
+    cielo; la de SASpro pegada al núcleo): las cifras no se podían comparar (1 dic 2026)."""
+    from scipy import ndimage as ndi
+    sf = sat.astype(np.float32)
+    d_in = M._caja(sf, dentro) > 0.5 / (2 * dentro + 1) ** 2
+    d_out = M._caja(sf, fuera) > 0.5 / (2 * fuera + 1) ** 2
+    Cm = C.mean(axis=0)
+    hp = Cm - M._caja(Cm, 5)
+    s = 1.4826 * float(np.median(np.abs(hp[::4, ::4] - np.median(hp[::4, ::4]))))
+    est = M._caja((hp > 5 * max(s, 1e-12)).astype(np.float32), 2) > 0.5 / 25
+    lab, _ = ndi.label(est)
+    toca = np.unique(lab[d_in & (lab > 0)])
+    vecinas = est & ~np.isin(lab, toca)
+    cel = M.cielo(C)["_celdas"]
+    return {"anillo": d_out & ~d_in & ~vecinas, "cielo_l": M.cielo_por_canal(L, cel),
+            "cielo_c": M.cielo_por_canal(C, cel), "ruido_c": float(M.cielo(C)["ruido"])}
+
+
+def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c, valido=None, comun=None):
     """Medidas comunes de una HDR R (canales, alto, ancho) con su máscara de sustitución w (0 larga – 1 corta), la zona
     saturada de la larga y cómo lleva cada método la larga y la corta a su escala (por canal: a·x + b). Ruido en la
     escala de la CORTA (cada método deja la suya). valido: píxeles sin recortar en la larga con el umbral del método
-    (por defecto ~sat); la costura se suaviza sólo con ellos."""
+    (por defecto ~sat); la costura se suaviza sólo con ellos. comun (_anillo_comun): costura_pct en el anillo común,
+    con el cielo restado en las dos tomas; la del borde de la máscara de cada método queda en costura_mascara_*."""
     if valido is None:
         valido = ~sat
     aL, bL = (np.asarray(v, np.float32)[:, None, None] for v in mapa_l)
@@ -2072,10 +2094,37 @@ def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c, valido=None):
             # un escalón que cambia de signo alrededor de los núcleos no se ve en la mediana
             disp.append(1.4826 * float(np.median(np.abs(q - med))))
         i = int(np.argmax(np.abs(por_canal)))
-        m["costura_pct"] = _r(100.0 * por_canal[i], 2)
-        m["costura_dispersion_pct"] = _r(100.0 * max(disp), 2)
+        m["costura_mascara_pct"] = _r(100.0 * por_canal[i], 2)
+        m["costura_mascara_dispersion_pct"] = _r(100.0 * max(disp), 2)
         if L.shape[0] > 1:
-            m["costura_por_canal_pct"] = [_r(100.0 * x, 2) for x in por_canal]
+            m["costura_mascara_por_canal_pct"] = [_r(100.0 * x, 2) for x in por_canal]
+    if comun is None:
+        for k in ("pct", "dispersion_pct", "por_canal_pct"):
+            if f"costura_mascara_{k}" in m:
+                m[f"costura_{k}"] = m[f"costura_mascara_{k}"]
+        return m
+    # costura comparable: el mismo anillo para todos, cielo restado en las dos tomas (el pedestal no cuenta), suavizado
+    # sólo con píxeles sin recortar y sólo donde la corta tiene señal (> 3 × su ruido)
+    an = comun["anillo"]
+    if an.sum() > 50:
+        por_canal, disp = [], []
+        for c in range(L.shape[0]):
+            Ls = _suave_valido(L[c] - comun["cielo_l"][c], ~sat, 4)[an] * float(aL[c, 0, 0])
+            Cs = _suave_valido(C[c] - comun["cielo_c"][c], ~sat, 4)[an] * float(aC[c, 0, 0])
+            ok = Cs > 3 * comun["ruido_c"] * float(aC[c, 0, 0])
+            if ok.sum() < 20:
+                continue
+            q = Ls[ok] / Cs[ok] - 1
+            med = float(np.median(q))
+            por_canal.append(med)
+            disp.append(1.4826 * float(np.median(np.abs(q - med))))
+        if por_canal:
+            i = int(np.argmax(np.abs(por_canal)))
+            m["costura_pct"] = _r(100.0 * por_canal[i], 2)
+            m["costura_dispersion_pct"] = _r(100.0 * max(disp), 2)
+            m["anillo_comun_px"] = int(an.sum())
+            if L.shape[0] > 1 and len(por_canal) == L.shape[0]:
+                m["costura_por_canal_pct"] = [_r(100.0 * x, 2) for x in por_canal]
     return m
 
 
@@ -2189,7 +2238,7 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
     nota = ("Revisa con previa un recorte de la estrella o núcleo más brillante (sin escalón ni anillo de color). Las "
             "estrellas, mejor de esta HDR.")
     res, info, k = {}, {}, None
-    out = w = sat = sat_p = mapa_l = None
+    out = w = sat = sat_p = mapa_l = comun = None
     if metodo in ("propia", "comparar"):
         out, w, sat, info = _hdr_propio(L, C, umbral, crecer, suavizar)
         k, mapa_l = info.pop("_razon", None), info.pop("_mapa_l", None)
@@ -2238,22 +2287,28 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
                 sat_p = sat
                 sat_s = sat_s | sat
                 sat = sat_s
+            comun = _anillo_comun(sat_s, L, C)
             sa["medidas"] = _medir_hdr(out_s, L, C, m_s, sat_s, ([1.0 / pk] * nc, [0.0] * nc),
-                                       ([e / pk for e in esc_s], [d / pk for d in des_s]), valido=valido_s)
+                                       ([e / pk for e in esc_s], [d / pk for d in des_s]), valido=valido_s,
+                                       comun=comun)
         except Exception as e:
             if metodo == "saspro":
                 raise
             sa = {"error": f"{type(e).__name__}: {e}"}
         res["saspro"] = sa
     if out is not None:
+        if comun is None:
+            comun = _anillo_comun(sat, L, C)
         res["propia"]["medidas"] = _medir_hdr(out, L, C, w, sat, mapa_l, ([1.0] * L.shape[0], [0.0] * L.shape[0]),
-                                              valido=~(sat_p if sat_p is not None else sat))
+                                              valido=~(sat_p if sat_p is not None else sat), comun=comun)
     H._reactivar(ctx, dl)
     rec, por = _recomendar_hdr(res["propia"], res["saspro"])
     res.update(razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None, recomendado=rec, motivo=por,
-               leyenda=("costura_pct: en el borde de la máscara (0,02 < máscara < 0,5, fuera de lo saturado), larga y "
-                        "corta llevadas a la escala del resultado (ajustes en la zona sólo larga y en la zona sólo "
-                        "corta) y suavizadas, en el peor canal (costura_por_canal_pct: los tres); 0 = sin escalón "
+               leyenda=("costura_pct: en un anillo COMÚN a las dos (2–8 px fuera de lo saturado, sin estrellas vecinas), "
+                        "larga y corta con el cielo restado, llevadas a la escala del resultado y suavizadas sólo con "
+                        "píxeles sin recortar, donde la corta pasa de 3 × su ruido, en el peor canal "
+                        "(costura_por_canal_pct: los tres; costura_mascara_*: lo mismo con cielo en el borde de la "
+                        "máscara de cada una, 0,02 < máscara < 0,5); 0 = sin escalón "
                         "(pasado de ~3 % se ve como anillo; distinto por canal, anillo de color). razon_por_canal: "
                         "razón larga/corta en estrellas de cada canal (con mono y rueda cambia por filtro). "
                         "costura_dispersion_pct: cuánto cambia alrededor de los núcleos. nucleo_desvio_corta_pct: en lo "

@@ -89,6 +89,10 @@ bien &= "HDR" in abiertas and "HDR_sas" in abiertas
 bien &= r["recomendado"] in ("propia", "saspro") and r["saspro"]["medidas"]["px_sobre_1_pct"] == 0
 bien &= abs(r["saspro"]["escalas_corta_a_larga"][0] - 2.0) < 0.1 and abs(r["propia"]["razon_larga_corta"] - 2.0) < 0.1
 bien &= all(abs(r[k]["medidas"].get("costura_pct", 99)) < 3 for k in ("propia", "saspro"))
+# costura en el anillo común (el mismo para las dos) y, aparte, la del borde de la máscara de cada una
+ac = [r[k]["medidas"].get("anillo_comun_px") or 0 for k in ("propia", "saspro")]
+bien &= ac[0] == ac[1] > 1000
+bien &= all("costura_mascara_pct" in r[k]["medidas"] for k in ("propia", "saspro"))
 # apertura según la FWHM (estrellas de σ 1,6 px: FWHM ≈ 3,8, radio ≈ 11 px), no los 4 px fijos
 print("   FWHM:", r["propia"].get("fwhm_px"), "apertura:", r["propia"].get("apertura_px"))
 bien &= 3.0 < (r["propia"].get("fwhm_px") or 0) < 4.8 and 9 < (r["propia"].get("apertura_px") or 0) < 15
