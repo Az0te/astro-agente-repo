@@ -7,7 +7,8 @@
 #   común con datos y se guarda como XISF nuevo en la carpeta pedida. Los ficheros del usuario no se tocan. SASpro no
 #   tiene un comando sin ventana para alinear por estrellas.
 # desmezclarDualBand: separa las dos rayas de una vista OSC dual band (HaO3, S2Hb, S2O3) por mínimos cuadrados con la
-#   respuesta del IMX571, en lineal, como vistas mono nuevas (y ficheros si se pide carpeta).
+#   respuesta del IMX571 y con NBExtract de SASpro (matriz medida con Gaia XP), en lineal, como vistas mono nuevas (y
+#   ficheros si se pide carpeta), y compara las dos separaciones.
 # unirCapas: junta capas de la misma raya de masters distintos (ajuste lineal + media ponderada por ruido).
 # Las herramientas de combinación avisan si un master de la última alineación queda sin usar.
 # combinarCandidatos: sobre la vista RGB lineal, compara formas de añadir la banda estrecha (exceso de Hα al rojo y,
@@ -340,11 +341,166 @@ def _fondo_por_canal(p):
     return [float(np.percentile(b[i], 0.2)) for i in range(c)]
 
 
-def desmezclarDualBand(ctx, vista=None, carpeta=None, filtro=None, quitar_patron=True):
+# NBExtract de SASpro (2.1.2, 30 nov 2026: un clic, sin ventana con run_command('nbextract')): la misma separación,
+# pero la matriz canal × raya la MIDE en la propia imagen con los espectros Gaia XP de las estrellas del campo integrados
+# en cada filtro (necesita la imagen resuelta y la librería Gaia XP local), y separa por NNLS mezclando con el canal
+# bruto según Q (0 = bruto, 1 = NNLS; Q automático por el número de condición). desmezclarDualBand hace las dos y las
+# compara; elige el usuario.
+NBX_PRESET = {("Ha", "OIII"): "Ha / OIII", ("SII", "OIII"): "SII / OIII", ("SII", "Hb"): "SII / Hβ"}
+
+
+def _capas_imx571(p, rayas):
+    """Separación con la tabla QE del IMX571 (pseudoinversa) tras restar el fondo de cada canal."""
+    if rayas is None:
+        return ((("Ha", p[0].astype(np.float32)), ("OIII", (0.5 * (p[1] + p[2])).astype(np.float32))),
+                "Hα = rojo; OIII = (verde + azul) / 2 (filtro no reconocido: pasa filtro='HaO3', 'S2Hb' o 'S2O3')", None)
+    A = np.array([RESPUESTA_IMX571[r] for r in rayas], dtype=np.float64).T      # 3 canales × 2 rayas
+    P = np.linalg.pinv(A)                                                        # 2 × 3
+    fondo = _fondo_por_canal(p)
+    q = p - np.array(fondo, dtype=np.float32)[:, None, None]
+    capas = []
+    for i, raya in enumerate(rayas):
+        c = P[i, 0] * q[0] + P[i, 1] * q[1] + P[i, 2] * q[2]
+        c = c - float(np.percentile(c[::8, ::8], 0.1)) + 1e-4        # sin negativos: fondo apenas sobre 0
+        capas.append((raya, np.clip(c, 0, 1).astype(np.float32)))
+    metodo = "mínimos cuadrados con la respuesta del IMX571 (" + "; ".join(
+        f"{r} = " + " ".join(f"{P[i, j]:+.4f}·{'RGB'[j]}" for j in range(3)) for i, r in enumerate(rayas)) + ")"
+    return capas, metodo, A
+
+
+def _capas_nbextract(ctx, d, rayas, q1=None, q2=None):
+    """NBExtract de SASpro sobre la vista d (la activa). Devuelve (capas, info). Las dos vistas que crea NBExtract se
+    leen y se cierran: las capas se abren después con el mismo nombre y las mismas medidas que las del IMX571."""
+    if not H._hay_comando("nbextract"):
+        raise RuntimeError("Esta SASpro no tiene el comando nbextract (llegó sin ventana en la 2.x; un clic en 2.1.2).")
+    preset_nbx = NBX_PRESET.get(tuple(rayas or ()))
+    if preset_nbx is None:
+        raise RuntimeError("NBExtract solo tiene los filtros Ha/OIII, SII/OIII y SII/Hβ: indica filtro='HaO3', 'S2O3' "
+                           "o 'S2Hb'.")
+    resuelta = None
+    if not H._tiene_wcs(d):
+        try:
+            resuelta = H.resolverAstrometria(ctx, vista=getattr(d, "uid", None) or H._nombre(d))
+        except Exception as e:
+            raise RuntimeError(f"NBExtract necesita la imagen resuelta y no se ha podido resolver: {e}")
+    preset = {"preset": preset_nbx}
+    if q1 is not None:
+        preset["q1"] = float(q1)
+    if q2 is not None:
+        preset["q2"] = float(q2)
+    antes = {id(x) for x in H._docs(ctx)}
+    H._reactivar(ctx, d)                     # NBExtract sin ventana trabaja sobre la vista ACTIVA
+    t0 = time.perf_counter()
+    ctx.run_command("nbextract", preset, target_doc=d)
+    seg = time.perf_counter() - t0
+    nuevas = [x for x in H._docs(ctx) if id(x) not in antes]
+    por_raya = {}
+    for x in nuevas:
+        m = H._meta(x)
+        por_raya[str(m.get("NBExtract_line") or H._nombre(x).split(" ")[0])] = x
+    falta = [r for r in rayas if r not in por_raya]
+    if falta:
+        raise RuntimeError(f"NBExtract no ha dejado las capas {', '.join(falta)} (vistas nuevas: "
+                           f"{[H._nombre(x) for x in nuevas]}).")
+    capas = []
+    for r in rayas:
+        a = np.asarray(por_raya[r].image, dtype=np.float32)
+        capas.append((r, np.ascontiguousarray(a[..., 0] if a.ndim == 3 else a)))
+    m1, m2 = H._meta(por_raya[rayas[0]]), H._meta(por_raya[rayas[1]])
+    A = m1.get("NBExtract_A_matrix")
+    info = {"segundos": _r(seg, 1), "estrellas_calibracion": m1.get("NBExtract_n_cal_stars") or m1.get("NBExtract_wb_stars"),
+            "q1": m1.get("NBExtract_Q1", q1), "q2": m2.get("NBExtract_Q2", q2),
+            "modo": "respaldo por flujo de estrellas" if m1.get("NBExtract_method") == "wb_fallback" else "Gaia XP",
+            "matriz": np.round(np.asarray(A, dtype=float), 4).tolist() if A is not None else None}
+    if resuelta is not None:
+        info["resuelta_antes"] = True
+    for x in nuevas:
+        try:
+            H.cerrarVista(ctx, getattr(x, "uid", None) or H._nombre(x), sin_guardar=True)
+        except Exception:
+            pass
+    H._reactivar(ctx, d)
+    return capas, info, (np.asarray(A, dtype=float) if A is not None else None)
+
+
+def _cols_norm(A):
+    """Columnas (rayas) de una matriz 3×2 normalizadas a suma 1: la parte de cada raya que va a R, G y B."""
+    A = np.abs(np.asarray(A, dtype=float))
+    if A.shape == (2, 3):
+        A = A.T
+    return A / np.maximum(A.sum(axis=0, keepdims=True), 1e-12)
+
+
+def _cruce(capas):
+    """Correlación (binado 8×, sin estrellas) entre las dos capas tras quitar el cielo. Orientativa: las rayas reales
+    también se parecen; entre dos separaciones de la MISMA imagen, más correlación = más mezcla que quedó sin separar."""
+    bs = []
+    for _, c in capas:
+        h, w = c.shape[0] // 8 * 8, c.shape[1] // 8 * 8
+        b = c[:h, :w].reshape(h // 8, 8, w // 8, 8)
+        bs.append(np.median(b, axis=(1, 3)))
+    a, b = bs
+    ok = (a < np.percentile(a, 99.0)) & (b < np.percentile(b, 99.0))      # fuera lo más brillante (estrellas)
+    a, b = a[ok] - np.median(a[ok]), b[ok] - np.median(b[ok])
+    return _r(float(np.corrcoef(a, b)[0, 1]), 3)
+
+
+def _medir_capa(capa):
+    c = M.cielo(capa[np.newaxis])
+    ruido = c["ruido_rel"] * c["cielo"]
+    senal = float(np.percentile(capa[::3, ::3], 99.5)) - c["cielo"]
+    return {"cielo": c["cielo"], "ruido": _r(ruido, 6), "senal_p995_en_ruidos": _r(senal / max(ruido, 1e-9), 1)}
+
+
+def _quitar_patron(capas):
+    patron, limpias = {}, []
+    for etiqueta, capa in capas:                 # malla de 2 px de la matriz Bayer (se ve tras un denoise fuerte)
+        pt = M.patron_2px(capa)
+        hp = capa - M._caja(capa, 1)
+        patron[etiqueta] = _r(100.0 * float(np.std(pt[::3, ::3])) / max(float(np.std(hp[::3, ::3])), 1e-12), 2)
+        limpias.append((etiqueta, np.clip(capa - pt, 0, 1).astype(np.float32)))
+    return limpias, patron
+
+
+def _abrir_capas(ctx, d, capas, base, sufijo, carpeta):
+    out = {}
+    meta = dict(H._meta(d))
+    meta.pop("file_path", None)
+    for k in [k for k in meta if str(k).startswith("NBExtract_")]:
+        meta.pop(k, None)
+    for etiqueta, capa in capas:
+        nombre = f"{base}_{etiqueta}{sufijo}"
+        m = dict(meta)
+        m["display_name"] = nombre
+        m["mono"] = True
+        nuevo = ctx.open_new_document(np.ascontiguousarray(capa), metadata=m, name=nombre)
+        out[etiqueta] = {"vista": H._nombre(H._base(nuevo)) if nuevo is not None else nombre, **_medir_capa(capa)}
+        if carpeta:
+            dst = H._libre(H._ruta(carpeta) / f"{nombre}.xisf")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            ctx.save_image(np.ascontiguousarray(capa), str(dst), original_format="xisf",
+                           bit_depth="32-bit floating point", original_header=H._cabecera_para_guardar(H._meta(d), capa.shape),
+                           is_mono=True)
+            out[etiqueta]["fichero"] = str(dst)
+        _anotar_origen(out[etiqueta]["vista"], [_fuente(ctx, d)])
+    return out
+
+
+def _debil(capas_out):
+    """Señal en ruidos de la capa más débil (la que decide: OIII, SII o Hβ)."""
+    return min(v["senal_p995_en_ruidos"] for v in capas_out.values())
+
+
+def desmezclarDualBand(ctx, vista=None, carpeta=None, filtro=None, quitar_patron=True, metodo="comparar", q1=None,
+                       q2=None):
     """Paso 7 lineal: separa las dos rayas de una vista OSC dual band (HaO3 → Hα y OIII; S2Hb → SII y Hβ; S2O3 → SII y
-    OIII), en lineal, como vistas mono nuevas (<vista>_<raya>) y, con carpeta, también como XISF. Con el filtro
-    reconocido, por mínimos cuadrados con la respuesta del IMX571 tras restar el fondo de cada canal (como DBXtract y
-    el dosier de PI); si no, Hα = rojo y OIII = (verde + azul)/2."""
+    OIII), en lineal, como vistas mono nuevas (<vista>_<raya>) y, con carpeta, también como XISF.
+    metodo 'imx571': por mínimos cuadrados con la respuesta del IMX571 tras restar el fondo de cada canal (como DBXtract
+    y el dosier de PI); si el filtro no se reconoce, Hα = rojo y OIII = (verde + azul)/2.
+    metodo 'nbextract': NBExtract de SASpro (matriz medida con Gaia XP en la propia imagen; resuelve antes si hace
+    falta), capas <vista>_<raya>_nbx. q1/q2 fijan su Q (0 bruto – 1 NNLS); sin ellos, el automático.
+    metodo 'comparar' (por defecto): las dos, con sus medidas lado a lado y una recomendación; si NBExtract no se puede
+    (sin astrometría, sin Gaia XP, SASpro antigua), queda el IMX571 y se dice por qué."""
     d = H._doc(ctx, vista)
     p = H._p(d.image)
     if p.shape[0] != 3:
@@ -353,61 +509,87 @@ def desmezclarDualBand(ctx, vista=None, carpeta=None, filtro=None, quitar_patron
         raise RuntimeError("El dual band parece estirado: se separa en lineal (Paso 7, antes del gradiente y del color).")
     if recorte_revisado(_fuente(ctx, d)) is False:
         raise RuntimeError("Este dual band viene de masters alineados sin revisarRecorte: haz antes revisarRecorte(ficheros de los alineados) y desmezcla el *_rec. Si separas antes, las capas quedan con las franjas de borde y hay que recortarlas a mano igual que el RGB (IC 405, 19 nov 2026).")
+    metodo = str(metodo or "comparar").lower().replace("-", "").replace(" ", "")
+    if metodo not in ("imx571", "nbextract", "comparar"):
+        raise ValueError("metodo: 'imx571', 'nbextract' o 'comparar'.")
     rayas = _rayas_del_filtro(d, filtro)
-    if rayas is None:
-        capas = (("Ha", p[0].astype(np.float32)), ("OIII", (0.5 * (p[1] + p[2])).astype(np.float32)))
-        metodo = "Hα = rojo; OIII = (verde + azul) / 2 (filtro no reconocido: pasa filtro='HaO3', 'S2Hb' o 'S2O3')"
-    else:
-        A = np.array([RESPUESTA_IMX571[r] for r in rayas], dtype=np.float64).T      # 3 canales × 2 rayas
-        P = np.linalg.pinv(A)                                                        # 2 × 3
-        fondo = _fondo_por_canal(p)
-        q = p - np.array(fondo, dtype=np.float32)[:, None, None]
-        capas = []
-        for i, raya in enumerate(rayas):
-            c = P[i, 0] * q[0] + P[i, 1] * q[1] + P[i, 2] * q[2]
-            c = c - float(np.percentile(c[::8, ::8], 0.1)) + 1e-4        # sin negativos: fondo apenas sobre 0
-            capas.append((raya, np.clip(c, 0, 1).astype(np.float32)))
-        metodo = "mínimos cuadrados con la respuesta del IMX571 (" + "; ".join(
-            f"{r} = " + " ".join(f"{P[i, j]:+.4f}·{'RGB'[j]}" for j in range(3)) for i, r in enumerate(rayas)) + ")"
-    patron = {}
-    if quitar_patron:                      # malla de 2 px de la matriz Bayer (se ve tras un denoise fuerte)
-        limpias = []
-        for etiqueta, capa in capas:
-            pt = M.patron_2px(capa)
-            hp = capa - M._caja(capa, 1)
-            patron[etiqueta] = _r(100.0 * float(np.std(pt[::3, ::3])) / max(float(np.std(hp[::3, ::3])), 1e-12), 2)
-            limpias.append((etiqueta, np.clip(capa - pt, 0, 1).astype(np.float32)))
-        capas = limpias
     base = H._seguro(Path(H._nombre(d)).stem)
-    out = {}
-    meta = dict(H._meta(d))
-    meta.pop("file_path", None)
-    for etiqueta, capa in capas:
-        m = dict(meta)
-        m["display_name"] = f"{base}_{etiqueta}"
-        m["mono"] = True
-        nuevo = ctx.open_new_document(np.ascontiguousarray(capa), metadata=m, name=f"{base}_{etiqueta}")
-        c = M.cielo(capa[np.newaxis])
-        ruido = c["ruido_rel"] * c["cielo"]
-        senal = float(np.percentile(capa[::3, ::3], 99.5)) - c["cielo"]
-        out[etiqueta] = {"vista": H._nombre(H._base(nuevo)) if nuevo is not None else f"{base}_{etiqueta}",
-                         "cielo": c["cielo"], "ruido": _r(ruido, 6), "senal_p995_en_ruidos": _r(senal / max(ruido, 1e-9), 1)}
-        if carpeta:
-            dst = H._libre(H._ruta(carpeta) / f"{base}_{etiqueta}.xisf")
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            ctx.save_image(np.ascontiguousarray(capa), str(dst), original_format="xisf",
-                           bit_depth="32-bit floating point", original_header=H._cabecera_para_guardar(H._meta(d), capa.shape),
-                           is_mono=True)
-            out[etiqueta]["fichero"] = str(dst)
-        _anotar_origen(out[etiqueta]["vista"], [_fuente(ctx, d)])
+    res = {"vista_activa": H._nombre(d)}
+
+    if metodo in ("imx571", "comparar"):
+        capas, txt, A_imx = _capas_imx571(p, rayas)
+        patron = {}
+        if quitar_patron:
+            capas, patron = _quitar_patron(capas)
+            txt += ("; quitado el patrón fijo de 2 px de la matriz Bayer (" +
+                    ", ".join(f"{k} {v} % de la escala fina" for k, v in patron.items()) + ")")
+        res["imx571"] = {"capas": _abrir_capas(ctx, d, capas, base, "", carpeta), "metodo": txt,
+                         "cruce_entre_capas": _cruce(capas)}
+    if metodo in ("nbextract", "comparar"):
+        try:
+            capas, info, A_nbx = _capas_nbextract(ctx, d, rayas, q1, q2)
+            if quitar_patron:
+                capas, patron = _quitar_patron(capas)
+                info["patron_2px_pct"] = patron
+            res["nbextract"] = {"capas": _abrir_capas(ctx, d, capas, base, "_nbx", carpeta),
+                                "metodo": f"NBExtract de SASpro ({info['modo']}, {info['estrellas_calibracion']} "
+                                          f"estrellas, Q1 {info['q1']}, Q2 {info['q2']})",
+                                "cruce_entre_capas": _cruce(capas), **info}
+            if rayas is not None and A_nbx is not None and A_nbx.size == 6:
+                a, b = _cols_norm(A_imx if metodo == "comparar" else
+                                  np.array([RESPUESTA_IMX571[r] for r in rayas]).T), _cols_norm(A_nbx)
+                res["nbextract"]["reparto_rgb"] = {r: {"imx571": [_r(x, 3) for x in a[:, i]],
+                                                      "medido": [_r(x, 3) for x in b[:, i]]}
+                                                  for i, r in enumerate(rayas)}
+                res["nbextract"]["diferencia_matriz"] = _r(float(np.abs(a - b).max()), 3)
+        except Exception as e:
+            if metodo == "nbextract":
+                raise
+            res["nbextract"] = {"error": str(e)}
     H._reactivar(ctx, d)
-    if patron:
-        metodo += ("; quitado el patrón fijo de 2 px de la matriz Bayer (" +
-                   ", ".join(f"{k} {v} % de la escala fina" for k, v in patron.items()) + ")")
-    return {"capas": out, "metodo": metodo,
-            "vista_activa": H._nombre(d),
-            "nota": "Capas lineales en vistas nuevas. Gradiente de cada capa con gradienteCandidatos(vista); después "
-                    "combinarCandidatos(ha, oiii, vista=<RGB lineal ya calibrado de color>)."}
+
+    if metodo != "comparar":
+        r = res[metodo]
+        return {"capas": r["capas"], "metodo": r["metodo"], "vista_activa": res["vista_activa"],
+                **{k: v for k, v in r.items() if k not in ("capas", "metodo")},
+                "nota": "Capas lineales en vistas nuevas. Gradiente de cada capa con gradienteCandidatos(vista); después "
+                        "combinarCandidatos(ha, oiii, vista=<RGB lineal ya calibrado de color>)."}
+
+    nb, im = res.get("nbextract", {}), res["imx571"]
+    if "error" in nb:
+        rec, por = "imx571", "NBExtract no se ha podido usar: " + nb["error"]
+    else:
+        s_im, s_nb = _debil(im["capas"]), _debil(nb["capas"])
+        motivos = []
+        if nb.get("modo") != "Gaia XP":
+            motivos.append("NBExtract no pudo calibrar con Gaia XP (respaldo por flujo de estrellas)")
+        if (nb.get("estrellas_calibracion") or 0) < 30:
+            motivos.append(f"pocas estrellas de calibración ({nb.get('estrellas_calibracion')} < 30)")
+        if s_nb < 0.8 * s_im:
+            motivos.append(f"la capa débil pierde señal ({s_nb} frente a {s_im} ruidos, < 80 %)")
+        if nb["cruce_entre_capas"] > im["cruce_entre_capas"] + 0.05:
+            motivos.append(f"queda más mezcla entre capas (correlación {nb['cruce_entre_capas']} frente a "
+                           f"{im['cruce_entre_capas']})")
+        if motivos:
+            rec, por = "imx571", "; ".join(motivos)
+        else:
+            rec = "nbextract"
+            por = (f"matriz medida en la propia imagen ({nb.get('estrellas_calibracion')} estrellas Gaia XP), capa débil "
+                   f"{s_nb} frente a {s_im} ruidos y correlación entre capas {nb['cruce_entre_capas']} frente a "
+                   f"{im['cruce_entre_capas']}")
+            if (nb.get("diferencia_matriz") or 0) < 0.03:
+                por += ("; la matriz medida casi coincide con la del IMX571 (diferencia máx. "
+                        f"{nb.get('diferencia_matriz')}): las dos separaciones son equivalentes")
+    res.update(recomendado=rec, motivo=por,
+               leyenda=("senal_p995_en_ruidos: percentil 99,5 menos el cielo, en ruidos del cielo (manda la capa débil). "
+                        "cruce_entre_capas: correlación entre las dos capas (binado 8×, sin lo más brillante); entre dos "
+                        "separaciones de la misma imagen, más alta = más mezcla sin separar. reparto_rgb: fracción de "
+                        "cada raya que cae en R, G y B (tabla IMX571 frente a la medida por NBExtract). Q: 0 = canal "
+                        "bruto, 1 = separación completa."),
+               nota=("Quedan abiertas las capas de los dos métodos (<vista>_<raya> del IMX571, <vista>_<raya>_nbx de "
+                     "NBExtract). Mira la capa débil a 1:1 con previa; sigue con las del método elegido "
+                     "(gradienteCandidatos y luego combinarCandidatos) y cierra las otras con cerrarVista."))
+    return res
 
 
 # --- revisión del recorte: obligatoria antes del gradiente ---------------------------------------------------
