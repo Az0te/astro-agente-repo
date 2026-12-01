@@ -42,8 +42,8 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 | L3 Selección de subs | Subs con nubes, mal guiado o desenfoque | FWHM, excentricidad, estrellas, cielo |
 | L4 Preprocesado | Calibración, registro e integración | revisión previa (`no_cumple`), log |
 | L5 Alineado y recorte | Rejilla común y bordes | estrellas emparejadas, bordes sin datos |
-| L6 HDR | Mezcla de tomas largas y cortas | razón de flujo, escalón en la transición |
-| L7 Canales | Desmezcla del dual band | ratios G/R y B/R, sobre-restas |
+| L6 HDR | Mezcla de tomas largas y cortas: la propia (razón en estrellas, por canal) frente a HDR Composition de SASpro | costura del peor canal en el borde de la máscara, núcleo frente a la corta, color del núcleo, píxeles > 1 |
+| L7 Canales | Desmezcla del dual band: tabla QE del sensor frente a NBExtract de SASpro (matriz medida con Gaia XP) | señal de la capa débil, correlación entre capas, ratios G/R y B/R, sobre-restas |
 | L8 Astrometría | Solución astrométrica | resuelta, escala, centro |
 | L9 Gradiente | **Candidatos** de modelo de fondo | `copia_objeto`, `objeto_quitado_pct`, `gradiente_restante` |
 | L11 Deconvolución de corrección | FWHM por canal | FWHM antes y después, ringing, astrometría |
@@ -104,6 +104,8 @@ Si algo de la fase lineal hay que rehacer, se vuelve a la versión guardada en e
 | Modelos de fondo con referencia o IA en nebulosas oscuras, IFN o polvo extenso | Plano robusto o muestras manuales (Paso 9 lineal) |
 | Dar por bueno un modelo de gradiente sin mirarlo | Liso, sin objeto, sin anillo; `copia_objeto` |
 | Recombinar estrellas lineales con una starless estirada | Estirar las dos o extraer en no lineal |
+| Una sola razón larga/corta para los tres canales en HDR con masters de noches distintas | Razón por canal medida en estrellas; costura del peor canal |
+| Recortar por filas y columnas un master girado al alinear | Mayor rectángulo con datos en todos (cuñas diagonales) y las cuatro esquinas con datos |
 | Estrellas de L, Hα o banda estrecha | RGB corta o HDR |
 | Llamar SHO a una paleta sólo de Hα/OIII | "pseudo-SHO" |
 | Efecto Orton con estrellas, en cúmulos, planetarias, restos de supernova o IFN, o aplicarlo sin enseñar las previas | Sólo sobre la starless, en los tipos que lo admiten (Anexo D), comparando modos con previa y la de partida |
