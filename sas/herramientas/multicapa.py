@@ -368,6 +368,43 @@ def _capas_imx571(p, rayas):
     return capas, metodo, A
 
 
+def _run_nbextract(ctx, d, preset):
+    """NBExtract sin ventana. SASpro 2.1.2 (1 dic 2026): run_nbextract_via_preset toma la ruta de datos de la ventana
+    principal, que es None, y no cae a resources.sasp_data_path como SFCC/SSSC → «Empty filename: None»."""
+    app = getattr(ctx, "app", None)
+    if getattr(app, "_sasp_data_path", None) or getattr(app, "sasp_data_path", None):
+        ctx.run_command("nbextract", preset, target_doc=d)
+        return
+    try:
+        from setiastro.saspro.nbextract import NBExtractDialog
+        from setiastro.saspro.resources import sasp_data_path
+    except ImportError:                      # sin el módulo (SASpro falso de las pruebas): el comando
+        ctx.run_command("nbextract", preset, target_doc=d)
+        return
+    class _DocManagerFijo:                   # NBExtract relee la vista activa en cada paso: que siempre sea d
+        def __init__(self, dm):
+            self._dm = dm
+
+        def get_active_document(self):
+            return d
+
+        def __getattr__(self, n):
+            return getattr(self._dm, n)
+
+    dlg = NBExtractDialog(_DocManagerFijo(app.doc_manager), str(sasp_data_path), parent=app)
+    try:
+        dlg.run_headless(doc=d, preset=preset)
+    finally:
+        try:
+            dlg.close()
+        except Exception:
+            pass
+        try:
+            dlg.deleteLater()
+        except Exception:
+            pass
+
+
 def _capas_nbextract(ctx, d, rayas, q1=None, q2=None):
     """NBExtract de SASpro sobre la vista d (la activa). Devuelve (capas, info). Las dos vistas que crea NBExtract se
     leen y se cierran: las capas se abren después con el mismo nombre y las mismas medidas que las del IMX571."""
@@ -391,7 +428,7 @@ def _capas_nbextract(ctx, d, rayas, q1=None, q2=None):
     antes = {id(x) for x in H._docs(ctx)}
     H._reactivar(ctx, d)                     # NBExtract sin ventana trabaja sobre la vista ACTIVA
     t0 = time.perf_counter()
-    ctx.run_command("nbextract", preset, target_doc=d)
+    _run_nbextract(ctx, d, preset)
     seg = time.perf_counter() - t0
     nuevas = [x for x in H._docs(ctx) if id(x) not in antes]
     por_raya = {}
