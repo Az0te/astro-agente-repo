@@ -2059,15 +2059,16 @@ def _anillo_comun(sat, L, C, dentro=2, fuera=8, lejos=(16, 64)):
 
 def _costura_anillo(an, L, C, sat, aL, aC, comun, r=4):
     """Costura por canal en el anillo `an`: larga y corta con el cielo restado, a la escala del resultado (aL, aC por
-    canal), suavizadas sólo con píxeles sin recortar, donde la corta pasa de 3 × su ruido. (por_canal, dispersión) o
-    None."""
+    canal), suavizadas sólo con píxeles sin recortar, donde la corta pasa de 30 × su ruido (con 3 × pesaban los píxeles
+    débiles, donde un error del cielo de cada noche cambia mucho el cociente: M31 a 16–64 px, +25/+29/+56 % con 3 ×,
+    +3/+1/+2 % con 30 ×). (por_canal, dispersión) o None."""
     if an.sum() <= 50:
         return None
     por_canal, disp = [], []
     for c in range(L.shape[0]):
         Ls = _suave_valido(L[c] - comun["cielo_l"][c], ~sat, r)[an] * float(aL[c])
         Cs = _suave_valido(C[c] - comun["cielo_c"][c], ~sat, r)[an] * float(aC[c])
-        ok = Cs > 3 * comun["ruido_c"] * float(aC[c])
+        ok = Cs > 30 * comun["ruido_c"] * float(aC[c])
         if ok.sum() < 20:
             return None
         q = Ls[ok] / Cs[ok] - 1
@@ -2326,7 +2327,7 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
     res.update(razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None, recomendado=rec, motivo=por,
                leyenda=("costura_pct: en un anillo COMÚN a las dos (2–8 px fuera de lo saturado, sin estrellas vecinas), "
                         "larga y corta con el cielo restado, llevadas a la escala del resultado y suavizadas sólo con "
-                        "píxeles sin recortar, donde la corta pasa de 3 × su ruido, en el peor canal "
+                        "píxeles sin recortar, donde la corta pasa de 30 × su ruido, en el peor canal "
                         "(costura_por_canal_pct: los tres). Sólo para comparar las dos: junto al núcleo pesan las alas "
                         "de las estrellas, distintas entre noches. costura_lejana_*: lo mismo a 16–64 px (informativo: "
                         "separa las alas de la escala). costura_mascara_*: con cielo, en el borde de la máscara de cada "
