@@ -2053,7 +2053,8 @@ def _anillo_comun(sat, L, C, dentro=2, fuera=8, lejos=(16, 64)):
     toca = np.unique(lab[d_in & (lab > 0)])
     vecinas = est & ~np.isin(lab, toca)
     cel = M.cielo(C)["_celdas"]
-    return {"anillo": d_out & ~d_in & ~vecinas, "lejano": l_out & ~l_in & ~vecinas, "cielo_l": M.cielo_por_canal(L, cel),
+    return {"anillo": d_out & ~d_in & ~vecinas, "lejano": l_out & ~l_in & ~vecinas, "vecinas": vecinas,
+            "cielo_l": M.cielo_por_canal(L, cel),
             "cielo_c": M.cielo_por_canal(C, cel), "ruido_c": float(M.cielo(C)["ruido"])}
 
 
@@ -2076,6 +2077,90 @@ def _costura_anillo(an, L, C, sat, aL, aC, comun, r=4):
         por_canal.append(med)
         disp.append(1.4826 * float(np.median(np.abs(q - med))))
     return por_canal, disp
+
+
+ANILLOS_RUIDO = ((0, 2), (2, 4), (4, 8), (8, 16), (16, 32), (32, 64))
+
+
+def _sigma_mad(x):
+    return 1.4826 * float(np.median(np.abs(x - np.median(x))))
+
+
+def _ruido_anillos(R, L, C, sat, aL, bL, comun, anillos=ANILLOS_RUIDO, area=(6, 600), max_estrellas=1500, min_px=8,
+                   semilla=0):
+    """Ruido junto a la costura (Frank, 1 dic 2026: costura y ruido se compensan; una rampa ancha baja la costura pero
+    mete la corta escalada, varias veces más ruidosa, y deja un disco granuloso alrededor de cada estrella brillante).
+    Alrededor de cada núcleo saturado MEDIANO (componente de `sat` con área entre area[0] y area[1] px; los grandes y
+    sus 64 px se dejan fuera porque sus alas y su estructura llenan el paso alto), en anillos por distancia al borde del
+    núcleo (`anillos`, px), ruido robusto del paso alto (imagen − mediana 5×5, σ por MAD) del resultado R dividido por
+    el de la larga llevada a la escala de R (aL·L + bL por canal), en los MISMOS píxeles: los más cercanos a ese núcleo
+    que a otro, sin los que pasan de 30 σ en la corta con su cielo restado (alas brillantes: la señal infla el paso
+    alto), sin recortados (núcleo, R ≥ 0,9999, corta ≥ 0,98) y sin estrellas vecinas (comun["vecinas"]). Razón 1 = el
+    ruido de la larga; en lo sustituido por la corta, ~ el ruido de la corta escalada frente al de la larga. Por anillo
+    y canal, la mediana de las razones de cada estrella (mínimo `min_px` píxeles). None si no hay núcleos medianos.
+    Ojo: a 0–4 px casi todo pasa de 30 σ en la corta (queda vacío o con pocos píxeles en la pendiente del ala, donde la
+    señal, igual en las dos, tira de la razón hacia 1: sintético con corta 4×, 1,2–1,4 a 2–4 px y 3,9–4,2 a 4–16 px)."""
+    from scipy import ndimage as ndi
+    lab, n = ndi.label(sat)
+    if n == 0:
+        return None
+    areas = np.bincount(lab.ravel(), minlength=n + 1)
+    ids = np.nonzero((areas >= area[0]) & (areas <= area[1]))[0]
+    ids = ids[ids > 0]
+    if len(ids) == 0:
+        return None
+    if len(ids) > max_estrellas:
+        ids = np.sort(np.random.default_rng(semilla).choice(ids, max_estrellas, replace=False))
+    fuera = int(max(b for _, b in anillos))
+    grandes = areas > area[1]
+    grandes[0] = False
+    excl = np.zeros(sat.shape, bool)
+    if grandes.any():
+        g = grandes[lab].astype(np.float32)
+        excl |= M._caja(g, fuera) > 0.5 / (2 * fuera + 1) ** 2
+    excl |= (R >= 0.9999).any(axis=0) | (C >= 0.98).any(axis=0)
+    for c in range(C.shape[0]):
+        excl |= (C[c] - float(comun["cielo_c"][c])) > 30 * float(comun["ruido_c"])
+    if comun.get("vecinas") is not None:
+        excl |= comun["vecinas"]
+    objs = ndi.find_objects(lab)
+    nc, (H_, W_) = R.shape[0], R.shape[1:]
+    m = fuera + 3
+    razones = [[[] for _ in anillos] for _ in range(nc)]
+    for k in ids:
+        sl = objs[k - 1]
+        y0, y1 = max(sl[0].start - m, 0), min(sl[0].stop + m, H_)
+        x0, x1 = max(sl[1].start - m, 0), min(sl[1].stop + m, W_)
+        lb = lab[y0:y1, x0:x1]
+        propio = lb == k
+        d = ndi.distance_transform_edt(~propio)
+        d_todos = ndi.distance_transform_edt(lb == 0)
+        ok = (d > 0) & (d <= fuera) & (d <= d_todos + 0.5) & ~excl[y0:y1, x0:x1]
+        if ok.sum() < min_px:
+            continue
+        bandas = [ok & (d > a) & (d <= b) for a, b in anillos]
+        for c in range(nc):
+            r_ = R[c, y0:y1, x0:x1]
+            l_ = L[c, y0:y1, x0:x1]
+            hr = r_ - ndi.median_filter(r_, size=5)
+            hl = float(aL[c]) * (l_ - ndi.median_filter(l_, size=5))
+            for i, b in enumerate(bandas):
+                if b.sum() < min_px:
+                    continue
+                sL = _sigma_mad(hl[b])
+                if sL > 0:
+                    razones[c][i].append(_sigma_mad(hr[b]) / sL)
+    por_canal = [[_r(float(np.median(x)), 3) if len(x) else None for x in rc] for rc in razones]
+    estrellas = [len(x) for x in razones[0]]
+    i4 = [i for i, (a, b) in enumerate(anillos) if a >= 4 and b <= 32]
+    medias = []
+    for rc in por_canal:
+        v = [rc[i] for i in i4 if rc[i] is not None]
+        medias.append(_r(float(np.mean(v)), 3) if v else None)
+    validas = [x for x in medias if x is not None]
+    return {"anillos_px": [f"{a}-{b}" for a, b in anillos], "razon_por_canal": por_canal, "estrellas_por_anillo": estrellas,
+            "nucleos_medianos": int(len(ids)), "media_4_32_por_canal": medias,
+            "media_4_32": _r(max(validas), 3) if validas else None}
 
 
 def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c, valido=None, comun=None):
@@ -2143,6 +2228,9 @@ def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c, valido=None, comun=None):
         m[f"{clave}_px"] = int(an.sum())
         if L.shape[0] > 1:
             m[f"{clave}_por_canal_pct"] = [_r(100.0 * x, 2) for x in por_canal]
+    ra = _ruido_anillos(R, L, C, sat, a_l, bL[:, 0, 0], comun)
+    if ra is not None:
+        m["ruido_anillos"] = ra
     return m
 
 
@@ -2340,6 +2428,10 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
                         "se cuela la meseta de la larga). nucleo_meseta_pct: donde la larga recortada y la corta "
                         "difieren > 5 %, píxeles que siguen más cerca de la larga (meseta sin recuperar). Las dos se "
                         "miden con la misma zona saturada. "
+                        "ruido_anillos: alrededor de los núcleos saturados medianos, por anillos de distancia "
+                        "(0–2 … 32–64 px), ruido del paso alto del resultado / el de la larga en los mismos píxeles (sin "
+                        "los > 30 σ de la corta): 1 = ruido de la larga; una rampa ancha mete la corta escalada, más "
+                        "ruidosa (media_4_32: peor canal). Costura y ruido se compensan: mirar los dos. "
                         "ruido_cielo_escala_corta: ruido del cielo pasado a la escala de la corta (comparable entre las "
                         "dos). rango_dinamico: (máximo − cielo)/ruido. px_sobre_1_pct y px_recortados_pct: lo que pasa "
                         "de 1 o queda pegado a 1. escalas_corta_a_larga (SASpro) frente a razon_larga_corta (propia, "
