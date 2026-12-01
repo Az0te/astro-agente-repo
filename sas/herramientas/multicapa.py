@@ -1820,6 +1820,13 @@ def _paletas_lineales(ctx, dh, Ha, O, S, vista, paletas, dominante_max, normaliz
 SAS_HDR_UMBRAL = 0.8
 
 
+def _suave_valido(x, valido, r):
+    """Suavizado normalizado sólo con los píxeles válidos: suave(x·m)/suave(m). Junto a un núcleo recortado, el
+    suavizado normal mete en el anillo píxeles pegados a la meseta de la larga y falsea la costura (Frank, 1 dic 2026)."""
+    m = valido.astype(np.float32)
+    return M.suave(x.astype(np.float32) * m, r) / np.maximum(M.suave(m, r), 1e-6)
+
+
 def _hdr_propio(L, C, umbral, crecer, suavizar):
     """La HDR propia con arrays (canales, alto, ancho). Devuelve (out, w, sat, info); si no hace falta HDR,
     (None, None, None, info) con 'aplicado': False y el aviso."""
@@ -1887,9 +1894,10 @@ def _hdr_propio(L, C, umbral, crecer, suavizar):
         # suavizado (radio ~6 px): las dos tomas pueden ser de noches con distinto seeing y, píxel a píxel junto al
         # núcleo, el perfil no coincide aunque el flujo sí (M31 120 s / 60 s: 18 % sin suavizar)
         # por canal y el peor: un escalón de color no se ve en la media de los canales
+        # suavizado sólo con píxeles sin recortar en la larga (los recortados del núcleo bajaban la larga en el anillo)
         for c in range(L.shape[0]):
-            a = M.suave(Lk[c], 12)[anillo]
-            b = M.suave(C[c].astype(np.float32), 12)[anillo]
+            a = _suave_valido(Lk[c], ~sat, 12)[anillo]
+            b = _suave_valido(C[c], ~sat, 12)[anillo]
             e = float(np.median(a / np.maximum(b, 1e-6)) - 1)
             if escalon is None or abs(e) > abs(escalon):
                 escalon = e
@@ -1940,10 +1948,13 @@ def _hdr_saspro(L, C, umbral, crecer, suavizar, nombres, exposiciones):
     return out, m, info
 
 
-def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c):
+def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c, valido=None):
     """Medidas comunes de una HDR R (canales, alto, ancho) con su máscara de sustitución w (0 larga – 1 corta), la zona
     saturada de la larga y cómo lleva cada método la larga y la corta a su escala (por canal: a·x + b). Ruido en la
-    escala de la CORTA (cada método deja la suya)."""
+    escala de la CORTA (cada método deja la suya). valido: píxeles sin recortar en la larga con el umbral del método
+    (por defecto ~sat); la costura se suaviza sólo con ellos."""
+    if valido is None:
+        valido = ~sat
     aL, bL = (np.asarray(v, np.float32)[:, None, None] for v in mapa_l)
     aC, bC = (np.asarray(v, np.float32)[:, None, None] for v in mapa_c)
     Rl = R.mean(axis=0)
@@ -1971,8 +1982,8 @@ def _medir_hdr(R, L, C, w, sat, mapa_l, mapa_c):
         Lc, Cc = aL * L + bL, aC * C + bC
         por_canal, disp = [], []
         for c in range(L.shape[0]):
-            q = (M.suave(Lc[c].astype(np.float32), 12)[anillo] /
-                 np.maximum(M.suave(Cc[c].astype(np.float32), 12)[anillo], 1e-6) - 1)
+            q = (_suave_valido(Lc[c], valido, 12)[anillo] /
+                 np.maximum(_suave_valido(Cc[c], valido, 12)[anillo], 1e-6) - 1)
             med = float(np.median(q))
             por_canal.append(med)
             # un escalón que cambia de signo alrededor de los núcleos no se ve en la mediana
@@ -2095,7 +2106,7 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
     nota = ("Revisa con previa un recorte de la estrella o núcleo más brillante (sin escalón ni anillo de color). Las "
             "estrellas, mejor de esta HDR.")
     res, info, k = {}, {}, None
-    out = w = sat = mapa_l = None
+    out = w = sat = sat_p = mapa_l = None
     if metodo in ("propia", "comparar"):
         out, w, sat, info = _hdr_propio(L, C, umbral, crecer, suavizar)
         k, mapa_l = info.pop("_razon", None), info.pop("_mapa_l", None)
@@ -2139,18 +2150,21 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=3, suavizar=8, nombre="HD
             nc = L.shape[0]
             esc_s = (inf_s.get("escalas_corta_a_larga") or [k or 1.0] * nc)[:nc]
             des_s = (inf_s.get("desplazamientos") or [0.0] * nc)[:nc]
+            valido_s = ~sat_s                    # sin recortar con el umbral de SASpro (para suavizar la costura)
             if out is not None:                  # las dos con la MISMA zona saturada (cada una tiene su umbral)
-                sat_s |= sat
+                sat_p = sat
+                sat_s = sat_s | sat
                 sat = sat_s
             sa["medidas"] = _medir_hdr(out_s, L, C, m_s, sat_s, ([1.0 / pk] * nc, [0.0] * nc),
-                                       ([e / pk for e in esc_s], [d / pk for d in des_s]))
+                                       ([e / pk for e in esc_s], [d / pk for d in des_s]), valido=valido_s)
         except Exception as e:
             if metodo == "saspro":
                 raise
             sa = {"error": f"{type(e).__name__}: {e}"}
         res["saspro"] = sa
     if out is not None:
-        res["propia"]["medidas"] = _medir_hdr(out, L, C, w, sat, mapa_l, ([1.0] * L.shape[0], [0.0] * L.shape[0]))
+        res["propia"]["medidas"] = _medir_hdr(out, L, C, w, sat, mapa_l, ([1.0] * L.shape[0], [0.0] * L.shape[0]),
+                                              valido=~(sat_p if sat_p is not None else sat))
     H._reactivar(ctx, dl)
     rec, por = _recomendar_hdr(res["propia"], res["saspro"])
     res.update(razon_exposiciones=_r(exp_l / exp_c, 3) if exp_l and exp_c else None, recomendado=rec, motivo=por,
