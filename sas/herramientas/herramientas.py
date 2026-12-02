@@ -226,11 +226,13 @@ def _escala(cab):
             return 206.265 * px * max(1, b) / f
     except (TypeError, ValueError):
         pass
-    try:
-        d = abs(float(cab.get("CDELT1") or 0))
-        return d * 3600 if d > 0 else None
-    except (TypeError, ValueError):
+    # Sin FOCALLEN, de la WCS como _wcs_de_cabecera (CD, PC × CDELT o CDELT): tras el plate solve de SASpro 2.1.3
+    # CDELT vale 1 y la escala está en PC (antes salían 3600 "/px).
+    h = _cab_dict(cab)
+    if h is None:
         return None
+    esc = _escala_wcs(h)[0]
+    return esc if esc and esc > 0 else None
 
 
 def _escala_texto(v):
@@ -298,6 +300,27 @@ def _num(h, k):
 _MARCAS_SOLVE = ("PLTSOLVD", "SOLVRMS", "SOLVNSTR", "SOLVP95", "A_ORDER", "B_ORDER", "AP_ORDER")
 
 
+def _escala_wcs(h):
+    """Escala de la WCS de una cabecera ("/px): de CD, de PC × CDELT (CDELT = 1 si falta) o de CDELT1 × CDELT2.
+    Devuelve (escala o None, matriz 2×2 aplanada o None, "CD" | "PC" | "CDELT" | None)."""
+    cd = [_num(h, k) for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2")]
+    pc = [_num(h, k) for k in ("PC1_1", "PC1_2", "PC2_1", "PC2_2")]
+    c1, c2 = _num(h, "CDELT1"), _num(h, "CDELT2")
+    if any(v is not None for v in cd):
+        matriz, tipo = [v or 0.0 for v in cd], "CD"
+    elif any(v is not None for v in pc):
+        p = [v or 0.0 for v in pc]
+        a, b = (c1 if c1 is not None else 1.0), (c2 if c2 is not None else 1.0)
+        matriz, tipo = [p[0] * a, p[1] * a, p[2] * b, p[3] * b], "PC"
+    elif c1 is not None and c2 is not None:
+        return 3600.0 * float(np.sqrt(abs(c1 * c2))), None, "CDELT"
+    elif c1:
+        return 3600.0 * abs(c1), None, "CDELT"
+    else:
+        return None, None, None
+    return 3600.0 * float(np.sqrt(abs(matriz[0] * matriz[3] - matriz[1] * matriz[2]))), matriz, tipo
+
+
 def _wcs_de_cabecera(h, ancho=None, alto=None):
     """Mira UNA cabecera. Devuelve (resuelta, motivo). Resuelta = CTYPE/CRVAL, CRPIX dentro de la imagen (con margen),
     escala razonable (CD, o PC × CDELT, o CDELT) y, además, matriz CD/PC o una marca de plate solve. La semilla de la
@@ -310,23 +333,9 @@ def _wcs_de_cabecera(h, ancho=None, alto=None):
     cx, cy = _num(h, "CRPIX1"), _num(h, "CRPIX2")
     if cx is None or cy is None:
         return False, "semilla de captura (CRVAL/CDELT sin CRPIX): sin resolver"
-    cd = [_num(h, k) for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2")]
-    pc = [_num(h, k) for k in ("PC1_1", "PC1_2", "PC2_1", "PC2_2")]
-    c1, c2 = _num(h, "CDELT1"), _num(h, "CDELT2")
-    matriz = None
-    if any(v is not None for v in cd):
-        matriz = [v or 0.0 for v in cd]
-    elif any(v is not None for v in pc):
-        p = [v or 0.0 for v in pc]
-        a, b = (c1 if c1 is not None else 1.0), (c2 if c2 is not None else 1.0)
-        matriz = [p[0] * a, p[1] * a, p[2] * b, p[3] * b]
-    if matriz is not None:
-        det = abs(matriz[0] * matriz[3] - matriz[1] * matriz[2])
-    elif c1 is not None and c2 is not None:
-        det = abs(c1 * c2)
-    else:
+    esc, matriz, tipo = _escala_wcs(h)
+    if esc is None:
         return False, "sin escala (ni CD, ni PC, ni CDELT)"
-    esc = 3600.0 * float(np.sqrt(det))
     if not 0.01 <= esc <= 200:
         return False, f"escala incoherente ({esc:.4g} \"/px)"
     if ancho and alto and not (-ancho <= cx <= 2 * ancho and -alto <= cy <= 2 * alto):
@@ -339,7 +348,7 @@ def _wcs_de_cabecera(h, ancho=None, alto=None):
             break
     if matriz is None and marca is None:
         return False, "CRPIX y CDELT sin matriz CD/PC ni marca de plate solve: parece semilla, sin resolver"
-    return True, f"resuelta ({'CD' if any(v is not None for v in cd) else 'PC' if matriz else 'CDELT'}"\
+    return True, f"resuelta ({tipo}"\
                  f"{', ' + marca if marca else ''}, {esc:.3f} \"/px)"
 
 

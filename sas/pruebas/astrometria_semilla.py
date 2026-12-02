@@ -60,6 +60,22 @@ for nombre, meta, esperado in casos:
 # Centro aproximado: con la semilla sí (para identificar el objeto), sin cabecera no.
 bien &= H._tiene_coordenadas(Doc({"fits_header": semilla})) and not H._tiene_coordenadas(Doc({}))
 
+# _escala sin FOCALLEN: de la WCS como _estado_wcs. Tras el plate solve de SASpro CDELT = 1 y la escala está en PC
+# (0,000424° = 1,527 "/px); antes salían 3600 "/px. Con FOCALLEN manda la óptica (509 mm, 3,76 µm → 1,524 "/px).
+escalas = [
+    ("SASpro resuelta (CDELT 1, PC)", resuelta, 1.527),
+    ("SASpro resuelta como texto", tarjetas(resuelta), 1.527),
+    ("PixInsight CD", pi_cd, 0.774),
+    ("semilla CDELT", semilla, 1.523),
+    ("resuelta + FOCALLEN", dict(resuelta, FOCALLEN=509, XPIXSZ=3.76), 1.524),
+    ("sin nada", {"OBJECT": "IC 1396"}, None),
+]
+for nombre, cab, esperado in escalas:
+    e = H._escala(H._cab_dict(cab) if isinstance(cab, str) else cab)
+    ok = (e is None) if esperado is None else (e is not None and abs(e - esperado) < 0.005)
+    bien &= ok
+    print(f"{'ok ' if ok else 'MAL'} escala {nombre:<35} {e if e is None else round(e, 4)} (esperada {esperado})")
+
 # El falso de plate_solve deja una WCS resuelta: el camino «resolver y volver a mirar» funciona.
 app = F.App()
 ctx = F.Ctx(app)
