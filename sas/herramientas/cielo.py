@@ -5,7 +5,7 @@
 #   - En una galaxia con cielo libre, encadenar el «modelo del cielo con máscara» sobre un método que no se coma el
 #     objeto deja el cielo más plano y sin color: halo + crominancia + cielo con máscara = 0,6 % de galaxia, desnivel
 #     0,007, color 0,002 (el ganador de PixInsight, MGC bordes + cielo con máscara, 1,1 % / 0,006 / 0,003). SRGC +
-#     modelo de bordes: 0 % / 0,008 / 0,004.
+#     modelo de bordes: 0 % / 0,008 / 0,004. SRGC + bordes + cielo con máscara (2 dic 2026): 0 % / 0,0075 / 0,004.
 #   - En una nebulosa que llena el campo (IC 1396) NO: las «cajas de cielo» son nebulosa y el modelo la aplana
 #     (18–63 %). Por eso gradienteCandidatos sólo encadena cuando el objeto no llena el campo (ver allí).
 # Idea: el modelo se AJUSTA sólo con cielo (cajas sin estrellas, sin halo, sin sus vecinas) y se APLICA en todo el

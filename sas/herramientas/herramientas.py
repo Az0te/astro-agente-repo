@@ -1863,7 +1863,7 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
             masc, ncc, ntot = _cielo.mascara_cielo(M.binar(M.lum(p), _cielo.B))
             r["cielo_cajas"] = f"{ncc} de {ntot} cajas de cielo"
             fuentes = [("Polinomio fuera del halo + crominancia", False), ("ABE polinomio 1", False), ("SRGC", True),
-                       ("SRGC", "oscuras")]
+                       ("SRGC", "bordes+mascara"), ("SRGC", "oscuras")]
             n = len(lista)
             for prefijo, bordes in fuentes:
                 c0 = next((c for c in r["candidatos"] if c["metodo"].startswith(prefijo)), None)
@@ -1874,6 +1874,9 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
                 q0 = _p(_cargar_candidato(c0["id"])[0])
                 if bordes == "oscuras":      # SRGC + plano en celdas oscuras: lo más cercano a SRGC con algo menos de desnivel
                     q, nombre = _cielo.plano_oscuras(q0), c0["metodo"].split(" (")[0] + " + polinomio celdas oscuras"
+                elif bordes == "bordes+mascara":   # equivalente SAS del ganador de PixInsight en M31 (MGC + bordes + cielo con máscara)
+                    q = _cielo.corregir(_cielo.corregir(q0, masc, bordes=True), masc, bordes=False)
+                    nombre = c0["metodo"].split(" (")[0] + " + bordes + cielo con máscara"
                 else:
                     q = _cielo.corregir(q0, masc, bordes=bordes)
                     nombre = c0["metodo"].split(" (")[0] + (" + bordes" if bordes else " + cielo con máscara")

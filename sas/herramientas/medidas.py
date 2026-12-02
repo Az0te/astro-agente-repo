@@ -302,7 +302,9 @@ def aplanado_gradiente(c, extenso, umbral=5.0):
         # gradiente real no es un plano, y esta medida no distingue eso de comerse nebulosa. Seti Astro (25 nov 2026, IC
         # 1396): «SRGC causes the gradient to match the real gradient of the sky… this is not a bug». Se mide y se avisa,
         # pero no se descarta.
-        if extenso and ap > umbral and (x.get("proceso") == "srgc" or str(x.get("metodo", "")).startswith("SRGC")):
+        # La excepción no vale para las cadenas que acaban en el modelo del cielo con máscara (SRGC + bordes + cielo con
+        # máscara): ese modelo sí aplana la nebulosa que llena el campo (18–63 % en IC 1396).
+        if extenso and ap > umbral and (x.get("proceso") == "srgc" or str(x.get("metodo", "")).startswith("SRGC"))                 and "cielo con máscara" not in str(x.get("metodo", "")):
             x.setdefault("avisos", []).append(f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1; "
                                               "SRGC sigue el gradiente real del survey, no se descarta por esto")
             continue
