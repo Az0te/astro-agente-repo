@@ -1,12 +1,12 @@
-﻿# Instalador de AstroPilot para Windows (PiAstroPilot, SirilAstroPilot y SetiAstroPilot) / AstroPilot installer for Windows.
+﻿# Instalador de AstroPilot para Windows (SirilAstroPilot y SetiAstroPilot) / AstroPilot installer for Windows.
 # Copyright (c) 2026 Rafael Vidal. Licencia MIT / MIT licence. https://github.com/Az0te/astro-agente-repo
 #
 # Qué hace / What it does:
-#   1. Busca PixInsight, Siril y Seti Astro Suite Pro / Finds PixInsight, Siril and Seti Astro Suite Pro.
+#   1. Busca Siril y Seti Astro Suite Pro / Finds Siril and Seti Astro Suite Pro.
 #   2. Descarga o actualiza el repositorio en la carpeta elegida (git o ZIP) / Downloads or updates the repo (git or ZIP).
 #   3. Comprueba Node.js 18+ (lo instala con winget si falta) / Checks Node.js 18+ (installs it with winget if missing).
 #   4. Guía para instalar la IA: Claude, Codex, local (Ollama) o Gemini / Guides the AI install: Claude, Codex, local, Gemini.
-#   5. Configura los servidores MCP (Claude Desktop, Claude Code, Codex), Siril, SASpro y PIXINSIGHT_EXE.
+#   5. Configura los servidores MCP (Claude Desktop, Claude Code, Codex), Siril y SASpro.
 #   6. Crea guia/perfil.md desde perfil-ejemplo.md / Creates guia/perfil.md from the example.
 # Copia de cada fichero de configuración tocado con .antes-astropilot / Backup of each config file touched: .antes-astropilot.
 #
@@ -114,25 +114,22 @@ function BuscarExe($patron, [string[]]$relativos, [string[]]$porDefecto) {
 }
 
 Titulo (T "Programas" "Programs")
-$PI_DEF = "C:\Program Files\PixInsight\bin\PixInsight.exe"
-$piExe  = BuscarExe '^PixInsight' @("bin\PixInsight.exe") @($PI_DEF)
 $sirilExe = BuscarExe '^Siril' @("bin\siril.exe") @("C:\Program Files\Siril\bin\siril.exe")
 $sasExe = BuscarExe 'Seti ?Astro' @("setiastrosuitepro.exe") @("C:\Program Files\SetiAstroSuitePro\setiastrosuitepro.exe")
 $sasScripts = Join-Path $env:LOCALAPPDATA "SASpro\scripts"
 if (-not $sasExe -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "SASpro"))) { $sasExe = (T "(sin ejecutable localizado)" "(executable not located)") }
 
 $noEsta = T "no encontrado" "not found"
-if ($piExe)    { Ok "PixInsight: $piExe" }    else { Info "PixInsight: $noEsta" }
 if ($sirilExe) { Ok "Siril: $sirilExe" }      else { Info "Siril: $noEsta" }
 if ($sasExe)   { Ok "Seti Astro Suite Pro: $sasExe" } else { Info "Seti Astro Suite Pro: $noEsta" }
-if (-not ($piExe -or $sirilExe -or $sasExe)) {
-  Aviso (T "No encuentro PixInsight, Siril ni SASpro. Se puede descargar el repositorio igualmente, pero no habrá nada que configurar." `
-           "PixInsight, Siril and SASpro not found. The repository can still be downloaded, but there will be nothing to configure.")
+if (-not ($sirilExe -or $sasExe)) {
+  Aviso (T "No encuentro Siril ni SASpro. Se puede descargar el repositorio igualmente, pero no habrá nada que configurar." `
+           "Siril and SASpro not found. The repository can still be downloaded, but there will be nothing to configure.")
 }
 
 # --- 2. Repositorio / Repository ------------------------------------------------------------------------------------
 
-function EsRepo($c) { return (Test-Path -LiteralPath (Join-Path $c "guia\herramientas\manifiesto.json")) -and (Test-Path -LiteralPath (Join-Path $c "mcp")) }
+function EsRepo($c) { return (Test-Path -LiteralPath (Join-Path $c "guia\SKILL.md")) -and (Test-Path -LiteralPath (Join-Path $c "siril\mcp")) }
 
 function ElegirCarpeta {
   if ($Carpeta) { return $Carpeta }
@@ -266,8 +263,8 @@ function HayClaudeDesktop {
 
 function IaClaude {
   Info (T "Claude (Anthropic): la mejor con la guía. Hay dos formas de usarla:" "Claude (Anthropic): the best with the guide. There are two ways to use it:")
-  Info (T "  - La app Claude Desktop con una cuenta GRATIS de claude.ai: habla con PixInsight, Siril y SASpro por MCP." `
-          "  - The Claude Desktop app with a FREE claude.ai account: talks to PixInsight, Siril and SASpro through MCP.")
+  Info (T "  - La app Claude Desktop con una cuenta GRATIS de claude.ai: habla con Siril y SASpro por MCP." `
+          "  - The Claude Desktop app with a FREE claude.ai account: talks to Siril and SASpro through MCP.")
   Info (T "    Con la cuenta gratis usa solo el modelo Sonnet. La cuota gratis es pequeña y puede agotarse a mitad de un procesado; entonces hay que esperar unas horas." `
           "    With the free account use only the Sonnet model. The free quota is small and can run out halfway through a processing session; then you have to wait a few hours.")
   Info (T "  - Claude Code (el comando claude de la terminal): NO tiene plan gratis, pide suscripción Pro/Max o clave de API." `
@@ -281,8 +278,8 @@ function IaClaude {
     elseif (Winget "Anthropic.Claude") { Ok (T "Claude Desktop instalado: ábrelo e inicia sesión (o crea una cuenta gratis)." "Claude Desktop installed: open it and sign in (or create a free account).") }
     else { Aviso (T "Descarga Claude Desktop de https://claude.ai/download" "Download Claude Desktop from https://claude.ai/download"); Start-Process "https://claude.ai/download" }
   }
-  if ((HayClaudeDesktop) -or $Simular) { Nota (T "Claude Desktop: inicia sesión en la app (la cuenta gratis vale) y, con la cuenta gratis, usa solo Sonnet en el selector de modelo. Para cargar la guía, en el chat pulsa + y añade SKILL.md del conector piastropilot (o sirilastropilot / setiastropilot). Si se agota la cuota gratis, sigue con Gemini (gratis con clave) o con Qwen local (Ollama)." `
-          "Claude Desktop: sign in in the app (a free account is enough) and, with the free account, use only Sonnet in the model picker. To load the guide, press + in the chat and add SKILL.md from the piastropilot connector (or sirilastropilot / setiastropilot). If the free quota runs out, carry on with Gemini (free with a key) or local Qwen (Ollama).") }
+  if ((HayClaudeDesktop) -or $Simular) { Nota (T "Claude Desktop: inicia sesión en la app (la cuenta gratis vale) y, con la cuenta gratis, usa solo Sonnet en el selector de modelo. Para cargar la guía, en el chat pulsa + y añade SKILL.md del conector sirilastropilot o setiastropilot. Si se agota la cuota gratis, sigue con Gemini (gratis con clave) o con Qwen local (Ollama)." `
+          "Claude Desktop: sign in in the app (a free account is enough) and, with the free account, use only Sonnet in the model picker. To load the guide, press + in the chat and add SKILL.md from the sirilastropilot or setiastropilot connector. If the free quota runs out, carry on with Gemini (free with a key) or local Qwen (Ollama).") }
   if ($code) { Ok (T "Claude Code ya está instalado" "Claude Code is already installed"); [void](ComprobarClaudeCode $false); return }
   if (-not (Preguntar (T "¿Tienes suscripción Pro/Max o clave de API de Anthropic? (sin ella Claude Code no funciona; con la cuenta gratis basta Claude Desktop)" `
                          "Do you have a Pro/Max subscription or an Anthropic API key? (without one Claude Code does not work; with a free account Claude Desktop is enough)") $false)) {
@@ -457,7 +454,6 @@ foreach ($o in (("" + $eleccion) -split '[,; ]+' | Where-Object { $_ })) {
 # --- 5. Servidores MCP / MCP servers --------------------------------------------------------------------------------
 
 $servidores = [ordered]@{}
-if ($piExe)    { $servidores["piastropilot"]    = Join-Path $REPO "mcp\dist\piastropilot-mcp.mjs" }
 if ($sirilExe) { $servidores["sirilastropilot"] = Join-Path $REPO "siril\mcp\dist\sirilastropilot-mcp.mjs" }
 if ($sasExe)   { $servidores["setiastropilot"]  = Join-Path $REPO "sas\mcp\dist\setiastropilot-mcp.mjs" }
 
@@ -485,7 +481,7 @@ if (!cfg || typeof cfg !== "object") { console.log("ROTO"); process.exit(2); }
 if (reparado) console.log("REPARADO");
 cfg.mcpServers = cfg.mcpServers || {};
 // Nombres antiguos del proyecto cuyo servidor ya no existe en disco.
-for (const viejo of ["pixinsight", "picopilot"]) {
+for (const viejo of ["pixinsight", "picopilot", "piastropilot"]) {
   const s = cfg.mcpServers[viejo];
   if (s && Array.isArray(s.args) && s.args.length && !fs.existsSync(s.args[s.args.length - 1])) {
     delete cfg.mcpServers[viejo]; console.log("QUITADO " + viejo);
@@ -615,24 +611,14 @@ if ($servidores.Count) {
   ConfigurarClaudeCode
   if (-not $SoloMCP) { ConfigurarCodex }
   if ($SoloMCP -and (HayClaudeDesktop)) {
-    Nota (T "Claude Desktop: con la cuenta gratis usa solo Sonnet. Para cargar la guía, en el chat pulsa + y añade SKILL.md del conector piastropilot (o sirilastropilot / setiastropilot). Si se agota la cuota gratis, sigue con Gemini (gratis con clave) o con Qwen local (Ollama)." `
-            "Claude Desktop: with the free account use only Sonnet. To load the guide, press + in the chat and add SKILL.md from the piastropilot connector (or sirilastropilot / setiastropilot). If the free quota runs out, carry on with Gemini (free with a key) or local Qwen (Ollama).")
+    Nota (T "Claude Desktop: con la cuenta gratis usa solo Sonnet. Para cargar la guía, en el chat pulsa + y añade SKILL.md del conector sirilastropilot o setiastropilot. Si se agota la cuota gratis, sigue con Gemini (gratis con clave) o con Qwen local (Ollama)." `
+            "Claude Desktop: with the free account use only Sonnet. To load the guide, press + in the chat and add SKILL.md from the sirilastropilot or setiastropilot connector. If the free quota runs out, carry on with Gemini (free with a key) or local Qwen (Ollama).")
   }
 } elseif ($SoloMCP) {
-  Aviso (T "No encuentro PixInsight, Siril ni SASpro: no hay ningún MCP que registrar." "PixInsight, Siril and SASpro not found: there is no MCP server to register.")
+  Aviso (T "No encuentro Siril ni SASpro: no hay ningún MCP que registrar." "Siril and SASpro not found: there is no MCP server to register.")
 }
 
 # --- 6. Cada programa / Each program --------------------------------------------------------------------------------
-
-if ($piExe) {
-  Titulo "PixInsight"
-  if ($piExe -ne $PI_DEF) { PonerVariable "PIXINSIGHT_EXE" (Barras $piExe) }
-  else { Info (T "PixInsight en su ruta habitual: no hace falta PIXINSIGHT_EXE." "PixInsight in its usual place: PIXINSIGHT_EXE not needed.") }
-  $lite = Join-Path $REPO "piastropilot\script"
-  $t = T "PixInsight: para el Lite (opcional, sin MCP), Script > Feature Scripts... > Add > $lite > Done (no se puede hacer desde fuera de PixInsight)." `
-         "PixInsight: for the Lite (optional, no MCP), Script > Feature Scripts... > Add > $lite > Done (cannot be done from outside PixInsight)."
-  if (-not $SoloMCP) { Info $t; Nota $t }
-}
 
 function ConfigurarSiril {
   $dir = Join-Path $env:LOCALAPPDATA "siril"

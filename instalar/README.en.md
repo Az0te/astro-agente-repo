@@ -2,7 +2,7 @@
 
 *Español: [README.md](README.md). The installer speaks English or Spanish depending on the Windows language (`-Idioma en` or `-Idioma es` to choose).*
 
-Installs and sets up AstroPilot (PiAstroPilot for PixInsight, SirilAstroPilot and SetiAstroPilot) with a single script.
+Installs and sets up AstroPilot (SirilAstroPilot and SetiAstroPilot) with a single script.
 
 ## How to use it
 
@@ -16,19 +16,18 @@ Installs and sets up AstroPilot (PiAstroPilot for PixInsight, SirilAstroPilot an
 
 - **With the repository already downloaded**: double-click `instalar\Instalar.cmd`.
 
-- **Only add the MCP servers to Claude**: double-click `instalar\Claude-MCP.cmd`. It registers `piastropilot`, `sirilastropilot` and `setiastropilot` (depending on the programs it finds) in Claude Desktop and Claude Code, without downloading anything or touching Siril, SASpro or the AI. Useful, for example, after installing Claude Desktop or if you move the repository. The first time, use the full installer: Siril needs its scripts folder and SASpro its launchers.
+- **Only add the MCP servers to Claude**: double-click `instalar\Claude-MCP.cmd`. It registers `sirilastropilot` and `setiastropilot` (depending on the programs it finds) in Claude Desktop and Claude Code, without downloading anything or touching Siril, SASpro or the AI. Useful, for example, after installing Claude Desktop or if you move the repository. The first time, use the full installer: Siril needs its scripts folder and SASpro its launchers.
 
 To see what it would do without changing anything: `Instalar.cmd -Simular` (or `Claude-MCP.cmd -Simular`). To update later, run it again.
 
 ## What it does
 
-1. **Finds the programs**: PixInsight, Siril and Seti Astro Suite Pro (Windows registry and usual folders).
+1. **Finds the programs**: Siril and Seti Astro Suite Pro (Windows registry and usual folders).
 2. **Downloads the repository** to the folder you choose: with `git clone` if you have Git, otherwise with the GitHub ZIP. If it is already there, it updates it (`git pull` or the ZIP on top; your own files, such as `guia/perfil.md`, are kept).
 3. **Node.js 18 or later** (needed by the MCP servers): if missing, offers to install it with `winget`.
 4. **The AI** you choose (you can pick several); see below.
 5. **Sets up each program found**:
-   - MCP servers (`piastropilot`, `sirilastropilot`, `setiastropilot`) in Claude Desktop, Claude Code and Codex, whichever you have. Claude Desktop works even if it was just installed and never opened (it creates `%APPDATA%\Claude`). If the Claude Desktop settings are broken (incomplete JSON), it repairs them; it removes the project's old servers (`pixinsight`, `picopilot`) whose file no longer exists.
-   - PixInsight: the `PIXINSIGHT_EXE` variable if it is not in `C:\Program Files\PixInsight`. The Lite has to be added by hand in *Script > Feature Scripts… > Add* (`piastropilot\script`): PixInsight does not allow doing it from outside.
+   - MCP servers (`sirilastropilot`, `setiastropilot`) in Claude Desktop, Claude Code and Codex, whichever you have. Claude Desktop works even if it was just installed and never opened (it creates `%APPDATA%\Claude`). If the Claude Desktop settings are broken (incomplete JSON), it repairs them; it removes the project's old servers (`pixinsight`, `picopilot`, `piastropilot`) whose file no longer exists.
    - Siril: adds `siril\puente` to the script folders (Siril must be **closed**, because it saves its settings on exit).
    - SASpro: copies the launchers to `%LOCALAPPDATA%\SASpro\scripts` and sets `SETIASTROPILOT_REPO`.
 6. Creates `guia/perfil.md` from the example, if it does not exist.
@@ -46,7 +45,7 @@ Before touching a settings file it saves a copy with the `.antes-astropilot` ext
 
 After installing:
 
-- **Free Claude (Claude Desktop)**: open the app and sign in with your claude.ai account (the free one is enough) and, with the free account, pick **Sonnet** in the model picker and use only that one. The installer has already registered `piastropilot`, `sirilastropilot` and `setiastropilot` in `%APPDATA%\Claude\claude_desktop_config.json`; if the app was open, quit it completely (also from the tray) and open it again. To load the guide, press **+** in the chat, pick the program's connector and add `SKILL.md`. From there you process by talking to Claude in the app; the Lite, the module and the Siril and SASpro chats do **not** use this route.
+- **Free Claude (Claude Desktop)**: open the app and sign in with your claude.ai account (the free one is enough) and, with the free account, pick **Sonnet** in the model picker and use only that one. The installer has already registered `sirilastropilot` and `setiastropilot` in `%APPDATA%\Claude\claude_desktop_config.json`; if the app was open, quit it completely (also from the tray) and open it again. To load the guide, press **+** in the chat, pick the program's connector and add `SKILL.md`. From there you process by talking to Claude in the app; the Siril and SASpro chats do **not** use this route.
   - **Do not type `claude` in a terminal with a free account**: that is Claude Code, which has no free plan and will ask for a subscription or an API key.
   - The free quota is small and **can run out halfway through a processing session** (every step sends measurements and thumbnails); then you have to wait a few hours. If it happens often, carry on with **Gemini** (free with a key, less reliable) or **local Qwen** (Ollama, if your graphics card can take it).
 - **Claude Code (paid)**: the installer only offers it if you say you have a Pro/Max subscription or an API key. After installing it, it checks `claude --version`, adds `%USERPROFILE%\.local\bin` to your user PATH if missing (works in terminals opened afterwards) and offers to open `claude` in another window to sign in once. In the Lite, provider *Claude Code (CLI)*; in the Siril and SASpro chats, *Claude (CLI)*.

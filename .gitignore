@@ -27,3 +27,8 @@ guia/perfil.md
 *.pyc
 
 guia/herramientas/
+
+# Parte de PixInsight retirada del repositorio (se conserva en local)
+/mcp/
+/piastropilot/
+pruebas/guia/validar_llamadas_anexo_j.py
