@@ -1924,6 +1924,12 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
             g0 = next((c["metricas"].get("gradiente_restante") for c in r["candidatos"] if c["id"] == r["recomendado"]), None)
             pool = [c for c in (respetan or r["candidatos"])
                     if g0 is None or (c["metricas"].get("gradiente_restante") or 9) <= max(1.0, 1.5 * g0)]
+            # Ni los que el freno de aplanado sacó de la recomendación (nebulosa que llena el campo): el cambio elige
+            # ahora el «+ crominancia» que deja mejor cielo, y su cadena con el cielo con máscara aplana esas nebulosas.
+            ext = M.tope_gradiente(base["objeto_campo_pct"], tipo)[0]
+            gal = bool(re.search(r"(?i)galax", str(tipo or "")))
+            fuera = set(M.aplanado_gradiente(pool, ext and not gal))
+            pool = [c for c in pool if c["id"] not in fuera] or pool
             cambio = _halo.preferir_por_diagnostico(r["diagnostico_manchas"], pool, r["recomendado"], tope)
             if cambio:
                 r["recomendado_por_medidas"] = r["recomendado"]

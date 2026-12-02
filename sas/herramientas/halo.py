@@ -390,6 +390,7 @@ def preferir_por_diagnostico(diag, candidatos, recomendado, tope):
     art = [z for z in zonas if z.get("tipo") in ("hueco", "exceso en un canal")]
     if not art:
         return None
+    validos = []
     for x in candidatos:
         if x.get("id") == recomendado or "crominancia" not in str(x.get("metodo", "")).lower():
             continue
@@ -397,6 +398,18 @@ def preferir_por_diagnostico(diag, candidatos, recomendado, tope):
         come = m.get("objeto_quitado_pct")
         if come is None or abs(come) > tope or abs(m.get("copia_objeto") or 0) >= 0.3:
             continue
+        validos.append(x)
+    # De los «+ crominancia» válidos, el que deja el cielo mejor (plano e irregularidad, como elegir_gradiente), no el
+    # primero de la lista: en M31 (2 dic 2026) se iba al «fuera del halo + crominancia» (irregularidad 0,111, desnivel
+    # 0,014) teniendo su cadena «+ cielo con máscara» (0,051, desnivel 0,0065) en la misma lista.
+    def _queda(x):
+        m = x.get("metricas") or {}
+        g, ir = m.get("gradiente_restante"), m.get("irregularidad_cielo")
+        g = 9 if g is None else g
+        return max(g, ir) if ir is not None else g
+    for x in sorted(validos, key=_queda)[:1]:
+        m = x.get("metricas") or {}
+        come = m.get("objeto_quitado_pct")
         motivo = (f"{len(art)} de {len(zonas)} manchas que deja la recomendada por medidas son artefactos de color "
                   f"({', '.join(sorted(set(z['tipo'] for z in art)))}): se recomienda «{x['metodo']}», que las quita sin "
                   f"llevarse el objeto ({come} %, corr {m.get('copia_objeto')}).")
