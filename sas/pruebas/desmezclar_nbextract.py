@@ -65,14 +65,18 @@ F.Ctx.close_document = close_document
 
 
 def caso(nombre, con_wcs, con_comando):
+    """con_wcs: True = resuelta (como tras el plate solve de SASpro), 'semilla' = sólo la semilla de la captura (debe
+    resolver antes de NBExtract), False = nada."""
     C._SPECS.pop("nbextract", None)
     if con_comando:
         C._SPECS["nbextract"] = C.CommandSpec("nbextract", "Narrowband Channel Extractor (NBExtract)")
     app = F.App()
     ctx = F.Ctx(app)
     meta = {"file_path": str(Path.home() / "falso" / f"{nombre}.fits")}
-    if con_wcs:
-        meta["wcs_header"] = {"CTYPE1": "RA---TAN"}
+    if con_wcs == "semilla":
+        meta["fits_header"] = F.WCS_SEMILLA()
+    elif con_wcs:
+        meta["wcs_header"] = F.WCS_RESUELTA(960, 640)
     app.doc_manager.open_array(np.moveaxis(imagen(), 0, -1), meta, nombre)
     r = MC.desmezclarDualBand(ctx, vista=nombre, filtro="HaO3")
     abiertas = sorted(H._nombre(x) for x in H._docs(ctx))
@@ -93,5 +97,9 @@ bien &= r["recomendado"] == "nbextract" and "HaO3_wcs_OIII_nbx" in abiertas and 
 bien &= r["nbextract"]["cruce_entre_capas"] < r["imx571"]["cruce_entre_capas"]
 r, _ = caso("HaO3_sin_comando", True, False)
 bien &= r["recomendado"] == "imx571" and "nbextract" in r["motivo"]
+# Sólo la semilla de la captura (IC 1396, 2 dic 2026): antes se daba por resuelta y NBExtract no encontraba estrellas.
+# Ahora resuelve antes (el falso de plate_solve deja una WCS resuelta) y NBExtract sale.
+r, abiertas = caso("HaO3_semilla", "semilla", True)
+bien &= r["recomendado"] == "nbextract" and "HaO3_semilla_OIII_nbx" in abiertas
 print("OK" if bien else "MAL")
 sys.exit(0 if bien else 1)

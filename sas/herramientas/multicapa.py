@@ -415,11 +415,16 @@ def _capas_nbextract(ctx, d, rayas, q1=None, q2=None):
         raise RuntimeError("NBExtract solo tiene los filtros Ha/OIII, SII/OIII y SII/Hβ: indica filtro='HaO3', 'S2O3' "
                            "o 'S2Hb'.")
     resuelta = None
-    if not H._tiene_wcs(d):
+    ok_wcs, motivo_wcs = H._estado_wcs(d)
+    if not ok_wcs:                           # la semilla de la captura no vale: NBExtract no encuentra estrellas
         try:
             resuelta = H.resolverAstrometria(ctx, vista=getattr(d, "uid", None) or H._nombre(d))
         except Exception as e:
-            raise RuntimeError(f"NBExtract necesita la imagen resuelta y no se ha podido resolver: {e}")
+            raise RuntimeError(f"NBExtract necesita la imagen resuelta ({motivo_wcs}) y no se ha podido resolver: {e}")
+        ok_wcs, motivo2 = H._estado_wcs(d)
+        if not ok_wcs:
+            raise RuntimeError(f"NBExtract necesita la imagen resuelta: tras resolverAstrometria sigue sin astrometría "
+                               f"válida ({motivo2}).")
     preset = {"preset": preset_nbx}
     if q1 is not None:
         preset["q1"] = float(q1)
@@ -2355,7 +2360,8 @@ def _abrir_hdr(ctx, dl, out, nombre):
 def _recomendar_hdr(pr, sa):
     """Reglas. Fallo grave de una HDR: > 0,01 % de píxeles sobre 1, desvío del núcleo frente a la corta > 10 % (no
     recupera los núcleos, que es el objetivo), costura > 5 % en el borde de SU máscara (donde se mezclan las tomas: anillo
-    visible) u orden larga/corta al revés (SASpro). Si sólo una falla, gana la otra. Si no, SASpro pierde con 1 punto
+    visible) u orden larga/corta al revés (SASpro). Si sólo una falla, gana la otra; si fallan las dos, gana la de menos
+    costura (borde de su máscara y luego anillo común) sin más ruido 4–32 px (_hdr_ambas_fallan). Si no, SASpro pierde con 1 punto
     más de costura en el anillo COMÚN (el mismo para las dos, cielo restado), 2 más de meseta o 2 más de desvío, y gana
     si mejora en algo de eso sin perder en nada; si no, equivalentes y queda la propia. El anillo común no sirve de
     umbral: junto al núcleo pesan las alas de las estrellas, distintas entre noches (M31: +40 % con cualquier escala)."""
@@ -2410,8 +2416,7 @@ def _recomendar_hdr(pr, sa):
         rec, por = "saspro", ("la propia: " + "; ".join(gp) + ". SASpro, sin fallos graves" +
                               (", aunque " + "; ".join(contra) if contra else ""))
     elif gp and gs:
-        rec, por = "propia", ("las dos fallan (propia: " + "; ".join(gp) + "; SASpro: " + "; ".join(gs) +
-                              "): queda la propia; revisa umbral/crecer/suavizar o la toma corta")
+        rec, por = _hdr_ambas_fallan(mp, ms, gp, gs)
     elif contra:
         rec, por = "propia", "SASpro " + "; ".join(contra)
     elif a_favor:
@@ -2425,6 +2430,59 @@ def _recomendar_hdr(pr, sa):
         por += (f". Ojo: la escala de SASpro difiere un {d} % de la razón medida en estrellas (seeing o pedestal "
                 "distintos entre noches)")
     return rec, por
+
+
+HDR_EMPATE_MASCARA = 0.5     # puntos de costura en el borde de la máscara por debajo de los que se mira el anillo común
+HDR_EMPATE_ANILLO = 1.0      # puntos de costura en el anillo común por debajo de los que es empate
+HDR_RUIDO_PEOR = 0.05        # media_4_32 (ruido / el de la larga) que hace «peor» a una HDR
+
+
+def _hdr_ambas_fallan(mp, ms, gp, gs):
+    """Las dos HDR tienen fallos graves. Antes quedaba la propia sin más; en IC 63 (2 dic 2026, SASpro 2.1.3) SASpro
+    tenía menos costura en todo (borde 5,11 frente a 6,47 %, anillo común 26,4 frente a 29,1) con el mismo ruido.
+    Ahora: si sólo una tiene fallos que no son de costura (píxeles > 1, núcleo sin recuperar, orden), gana la otra; si
+    no, gana la de menos costura en el borde de su máscara (> HDR_EMPATE_MASCARA puntos) y, si empatan, en el anillo
+    común (> HDR_EMPATE_ANILLO), siempre que su ruido 4–32 px no sea peor (> HDR_RUIDO_PEOR); con empate, la propia
+    (escala de la corta, como el resto de la guía). Devuelve (rec, motivo)."""
+    nombre = {"propia": "la propia", "saspro": "SASpro"}
+    otros_p = [g for g in gp if "borde de su máscara" not in g]
+    otros_s = [g for g in gs if "borde de su máscara" not in g]
+    base = "las dos fallan (propia: " + "; ".join(gp) + "; SASpro: " + "; ".join(gs) + ")"
+    consejo = "; revisa umbral/crecer/suavizar o la toma corta"
+    if otros_s and not otros_p:
+        return "propia", base + ": queda la propia, la de SASpro tiene además " + "; ".join(otros_s) + consejo
+    if otros_p and not otros_s:
+        return "saspro", base + ": queda SASpro, la propia tiene además " + "; ".join(otros_p) + consejo
+
+    def ruido(m):
+        v = (m.get("ruido_anillos") or {}).get("media_4_32")
+        return float(v) if v is not None else None
+
+    cm = {"propia": abs(mp.get("costura_mascara_pct", mp.get("costura_pct")) or 0),
+          "saspro": abs(ms.get("costura_mascara_pct", ms.get("costura_pct")) or 0)}
+    ca = {"propia": abs(mp.get("costura_pct") or 0), "saspro": abs(ms.get("costura_pct") or 0)}
+    rd = {"propia": ruido(mp), "saspro": ruido(ms)}
+    gana, por = None, ""
+    if abs(cm["propia"] - cm["saspro"]) > HDR_EMPATE_MASCARA:
+        gana = min(cm, key=cm.get)
+        por = f"menos costura en el borde de su máscara ({cm[gana]:g} % frente a {max(cm.values()):g} %)"
+        otra = "saspro" if gana == "propia" else "propia"
+        if ca[gana] < ca[otra]:
+            por += f" y en el anillo común ({ca[gana]:g} % frente a {ca[otra]:g} %)"
+    elif abs(ca["propia"] - ca["saspro"]) > HDR_EMPATE_ANILLO:
+        gana = min(ca, key=ca.get)
+        por = (f"costura parecida en el borde de la máscara ({cm['propia']:g} y {cm['saspro']:g} %) y menos en el "
+               f"anillo común ({ca[gana]:g} % frente a {max(ca.values()):g} %)")
+    if gana is None:
+        return "propia", (base + f": empatan en costura (borde {cm['propia']:g} y {cm['saspro']:g} %, anillo común "
+                          f"{ca['propia']:g} y {ca['saspro']:g} %): queda la propia, en la escala de la corta" + consejo)
+    otra = "saspro" if gana == "propia" else "propia"
+    if rd[gana] is not None and rd[otra] is not None and rd[gana] > rd[otra] + HDR_RUIDO_PEOR:
+        return otra, (base + f": {nombre[gana]} tiene {por}, pero más ruido junto a los núcleos (4–32 px: "
+                      f"{rd[gana]:g} frente a {rd[otra]:g}); queda {nombre[otra]}" + consejo)
+    txt_ruido = (f", con el ruido 4–32 px no peor ({rd[gana]:g} frente a {rd[otra]:g})"
+                 if rd[gana] is not None and rd[otra] is not None else "")
+    return gana, base + f": gana {nombre[gana]} por {por}{txt_ruido}" + consejo
 
 
 def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre="HDR", metodo="comparar", rampa="auto",

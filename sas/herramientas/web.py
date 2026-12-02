@@ -182,7 +182,7 @@ def documentarObjeto(ctx, objeto=None, idioma="es", vista=None):
                 r.update(identificado_por="OBJECT" if not objeto else "objeto", simbad=s)
                 break
     ra = dec = None
-    if d is not None and H._tiene_wcs(d):
+    if d is not None and H._tiene_coordenadas(d):        # el centro: vale también la semilla de la captura
         try:
             ra, dec = float(cab.get("CRVAL1")), float(cab.get("CRVAL2"))
         except (TypeError, ValueError):

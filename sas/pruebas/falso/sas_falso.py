@@ -7,6 +7,20 @@ import uuid
 import numpy as np
 
 
+def WCS_SEMILLA():
+    """Semilla de la captura (NINA → WBPP), como la de master_HaO3 de IC 1396: sin CRPIX ni rotación."""
+    return {"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": 324.66479, "CRVAL2": 57.489667,
+            "CDELT1": -0.000423, "CDELT2": 0.000423, "RA": 324.66479, "DEC": 57.489667}
+
+
+def WCS_RESUELTA(ancho, alto):
+    """Lo que deja el plate solve de SASpro 2.1.3 (master_HaO3 de IC 1396, 2 dic 2026): PC × CDELT = 1, SIP y SOLV*."""
+    return {"CTYPE1": "RA---TAN-SIP", "CTYPE2": "DEC--TAN-SIP", "CRVAL1": 324.798852, "CRVAL2": 57.523748,
+            "CRPIX1": ancho / 2 + 82.1, "CRPIX2": alto / 2 - 84.7, "CDELT1": 1.0, "CDELT2": 1.0,
+            "PC1_1": -0.00001, "PC1_2": -0.000424, "PC2_1": 0.000424, "PC2_2": -0.00001,
+            "CUNIT1": "deg", "CUNIT2": "deg", "A_ORDER": 4, "B_ORDER": 4, "SOLVRMS": 0.629, "SOLVNSTR": 346}
+
+
 class Doc:
     def __init__(self, img, nombre, metadata=None):
         self.image = np.asarray(img, dtype=np.float32)
@@ -142,7 +156,7 @@ def run_command(ctx, cid, preset, target_doc=None):
             return None          # como cuando falta el programa: no cambia nada
         out = _poli(img, 3) if preset.get("op") == "background" else _caja(img, 1)
     elif cid == "plate_solve":
-        d.metadata["wcs_header"] = {"CTYPE1": "RA---TAN"}
+        d.metadata["wcs_header"] = WCS_RESUELTA(img.shape[1], img.shape[0])     # como el de SASpro 2.1.3
         return None
     else:
         return None

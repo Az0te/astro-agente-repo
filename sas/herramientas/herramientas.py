@@ -267,15 +267,117 @@ def _astap_instalado():
     return next((r for r in rutas if r and os.path.isfile(r)), None)
 
 
-def _tiene_wcs(doc):
-    m = _meta(doc)
-    if m.get("wcs") is not None or m.get("wcs_header") is not None:
-        return True
-    h = m.get("original_header")
+def _cab_dict(h):
+    """Cabecera (Header de astropy, dict o texto de tarjetas FITS) -> objeto con .get, o None."""
+    if h is None:
+        return None
+    if hasattr(h, "get"):
+        return h
+    if isinstance(h, (str, bytes)):
+        txt = h.decode("latin-1", "replace") if isinstance(h, bytes) else h
+        tarjetas = txt.splitlines() if "\n" in txt else [txt[i:i + 80] for i in range(0, len(txt), 80)]
+        d = {}
+        for t in tarjetas:
+            mm = re.match(r"^([A-Z0-9_\-]{1,8})\s*=\s*('(?:[^']|'')*'|[^/]*)", t)
+            if mm:
+                v = mm.group(2).strip()
+                d[mm.group(1)] = v[1:-1].replace("''", "'").strip() if v.startswith("'") else v
+        return d or None
+    return None
+
+
+def _num(h, k):
     try:
-        return bool(h is not None and h.get("CTYPE1"))
+        v = float(h.get(k))
+        return v if np.isfinite(v) else None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+# Marcas que deja un plate solve (SASpro: SOLVRMS/SOLVP95/SOLVNSTR y SIP; PixInsight/ASTAP: PLTSOLVD, A_ORDER).
+_MARCAS_SOLVE = ("PLTSOLVD", "SOLVRMS", "SOLVNSTR", "SOLVP95", "A_ORDER", "B_ORDER", "AP_ORDER")
+
+
+def _wcs_de_cabecera(h, ancho=None, alto=None):
+    """Mira UNA cabecera. Devuelve (resuelta, motivo). Resuelta = CTYPE/CRVAL, CRPIX dentro de la imagen (con margen),
+    escala razonable (CD, o PC × CDELT, o CDELT) y, además, matriz CD/PC o una marca de plate solve. La semilla de la
+    captura (NINA/WBPP: CTYPE + CRVAL + CDELT, sin CRPIX ni rotación) NO es astrometría: en IC 1396 (2 dic 2026)
+    apuntaba con el campo girado 90° y NBExtract no encontró estrellas."""
+    if h is None:
+        return False, "sin cabecera"
+    if not str(h.get("CTYPE1") or "").strip() or _num(h, "CRVAL1") is None or _num(h, "CRVAL2") is None:
+        return False, "sin CTYPE/CRVAL"
+    cx, cy = _num(h, "CRPIX1"), _num(h, "CRPIX2")
+    if cx is None or cy is None:
+        return False, "semilla de captura (CRVAL/CDELT sin CRPIX): sin resolver"
+    cd = [_num(h, k) for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2")]
+    pc = [_num(h, k) for k in ("PC1_1", "PC1_2", "PC2_1", "PC2_2")]
+    c1, c2 = _num(h, "CDELT1"), _num(h, "CDELT2")
+    matriz = None
+    if any(v is not None for v in cd):
+        matriz = [v or 0.0 for v in cd]
+    elif any(v is not None for v in pc):
+        p = [v or 0.0 for v in pc]
+        a, b = (c1 if c1 is not None else 1.0), (c2 if c2 is not None else 1.0)
+        matriz = [p[0] * a, p[1] * a, p[2] * b, p[3] * b]
+    if matriz is not None:
+        det = abs(matriz[0] * matriz[3] - matriz[1] * matriz[2])
+    elif c1 is not None and c2 is not None:
+        det = abs(c1 * c2)
+    else:
+        return False, "sin escala (ni CD, ni PC, ni CDELT)"
+    esc = 3600.0 * float(np.sqrt(det))
+    if not 0.01 <= esc <= 200:
+        return False, f"escala incoherente ({esc:.4g} \"/px)"
+    if ancho and alto and not (-ancho <= cx <= 2 * ancho and -alto <= cy <= 2 * alto):
+        return False, f"CRPIX ({cx:.0f}, {cy:.0f}) fuera de la imagen {ancho}×{alto}"
+    marca = None
+    for k in _MARCAS_SOLVE:
+        v = h.get(k)
+        if v not in (None, "", False) and str(v).strip().upper() not in ("F", "FALSE", "0"):
+            marca = k
+            break
+    if matriz is None and marca is None:
+        return False, "CRPIX y CDELT sin matriz CD/PC ni marca de plate solve: parece semilla, sin resolver"
+    return True, f"resuelta ({'CD' if any(v is not None for v in cd) else 'PC' if matriz else 'CDELT'}"\
+                 f"{', ' + marca if marca else ''}, {esc:.3f} \"/px)"
+
+
+def _estado_wcs(doc):
+    """(resuelta, motivo) de la astrometría de una vista. Mira la cabecera actual (original_header, que SASpro rehace
+    tras resolver), la WCS sola (wcs_header) y la del fichero (fits_header). meta['wcs'] no cuenta: SASpro la crea al
+    abrir aunque sólo haya semilla."""
+    m = _meta(doc)
+    try:
+        alto, ancho = doc.image.shape[:2]
     except Exception:
-        return False
+        ancho = alto = None
+    motivo = "sin cabecera"
+    for k in ("original_header", "wcs_header", "fits_header"):
+        h = _cab_dict(m.get(k))
+        if h is None:
+            continue
+        ok, mot = _wcs_de_cabecera(h, ancho, alto)
+        if ok:
+            return True, mot
+        if motivo == "sin cabecera" or "CTYPE" in motivo:
+            motivo = mot
+    return False, motivo
+
+
+def _tiene_wcs(doc):
+    """True sólo con astrometría resuelta de verdad (ver _estado_wcs), no con la semilla de la captura."""
+    return _estado_wcs(doc)[0]
+
+
+def _tiene_coordenadas(doc):
+    """Hay centro aproximado (CRVAL, aunque sea la semilla de la captura): basta para saber hacia dónde apunta."""
+    m = _meta(doc)
+    for k in ("original_header", "wcs_header", "fits_header"):
+        h = _cab_dict(m.get(k))
+        if h is not None and _num(h, "CRVAL1") is not None and _num(h, "CRVAL2") is not None:
+            return True
+    return False
 
 
 def _jpg(p, ruta, calidad=90, lado=None):
@@ -645,7 +747,7 @@ def cabecera(ctx, vista=None, todas=False):
     r = {"vista": _nombre(d), "metadata": sorted(str(k) for k in m.keys()), "n_palabras": len(claves),
          "wcs_en_cabecera": [k for k in _CLAVES_WCS if k in claves],
          "wcs_en_metadata": [k for k in ("wcs", "wcs_header", "original_wcs", "sip_wcs") if m.get(k) is not None],
-         "astrometria": _tiene_wcs(d), "principales": _cabecera(d)}
+         "astrometria": _tiene_wcs(d), "astrometria_motivo": _estado_wcs(d)[1], "principales": _cabecera(d)}
     if todas and h is not None:
         r["cabecera"] = {k: _r(h.get(k), 6) if isinstance(h.get(k), float) else str(h.get(k)) for k in claves[:400]}
     return r
@@ -1842,7 +1944,23 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
             omitidos.append("SyQon DeepGradient: necesita internet y la casilla Internet está desmarcada.")
         else:
             lista.append(("SyQon DeepGradient (necesita internet)", "syqon_gradiente", {}))
-    usar_srgc = srgc if srgc is not None else _tiene_wcs(d)
+    usar_srgc = srgc
+    if usar_srgc is None or usar_srgc:
+        # SRGC coloca la referencia del survey con la astrometría: con la semilla de la captura (sin CRPIX ni
+        # rotación) la pondría mal. Se resuelve antes (sólo cambia los metadatos, 3–4 s); si no se puede, se omite.
+        resuelta, motivo_wcs = _estado_wcs(d)
+        if not resuelta:
+            try:
+                resolverAstrometria(ctx, vista=getattr(d, "uid", None) or _nombre(d))
+                resuelta, motivo_wcs = _estado_wcs(d)
+            except Exception as e:
+                motivo_wcs = f"{motivo_wcs}; resolverAstrometria falló: {str(e)[:200]}"
+        if not resuelta:
+            omitidos.append(f"SRGC: la vista no tiene astrometría resuelta ({motivo_wcs}). Resuélvela con "
+                            "resolverAstrometria y repite.")
+            usar_srgc = False
+        else:
+            usar_srgc = True
     if usar_srgc:
         lista.append(("SRGC (referencia " + _srgc_survey(p, srgc_survey) + ", 500 muestras, exclusión 15 %)", "srgc",
                       {"survey": _srgc_survey(p, srgc_survey), "degree": 1, "work_long_side": 1024, "samples": 500,

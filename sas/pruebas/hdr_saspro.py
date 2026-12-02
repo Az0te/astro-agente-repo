@@ -116,6 +116,26 @@ sa["medidas"].update(costura_pct=40.7, costura_mascara_pct=4.1)
 rec, por = MC._recomendar_hdr(pr, sa)
 print("   regla:", rec, "|", por[:120])
 bien &= rec == "saspro" and "anillo común" in por
+# las dos pasan del 5 % en el borde de su máscara: gana la de menos costura (borde y luego anillo común) si su ruido
+# 4–32 px no es peor; antes quedaba la propia sin más. Cifras de IC 63 (2 dic 2026, SASpro 2.1.3).
+ic63 = lambda cm, ca, cl, rd: {"vista": "x", "medidas": {**base, "costura_mascara_pct": cm, "costura_pct": ca,
+                                                         "costura_lejana_pct": cl, "ruido_anillos": {"media_4_32": rd}}}
+rec, por = MC._recomendar_hdr(ic63(6.47, 29.13, 6.85, 1.0), ic63(5.11, 26.38, 4.57, 1.0))
+print("   IC 63:", rec, "|", por[:220])
+bien &= rec == "saspro" and "las dos fallan" in por and "borde de su máscara" in por
+rec, por = MC._recomendar_hdr(ic63(6.47, 29.13, 6.85, 1.0), ic63(5.11, 26.38, 4.57, 1.2))   # SASpro más ruido
+print("   IC 63 + ruido:", rec, "|", por[-160:])
+bien &= rec == "propia" and "ruido" in por
+rec, por = MC._recomendar_hdr(ic63(6.2, 29.13, 6, 1.0), ic63(6.0, 26.38, 6, 1.0))           # borde empata → anillo
+bien &= rec == "saspro" and "anillo común" in por
+rec, por = MC._recomendar_hdr(ic63(6.0, 26.5, 6, 1.0), ic63(5.9, 26.0, 6, 1.0))             # empate en todo
+bien &= rec == "propia" and "empatan" in por
+p2 = ic63(9.0, 30, 6, 1.0)
+s2 = ic63(5.5, 26, 6, 1.0)
+s2["medidas"]["px_sobre_1_pct"], s2["medidas"]["maximo"] = 0.5, 1.3                         # otro fallo, no de costura
+rec, por = MC._recomendar_hdr(p2, s2)
+print("   SASpro > 1:", rec, "|", por[-120:])
+bien &= rec == "propia"
 r, abiertas = caso("sin_modulo", False)
 bien &= r["recomendado"] == "propia" and "no se ha podido usar" in r["motivo"] and "HDR_sas" not in abiertas
 print("OK" if bien else "MAL")
