@@ -1103,6 +1103,43 @@
    }
   },
   {
+   "nombre": "lrgbCandidatos",
+   "fichero": "multicapa.py",
+   "nivel": "lectura",
+   "timeout_s": 900,
+   "paso": "no-lineal/02-lrgb-paleta.md",
+   "descripcion": "NL2 LRGB: pone una L real (filtro L) en un RGB, los dos YA ESTIRADOS y sin estrellas (en lineal se niega: desatura y no se recupera). Comprueba tamaño y desplazamiento (corrige una traslación de menos de 20 px), iguala la L a la luminancia del RGB por niveles (mediana y dispersión) y compara 9 recombinaciones propias (perfil de pesos Rec.709, sensor de la cámara o igual; fuerza 1,0 y 0,7; pedestal 0,05 y 0,10; reducción del ruido de color 0 y 1,5 px; saturación previa 0 y 0,3) más Recombine Luminance de SASpro sin ventana (pesos del sensor y Rec.709). Mide el croma de los azules (reflexión) y de los rojos (Hα) frente al RGB, el ruido de color del cielo, el detalle ganado y la SNR de la L frente a la del RGB, y recomienda con motivo. La vista NO cambia (aplicarCandidato). Enseña la galería al usuario antes de aplicar.",
+   "resumen": "NL2: L real en el RGB estirado; compara perfiles de pesos, pedestal, ruido de color y saturación, y recomienda.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "l": {
+      "type": "string",
+      "description": "La L estirada: vista mono abierta o ruta de un fichero (FITS/XISF), alineada con el RGB y del mismo tamaño (mejor sin estrellas)."
+     },
+     "vista": {
+      "type": "string",
+      "description": "RGB estirado. Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa."
+     },
+     "sensor": {
+      "type": "string",
+      "description": "Sensor para los pesos del perfil: IMX571, IMX455, IMX585, IMX224 o IMX462. Sin él, el de la cabecera (INSTRUME) o IMX571."
+     },
+     "alinear": {
+      "type": "boolean",
+      "description": "Corregir un desplazamiento de menos de 20 px entre L y RGB (por defecto true)."
+     },
+     "recombinar_sas": {
+      "type": "boolean",
+      "description": "Añadir Recombine Luminance de SASpro (abre y cierra una vista temporal con la L; por defecto true)."
+     }
+    },
+    "required": [
+     "l"
+    ]
+   }
+  },
+  {
    "nombre": "estirarCandidatos",
    "fichero": "herramientas.py",
    "nivel": "lectura",

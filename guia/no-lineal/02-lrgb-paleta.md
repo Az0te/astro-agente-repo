@@ -6,10 +6,24 @@
 
 **LRGB**
 
-- Antes, igualar brillo: ajuste lineal de L a la luminancia de la RGB (aescaffre: evita velo) y estirados comparables (el mismo estirado enlazado: el que gane en `estirarCandidatos`).
-- Un píxel no admite a la vez brillo y saturación máximos: si el color se lava al meter la L, bajar el peso de la L o suavizarla.
-- "La RGB sólo aporta color: se puede reducir su ruido de crominancia con más fuerza (incluso suavizarla) porque el detalle lo pone la L."
-- Luminancia sintética (sin L real): `L = wR·R + wG·G + wB·B` con Σw = 1; pesos perceptual 0,30/0,59/0,11; neutro 0,33/0,33/0,33; alta resolución 0,4/0,4/0,2; o por SNR (`w ∝ 1/σ²`).
+- **Nunca recombinar la L en lineal.** La L entra por un cociente L/Y por píxel: en lineal desatura el color y no se recupera. Orden: calibrar el color del RGB, estirar L y RGB (el mismo tipo de estirado, sin estrellas) y después recombinar.
+- Antes, igualar brillo: llevar la L a la luminancia de la RGB (mediana y dispersión, o ajuste lineal; aescaffre: evita velo) y estirados comparables (el mismo estirado enlazado: el que gane en `estirarCandidatos`).
+- Un píxel no admite a la vez brillo y saturación máximos: si el color se lava al meter la L, bajar el peso de la L (fuerza 0,7) o dar algo de saturación antes de recombinar (saturación previa 0,3).
+- "La RGB sólo aporta color: se puede reducir su ruido de crominancia con más fuerza (incluso suavizarla) porque el detalle lo pone la L." La reducción del ruido de color (desenfoque de la crominancia con la luminancia intacta) va de 0,5 a 3 px; 1,5 px de partida.
+- **Pedestal** (suelo de ruido): 0,05. Sin él, el cociente L/Y amplifica en lo oscuro la diferencia entre canales del ruido y salen motas de color en el cielo y en las nubes oscuras. Si aun así sale ruido de color, 0,1 y reducción del ruido de color; si el color sale lavado, saturación previa.
+- **Pesos de la luminancia del RGB** (la Y con la que se compara la L): `Y = wR·R + wG·G + wB·B` con Σw = 1.
+
+| Perfil | wR / wG / wB | Cuándo |
+|---|---|---|
+| Rec.709 | 0,2126 / 0,7152 / 0,0722 | Estándar actual (monitores, sRGB); banda ancha sin azules ni rojos dominantes |
+| Rec.601 | 0,299 / 0,587 / 0,114 | El antiguo (vídeo de definición estándar, el «perceptual 0,30/0,59/0,11»); no usarlo en lugar del 709 |
+| Sensor de tu cámara | Los de su perfil en SASpro (respuesta del sensor) | Con azules de reflexión o mucho Hα: Rec.709 casi no cuenta el azul (0,07) y cuenta poco el rojo, el cociente L/Y se dispara allí y esos colores se lavan |
+| Igual | 1/3 / 1/3 / 1/3 | Canales con señal parecida; el que menos ruido de color deja |
+| Max (máximo de los canales) | — | Solo paletas de banda estrecha (cada canal es una raya): en RGB de banda ancha falsea la luminancia |
+| Por SNR | `w ∝ 1/σ²` | Canales con ruido muy distinto |
+
+- Luminancia sintética (sin L real): la misma fórmula con uno de esos perfiles (o alta resolución 0,4/0,4/0,2).
+- En SASpro, `lrgbCandidatos` compara perfiles (Rec.709, sensor, igual), fuerza, pedestal, ruido de color y saturación previa, y el Recombine Luminance de SASpro; mide cuánto se lavan los azules y los rojos, el ruido de color del cielo, el detalle ganado y la SNR de la L frente a la del RGB (si la L tiene menos SNR, no aporta).
 
 **Composición natural Hα/OIII + RGB (OSC; la que gustó en una nebulosa de emisión y reflexión)**
 
@@ -18,7 +32,7 @@
 3. La suma satura el rojo en las zonas brillantes: calcular sin truncar y aplicar la **rodilla suave** sobre el máximo de los tres canales (Anexo E).
 4. El Hα de un dual band OSC sale de la desmezcla (Paso 7 lineal) con el continuo restado (Paso 16 lineal). Alternativa: la inyección en tres partes de aescaffre (R condicional + realce de luminancia + capa de detalle) con máscara de nebulosa derivada del Hα (clipLow 0,04, blur 8; fuerza ~0,65, umbral 0,3).
 5. Blancos y azules de reflexión, nebulosidad de fondo en Hα y compresión de altas luces: Anexo E. Curvas y saturación: Paso 5. NXT tras los realces: Paso 6.
-6. Ajustar el nivel del fondo al final con una curva K (el valor objetivo está en el perfil).
+6. Ajustar el nivel del fondo al final con una curva de L* o de la luminancia (el valor objetivo está en el perfil), no con una curva K: la K aplica la misma curva a R, G y B y cambia el tono y la saturación.
 7. El OIII de un dual band en una nebulosa sin OIII sólo aporta continuo de reflexión y ruido: medirlo y descartarlo si no añade señal (NOVA descarta la paleta bicolor si Hα/OIII > 20). Una nebulosa de reflexión captada con dual band no pasa por una paleta: su color es continuo de banda ancha (RGB). Lo mismo una nebulosa de **emisión y reflexión** (polvo azul junto a estrellas brillantes): Hα inyectado en el RGB, no paleta, aunque la banda estrecha tenga más horas; la paleta pierde el azul de reflexión (nebulosa de emisión y reflexión, 19 nov 2026).
 
 **Paleta: cuándo y cómo se elige**

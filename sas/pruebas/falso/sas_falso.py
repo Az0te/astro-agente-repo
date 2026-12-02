@@ -155,6 +155,20 @@ def run_command(ctx, cid, preset, target_doc=None):
         if os.environ.get("SAS_FALSO_SIN_GRAXPERT"):
             return None          # como cuando falta el programa: no cambia nada
         out = _poli(img, 3) if preset.get("op") == "background" else _caja(img, 1)
+    elif cid == "recombine_luminance" and img.ndim == 3:
+        # Recombine Luminance como en su ayuda (§ 8.6): pedestal 0,05, escala L/Y con los pesos y mezcla.
+        src = ctx.get_document(preset.get("source_title")) if preset.get("source_title") else None
+        if src is None:
+            return None
+        L = np.asarray(src.image, np.float32)
+        L = L if L.ndim == 2 else L.mean(axis=2)
+        w = np.asarray(preset.get("weights") or {"rec709": (0.2126, 0.7152, 0.0722), "rec601": (0.299, 0.587, 0.114),
+                                                   "equal": (1 / 3, 1 / 3, 1 / 3)}[preset.get("method", "rec709")], np.float32)
+        k, bl = 0.05, float(preset.get("blend", 1.0))
+        q, Lp = (img + k) / (1 + k), (L + k) / (1 + k)
+        s = Lp / (q @ (w / w.sum()) + 1e-6)
+        out = np.clip(q * s[:, :, None] * (1 + k) - k, 0, 1)
+        out = (1 - bl) * img + bl * out
     elif cid == "plate_solve":
         d.metadata["wcs_header"] = WCS_RESUELTA(img.shape[1], img.shape[0])     # como el de SASpro 2.1.3
         return None
@@ -193,6 +207,12 @@ class Ctx:
 
     def open_new_document(self, img, metadata=None, name=None):
         return self.app.doc_manager.open_array(img, metadata, name)
+
+    def close_document(self, doc, force=False):
+        dm = self.app.doc_manager
+        dm._docs = [x for x in dm._docs if x is not doc]
+        if dm.activo is doc:
+            dm.activo = dm._docs[-1] if dm._docs else None
 
     def run_command(self, cid, preset=None, **kw):
         return run_command(self, cid, dict(preset or {}), **kw)

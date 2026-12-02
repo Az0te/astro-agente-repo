@@ -15,6 +15,8 @@
 #   opcional, de OIII a verde y azul) a varias intensidades; mide nebulosa ganada, ruido y dominante del cielo y color
 #   de las estrellas. La vista no cambia hasta aplicarCandidato(id). Mismos criterios que en Siril.
 # combinarRGB: tres vistas mono alineadas (R, G, B) → vista RGB nueva, en lineal, sin escalar canales.
+# lrgbCandidatos: L real (filtro L) en el RGB, los dos estirados; compara perfiles de pesos (Rec.709, sensor, igual),
+#   fuerza, pedestal, ruido de color y saturación previa, y Recombine Luminance de SASpro.
 
 import re
 import time
@@ -2929,9 +2931,323 @@ def haLuminanciaCandidatos(ctx, ha, vista=None, mezclas=(0.2, 0.3, 0.4), suaviza
     return H._galeria(r, p, "diferencia")
 
 
+# --- LRGB: luminancia real (filtro L) en un RGB, en no lineal -----------------------------------------------------
+# 3 dic 2026, vídeo de Seti Astro «What the Heck Is Luminance Anyways?» y ayuda de Recombine Luminance de SASpro.
+# Pesos de la luminancia: Rec.709 (estándar), Rec.601 (el antiguo 0,299/0,587/0,114), igual y los perfiles de sensor de
+# SASpro (tabla de su ayuda, § 8.7). Con Rec.709 la luminancia calculada del RGB casi no cuenta el azul (0,07) y cuenta
+# poco el rojo: al poner una L real, el cociente L/Y sube mucho donde el RGB es azul o rojo y esos colores se lavan.
+PERFILES_LUMA = {"rec709": (0.2126, 0.7152, 0.0722), "rec601": (0.299, 0.587, 0.114), "rec2020": (0.2627, 0.6780, 0.0593),
+                 "igual": (1 / 3, 1 / 3, 1 / 3)}
+SENSORES_LUMA = {"IMX571": (0.2944, 0.5021, 0.2035), "IMX455": (0.2987, 0.5001, 0.2013),
+                 "IMX585": (0.3431, 0.4822, 0.1747), "IMX224": (0.3402, 0.4765, 0.1833),
+                 "IMX462": (0.3333, 0.4866, 0.1801)}
+# Cámaras por texto de INSTRUME/CAMERA (en minúsculas) → sensor.
+_CAMARA_SENSOR = (("2600", "IMX571"), ("268", "IMX571"), ("571", "IMX571"), ("6200", "IMX455"), ("600m", "IMX455"),
+                  ("455", "IMX455"), ("585", "IMX585"), ("224", "IMX224"), ("seestar", "IMX462"), ("462", "IMX462"))
+
+
+def _sensor_de(cab, sensor=None):
+    """Sensor pedido o, si no, el de la cabecera (INSTRUME/CAMERA). Devuelve (nombre, pesos, de_donde)."""
+    if sensor:
+        s = str(sensor).upper().replace(" ", "")
+        if s not in SENSORES_LUMA:
+            raise ValueError(f"sensor desconocido: {sensor}. Conocidos: {', '.join(SENSORES_LUMA)}.")
+        return s, SENSORES_LUMA[s], "pedido"
+    txt = " ".join(str(cab.get(k) or "") for k in ("INSTRUME", "CAMERA", "CAMNAME")).lower()
+    for clave, s in _CAMARA_SENSOR:
+        if clave in txt:
+            return s, SENSORES_LUMA[s], f"cabecera ({txt.strip()})"
+    return "IMX571", SENSORES_LUMA["IMX571"], "por defecto (la cabecera no dice la cámara)"
+
+
+def _luma(p, pesos):
+    w = np.asarray(pesos, np.float32)
+    return np.tensordot(w / w.sum(), p, axes=1).astype(np.float32)
+
+
+def _saturar_hsv(p, a):
+    """Saturación HSV × (1 + a) con el tono y el valor (máximo) intactos, como el «saturation boost» de SASpro."""
+    if not a:
+        return p
+    v = p.max(axis=0)
+    s = np.where(v > 1e-6, (v - p.min(axis=0)) / np.maximum(v, 1e-6), 0.0)
+    s1 = np.clip(s * (1.0 + float(a)), 0, 1)
+    k = np.where(s > 1e-6, s1 / np.maximum(s, 1e-6), 1.0)
+    return np.clip(v[None] - (v[None] - p) * k[None], 0, 1).astype(np.float32)
+
+
+def _croma_nr(p, sigma):
+    """Reducción del ruido de color: desenfoque gaussiano de Cb y Cr (YCbCr BT.601) con Y intacta."""
+    if not sigma:
+        return p
+    from scipy.ndimage import gaussian_filter
+    r, g, b = p
+    y = 0.299 * r + 0.587 * g + 0.114 * b
+    cb = gaussian_filter(-0.168736 * r - 0.331264 * g + 0.5 * b, float(sigma))
+    cr = gaussian_filter(0.5 * r - 0.418688 * g - 0.081312 * b, float(sigma))
+    return np.clip(np.stack([y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb]), 0, 1).astype(np.float32)
+
+
+def _recombinar_l(p, L1, pesos, pedestal=0.05, fuerza=1.0, saturar=0.0, croma_nr=0.0):
+    """L real en el RGB estirado, en el orden de SASpro: saturación → ruido de color → recombinar → mezcla. Recombinar:
+    los canales y la L se suben por el pedestal, se escalan por L/Y (Y con los pesos del perfil) y se vuelve a bajar; el
+    tono se conserva porque los tres canales llevan el mismo factor. Donde un canal pasaría de 1, se escala el píxel
+    entero (como _con_luminancia) en vez de recortar el canal, que giraría el tono."""
+    q = _croma_nr(_saturar_hsv(p, saturar), croma_nr)
+    k = float(pedestal)
+    qp, Lp = (q + k) / (1 + k), (L1 + k) / (1 + k)
+    s = Lp / np.maximum(_luma(qp, pesos), 1e-6)
+    out = (qp * s[None]) * (1 + k) - k
+    mx = out.max(axis=0)
+    out = np.where(mx > 1, out / np.maximum(mx, 1e-6), out)
+    out = np.clip(out, 0, 1)
+    f = float(fuerza)
+    return ((1 - f) * p + f * out).astype(np.float32) if f < 1 else out.astype(np.float32)
+
+
+def _igualar_niveles(L, Y, n=4):
+    """La L llevada a la luminancia del RGB por niveles: misma mediana y misma dispersión (1,4826 · MAD)."""
+    a, b = L[::n, ::n], Y[::n, ::n]
+    ma, mb = float(np.median(a)), float(np.median(b))
+    sa = 1.4826 * float(np.median(np.abs(a - ma)))
+    sb = 1.4826 * float(np.median(np.abs(b - mb)))
+    f = sb / max(sa, 1e-6)
+    return np.clip(mb + (L - ma) * f, 0, 1).astype(np.float32), {"mediana": [_r(ma, 4), _r(mb, 4)], "factor": _r(f, 4)}
+
+
+def _desplazamiento(a, b, lado=1024):
+    """Desplazamiento (dy, dx) en px que hay que aplicar a b para llevarla sobre a: correlación de fase en el centro
+    (paso alto), con el pico afinado por una parábola en cada eje."""
+    h, w = a.shape
+    n = min(lado, h, w)
+    y0, x0 = (h - n) // 2, (w - n) // 2
+    za, zb = a[y0:y0 + n, x0:x0 + n], b[y0:y0 + n, x0:x0 + n]
+    za, zb = za - M.suave(za, 16), zb - M.suave(zb, 16)
+    v = np.hanning(n).astype(np.float32)
+    ven = v[:, None] * v[None, :]
+    Fa, Fb = np.fft.fft2(za * ven), np.fft.fft2(zb * ven)
+    R = Fa * np.conj(Fb)
+    c = np.fft.ifft2(R / np.maximum(np.abs(R), 1e-12)).real
+    py, px = np.unravel_index(int(np.argmax(c)), c.shape)
+
+    def fino(m1, m0, p1):
+        den = m1 - 2 * m0 + p1
+        return 0.5 * (m1 - p1) / den if abs(den) > 1e-12 else 0.0
+    dy = py + fino(c[(py - 1) % n, px], c[py, px], c[(py + 1) % n, px])
+    dx = px + fino(c[py, (px - 1) % n], c[py, px], c[py, (px + 1) % n])
+    dy = dy - n if dy > n / 2 else dy
+    dx = dx - n if dx > n / 2 else dx
+    return float(dy), float(dx)
+
+
+def _l_de(ctx, l):
+    """La L como (alto, ancho): vista abierta o fichero (sin abrir vista). Devuelve (L, nombre, doc o None)."""
+    ruta = Path(str(l))
+    if ruta.suffix and ruta.is_file():
+        a, _, _ = _leer(ctx, ruta)
+        return (a[0] if a.shape[0] == 1 else a.mean(axis=0)).astype(np.float32), ruta.name, None
+    e = H._doc(ctx, l)
+    a = H._p(e.image)
+    return (a[0] if a.shape[0] == 1 else a.mean(axis=0)).astype(np.float32), H._nombre(e), e
+
+
+def lrgbCandidatos(ctx, l, vista=None, sensor=None, alinear=True, recombinar_sas=True):
+    """L real (filtro L) en un RGB, los dos YA ESTIRADOS (en lineal desatura y no se recupera: se niega). Comprueba el
+    tamaño y el desplazamiento (lo corrige si es de menos de 20 px), iguala la L a la luminancia del RGB por niveles
+    (mediana y dispersión) con los pesos de cada perfil y compara una rejilla de recombinaciones: perfil Rec.709, sensor
+    e igual; fuerza 1,0 y 0,7; pedestal 0,05 y 0,10; reducción del ruido de color 0 y 1,5 px; saturación previa 0 y 0,3;
+    más Recombine Luminance de SASpro (comando sin ventana: pesos del sensor y Rec.709). Mide el croma de los azules y de
+    los rojos frente al RGB, el ruido de color del cielo, el detalle ganado y la SNR de la L. La vista no cambia:
+    aplicarCandidato(id)."""
+    d = H._doc(ctx, vista)
+    p = H._p(d.image)
+    if p.shape[0] != 3:
+        raise RuntimeError("La vista tiene que ser el RGB en color (estirado).")
+    L, nombre_l, e = _l_de(ctx, l)
+    if e is d:
+        raise ValueError("'l' y 'vista' son la misma vista.")
+    if L.shape != p.shape[1:]:
+        raise RuntimeError(f"La L mide {L.shape[1]}×{L.shape[0]} y el RGB {p.shape[2]}×{p.shape[1]}: alinéalas antes "
+                           "(alinearMasters con los masters, o alinearPorEstrellas).")
+    lin_rgb, lin_l = M.lineal(p[:, ::8, ::8]), M.lineal(L[None, ::8, ::8])
+    if lin_rgb or lin_l:
+        cual = " y ".join(x for x, s in (("el RGB", lin_rgb), ("la L", lin_l)) if s)
+        raise RuntimeError(f"{cual[0].upper() + cual[1:]} está{'n' if lin_rgb and lin_l else ''} en lineal (mediana < "
+                           "0,05). La L se recombina SIEMPRE en no lineal: en lineal el cociente L/Y desatura el color y "
+                           "no se recupera. Calibra el color, estira los dos (mismo tipo de estirado) y vuelve a probar.")
+    aviso = []
+    Lm = M.lum(p)
+    dy, dx = _desplazamiento(Lm, L)
+    alineada = None
+    if max(abs(dy), abs(dx)) > 0.5:
+        if not alinear or max(abs(dy), abs(dx)) > 20:
+            raise RuntimeError(f"La L está desplazada {dx:+.1f}, {dy:+.1f} px respecto del RGB: alinéalas antes "
+                               "(alinearMasters o alinearPorEstrellas).")
+        from scipy.ndimage import shift as _shift
+        L = np.clip(_shift(L, (dy, dx), order=1, mode="nearest"), 0, 1).astype(np.float32)
+        alineada = [_r(dx, 2), _r(dy, 2)]
+        aviso.append(f"La L venía desplazada {dx:+.1f}, {dy:+.1f} px: se ha movido (solo traslación). Si hay giro, "
+                     "alinéalas antes.")
+    cab = H._cabecera(d) or (H._cabecera(e) if e is not None else {})
+    sen, w_sen, de_donde = _sensor_de(cab, sensor)
+    perfiles = {"rec709": PERFILES_LUMA["rec709"], "sensor": w_sen, "igual": PERFILES_LUMA["igual"]}
+    nombre_perfil = {"rec709": "Rec.709", "sensor": f"sensor {sen}", "igual": "igual"}
+    Le, niveles = {}, {}
+    for k_, w_ in perfiles.items():
+        Le[k_], niveles[k_] = _igualar_niveles(L, _luma(p, w_))
+
+    z = M.zonas_objeto_cielo(p)
+    cielo_px, obj = z["cielo_px"], z["obj_px"]
+    Ls = M.suave(Lm, 4)
+    c0 = float(np.median(Lm[cielo_px])) if cielo_px.any() else float(np.percentile(Ls[::4, ::4], 5))
+    sobre = (Ls > c0 + 0.04) & ~z["est_px"]
+    dev = p - Lm[None]
+    azul = sobre & (dev[2] > 0.015) & (p[2] >= p[0]) & (p[2] >= p[1])
+    rojo = sobre & (dev[0] > 0.015) & (p[0] > 1.1 * p[1]) & (p[0] >= p[2])
+
+    def sat_media(q, m):
+        if m.sum() < 300:
+            return None
+        return float(M.saturacion(q[:, m][:, :, None]).mean())
+
+    def ruido_color(q):
+        if cielo_px.sum() < 1000:
+            return None
+        rg, bg = q[0] - q[1], q[2] - q[1]
+        s = 0.0
+        for c in (rg, bg):
+            v = (c - M.suave(c, 16))[cielo_px][::3]
+            s += (1.4826 * float(np.median(np.abs(v - np.median(v))))) ** 2
+        return float(np.sqrt(s))
+
+    def ruido_l(Lq):
+        if cielo_px.sum() < 1000:
+            return None
+        v = (Lq - M.suave(Lq, 8))[cielo_px][::3]
+        return 1.4826 * float(np.median(np.abs(v - np.median(v))))
+
+    zona_det = obj if obj.sum() > 1000 else sobre
+    def detalle(Lq):
+        return float(np.mean(np.abs(M._caja(Lq, 1) - M._caja(Lq, 4))[zona_det])) if zona_det.sum() > 1000 else None
+
+    sa0, sr0, rc0, rl0, de0 = sat_media(p, azul), sat_media(p, rojo), ruido_color(p), ruido_l(Lm), detalle(Lm)
+
+    def snr(Lq):
+        rl = ruido_l(Lq)
+        if rl is None or not zona_det.any():
+            return None
+        return float(np.median(Lq[zona_det]) - np.median(Lq[cielo_px])) / max(rl, 1e-7)
+
+    snr_rgb, snr_l = snr(Lm), snr(Le["igual"])
+
+    def rel(a, b):
+        return _r(a / b, 3) if a is not None and b else None
+
+    def medir(q):
+        Lq = M.lum(q)
+        rl, de = ruido_l(Lq), detalle(Lq)
+        return {"croma_azules_rel": rel(sat_media(q, azul), sa0), "croma_rojos_rel": rel(sat_media(q, rojo), sr0),
+                "ruido_color_rel": rel(ruido_color(q), rc0), "ruido_lum_rel": rel(rl, rl0),
+                "detalle_ganado_pct": _r(100 * (de / de0 - 1), 1) if de is not None and de0 else None,
+                "detalle_sobre_ruido_pct": _r(100 * ((de / rl) / (de0 / rl0) - 1), 1)
+                if None not in (de, de0, rl, rl0) and rl and rl0 else None,
+                **M.recortes(q)}
+
+    def hacer(perfil, fuerza, ped, nr, sat):
+        def f(q, **_):
+            return _recombinar_l(q, Le[perfil], perfiles[perfil], ped, fuerza, sat, nr)
+        return f
+
+    rejilla = [("rec709", 1.0, 0.05, 0.0, 0.0), ("sensor", 1.0, 0.05, 0.0, 0.0), ("igual", 1.0, 0.05, 0.0, 0.0),
+               ("sensor", 0.7, 0.05, 0.0, 0.0), ("sensor", 1.0, 0.10, 0.0, 0.0), ("sensor", 1.0, 0.05, 1.5, 0.0),
+               ("sensor", 1.0, 0.05, 0.0, 0.3), ("sensor", 1.0, 0.10, 1.5, 0.3), ("rec709", 1.0, 0.10, 1.5, 0.3)]
+    lista = []
+    for perfil, fz, ped, nr, sat in rejilla:
+        txt = f"L {nombre_perfil[perfil]}, fuerza {fz:g}, pedestal {ped:g}"
+        txt += f", ruido de color {nr:g} px" if nr else ""
+        txt += f", saturación previa +{sat:g}" if sat else ""
+        lista.append((txt, "lrgb", {"perfil": perfil, "fuerza": fz, "pedestal": ped, "croma_nr": nr, "saturar": sat},
+                      hacer(perfil, fz, ped, nr, sat)))
+    temps = []
+    if recombinar_sas:
+        # Recombine Luminance de SASpro sin ventana: necesita la L como vista abierta. Se abre una temporal por perfil con
+        # la L igualada a la luminancia de ese perfil (la misma que usan los propios) y se cierran al acabar.
+        try:
+            m0 = {k: v for k, v in dict(H._meta(d)).items() if k not in ("file_path", "original_header", "fits_header")}
+            for perfil, preset, txt in (("sensor", {"weights": list(w_sen)}, f"pesos del sensor {sen}"),
+                                        ("rec709", {"method": "rec709"}, "Rec.709")):
+                t = f"{H._nombre(d)}_L_{perfil}_lrgb_tmp"
+                m = dict(m0, display_name=t, mono=True)
+                nuevo = ctx.open_new_document(np.ascontiguousarray(Le[perfil]), metadata=m, name=t)
+                t = H._nombre(H._base(nuevo)) if nuevo is not None else t
+                temps.append(t)
+                lista.append((f"Recombine Luminance de SASpro, {txt}", "recombine_luminance",
+                              dict(preset, source_title=t, blend=1.0)))
+        except Exception as ex:
+            aviso.append(f"No se ha podido preparar Recombine Luminance de SASpro: {ex}")
+    try:
+        r = H._comparar(ctx, d, "lrgb", lista, medir)
+    finally:
+        for t in temps:
+            try:
+                H.cerrarVista(ctx, t, sin_guardar=True)
+            except Exception as ex:
+                aviso.append(f"No se ha podido cerrar la vista temporal {t}: ciérrala a mano ({ex}).")
+        if temps:
+            try:
+                ctx.activate_view(H._nombre(d))          # las temporales se abrieron como activas
+            except Exception:
+                pass
+    r.update({"l": nombre_l, "sensor": {"nombre": sen, "pesos": list(w_sen), "de_donde": de_donde},
+              "niveles_l": niveles, "desplazamiento_corregido_px": alineada,
+              "snr_l": _r(snr_l, 1), "snr_rgb": _r(snr_rgb, 1),
+              "snr_l_frente_rgb": _r(snr_l / snr_rgb, 2) if snr_l and snr_rgb else None,
+              "zona_azul_pct": _r(100.0 * float(azul.mean()), 2), "zona_roja_pct": _r(100.0 * float(rojo.mean()), 2)})
+    if snr_l and snr_rgb and snr_l < snr_rgb:
+        aviso.append(f"La L tiene menos SNR que la luminancia del RGB ({snr_l:.1f} frente a {snr_rgb:.1f}): no aporta; "
+                     "mejor seguir sin L o con más tiempo de L.")
+    for x in r["candidatos"]:
+        m, fal = x["metricas"], []
+        for clave, nombre_ in (("croma_azules_rel", "los azules"), ("croma_rojos_rel", "los rojos")):
+            if m[clave] is not None and m[clave] < 0.85:
+                fal.append(f"{nombre_} se desaturan (croma × {m[clave]} < 0,85: perfil del sensor o saturación previa)")
+        if m["ruido_color_rel"] is not None and m["ruido_color_rel"] > 1.15:
+            fal.append(f"ruido de color del cielo × {m['ruido_color_rel']} > 1,15 (pedestal 0,1 o ruido de color 1,5 px)")
+        if (m["altos_pct"] or 0) > 0.5:
+            fal.append(f"{m['altos_pct']} % de píxeles a 1")
+        x["no_cumple"] = fal
+    ok = [x for x in r["candidatos"] if not x["no_cumple"] and (x["metricas"]["detalle_sobre_ruido_pct"] or 0) > 0]
+
+    def nota(x):
+        m = x["metricas"]
+        cro = min(v for v in (m["croma_azules_rel"], m["croma_rojos_rel"], 1.0) if v is not None)
+        return ((m["detalle_sobre_ruido_pct"] or 0) / 100.0 + 1.0 * min(cro, 1.0)
+                - 1.0 * max((m["ruido_color_rel"] or 1) - 1, 0) - 0.5 * max(cro - 1.15, 0))
+    if ok:
+        mejor = max(ok, key=nota)
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: detalle/ruido {mm['detalle_sobre_ruido_pct']:+} % frente al RGB, croma de los "
+                       f"azules × {mm['croma_azules_rel']} y de los rojos × {mm['croma_rojos_rel']}, ruido de color del "
+                       f"cielo × {mm['ruido_color_rel']}.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = ("Ninguno gana detalle sin desaturar o sin ruido de color: revisa que la L y el RGB tengan un estirado "
+                       "parecido, o sigue sin L.")
+    if aviso:
+        r["avisos"] = aviso
+    r["leyenda"] = ("croma_azules_rel / croma_rojos_rel: saturación HSV media de las zonas azules (reflexión) y rojas (Hα) "
+                    "del RGB, después / antes (< 1 = se lava). ruido_color_rel: ruido de R−G y B−G en el cielo, después / "
+                    "antes. detalle_ganado_pct: energía de 1–4 px en el objeto frente al RGB; detalle_sobre_ruido_pct: la "
+                    "misma, dividida por el ruido de la luminancia del cielo. snr_l / snr_rgb: (objeto − cielo) / ruido de "
+                    "la L igualada y de la luminancia del RGB. La vista NO ha cambiado: aplicarCandidato(id).")
+    return H._galeria(r, p, "diferencia")
+
+
 LISTA_MULTICAPA = {"alinearMasters": alinearMasters, "revisarRecorte": revisarRecorte,
                    "medirContinuo": medirContinuo, "restarContinuo": restarContinuo,
                    "desmezclarDualBand": desmezclarDualBand,
                    "combinarCandidatos": combinarCandidatos, "combinarEstiradoCandidatos": combinarEstiradoCandidatos, "combinarRGB": combinarRGB, "unirCapas": unirCapas,
                    "paletasCandidatos": paletasCandidatos, "componerHDR": componerHDR,
-                   "haLuminanciaCandidatos": haLuminanciaCandidatos}
+                   "haLuminanciaCandidatos": haLuminanciaCandidatos,
+                   "lrgbCandidatos": lrgbCandidatos}
