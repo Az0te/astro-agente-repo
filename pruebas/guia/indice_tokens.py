@@ -11,8 +11,9 @@ va desde «## Índice» hasta la línea «**Cómo en cada programa».
 «Se lee siempre» = SKILL.md + el arranque del anexo del programa (I en Siril, K en SASpro), cortado como lo corta
 por_paso.guia_corta: hasta el segundo apartado «## ». Límite de ficha: MAX_FICHA de sas/herramientas/por_paso.py
 (lo que devuelve paso(), con la cabecera «=== guia/… ===»); avisa por encima del 95 %. Sale con código 1 si alguna
-ficha (o el anexo D, que carga paso('cometa')) pasa del límite.
+ficha (o lo que carga paso('cometa'): el bloque de cometas del anexo D) pasa del límite.
 """
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -21,15 +22,12 @@ RAIZ = Path(__file__).resolve().parents[2]
 GUIA = RAIZ / "guia"
 SKILL = GUIA / "SKILL.md"
 ANEXOS = {"Siril": "anexos/I-siril.md", "SASpro": "anexos/K-saspro.md"}
-GRUPOS = {"cometa": ["anexos/D-flujos-por-tipo-objeto.md"]}   # como GRUPOS de por_paso.py
-
-
-def _max_ficha():
-    m = re.search(r"^MAX_FICHA\s*=\s*(\d+)", (RAIZ / "sas" / "herramientas" / "por_paso.py").read_text(encoding="utf-8"), re.M)
-    return int(m.group(1)) if m else 12000
-
-
-MAX_FICHA = _max_ficha()
+# MAX_FICHA, GRUPOS y la lectura de fichas («fichero.md#ancla») se toman del propio por_paso.py, para no desfasarse.
+_spec = importlib.util.spec_from_file_location("por_paso", RAIZ / "sas" / "herramientas" / "por_paso.py")
+por_paso = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(por_paso)
+MAX_FICHA = por_paso.MAX_FICHA
+GRUPOS = {g: e["fichas"] for g, e in por_paso.GRUPOS.items()}
 
 try:
     import tiktoken
@@ -83,7 +81,7 @@ def arranque(rel):
 
 def largo_paso(rels):
     """Caracteres que devuelve paso() para esas fichas (con la cabecera de cada una)."""
-    return sum(len(f"=== guia/{r} ===\n{leer(r)}\n") for r in rels)
+    return sum(len(f"=== guia/{r} ===\n{por_paso.leer_ficha(GUIA, r)}\n") for r in rels)
 
 
 def avisos():

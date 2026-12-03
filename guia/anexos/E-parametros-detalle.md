@@ -26,6 +26,7 @@ Rodilla sobre el máximo, para que la suma no sature el rojo: "`m = max(r,g,b)`;
 
 **CLAHE**. "Trabaja en 8 bits y su parámetro de rejilla es el número de teselas, no su tamaño."
 
+<a id="blue-bloat-y-halos-azules"></a>
 ## Blue bloat y halos azules
 
 - Causas: dispersión o aberración cromática residual en el azul-violeta (refractores), scatter mayor en el canal azul, microlentes; en filtros duales, **reflexiones internas del filtro** (bloqueo fuera de banda < OD4), peores con óptica rápida y con estrellas muy calientes o muy frías. Arreglo óptico: UV/IR-cut delante del dual band, filtros con OD > 4 y antirreflejo en el lado de la cámara.

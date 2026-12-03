@@ -10,7 +10,7 @@ LARGO_PARAM = 120
 # Grupos que no son una fila de la tabla del anexo: se piden con paso('cometa'), etc.
 GRUPOS = {
     "cometa": {"herr": {"apilarCometa", "combinarCometaEstrellas", "transferirColorCometa", "larsonSekanina"},
-               "fichas": ["anexos/D-flujos-por-tipo-objeto.md"], "fila": "Cometas: apilado por el núcleo y por las "
+               "fichas": ["anexos/D-flujos-por-tipo-objeto.md#cometas"], "fila": "Cometas: apilado por el núcleo y por las "
                "estrellas, combinación, color y realce de la cola (Larson-Sekanina)."},
 }
 ALIAS = {"apilado": "L4", "apilar": "L4", "subs": "L4", "inventario": "L2", "mascaras": "NL4", "mascara": "NL4",
@@ -219,8 +219,7 @@ class Pasos:
             filas = self.tabla.get(c, {}).get("filas", [])
         texto = ""
         for rel in fichas:
-            t = (self.guia / rel).read_text(encoding="utf-8")
-            texto += f"=== guia/{rel} ===\n{t}\n"
+            texto += f"=== guia/{rel} ===\n{leer_ficha(self.guia, rel)}\n"
         if len(texto) > MAX_FICHA:
             texto = texto[:MAX_FICHA] + "…"
         herr = sorted(GRUPOS[c]["herr"] if c in GRUPOS else self.tabla.get(c, {}).get("herr", set()))
@@ -243,6 +242,19 @@ class Pasos:
         indice = ("\n\nApartados de este anexo que NO van aquí (léelos con ficha(fichero='" + self.anexo +
                   "', seccion='<título>') sólo si el paso lo necesita): " + "; ".join(f"«{a}»" for a in resto) + ".") if resto else ""
         return f"=== guia/SKILL.md ===\n{skill.strip()}\n\n=== guia/{self.anexo} (arranque) ===\n{arranque.strip()}{indice}"
+
+
+def leer_ficha(guia, rel):
+    """El fichero entero o, con «fichero.md#ancla», sólo su bloque: desde <a id="ancla"> hasta la siguiente ancla, el
+    siguiente apartado «## » o la siguiente raya «---»."""
+    fichero, _, ancla = rel.partition("#")
+    t = (guia / fichero).read_text(encoding="utf-8")
+    marca = f'<a id="{ancla}"></a>'
+    i = t.find(marca) if ancla else -1
+    if i < 0:
+        return t
+    m = re.compile(r'(?m)^(?:<a id="|## |---\s*$)').search(t, i + len(marca))
+    return t[i:m.start() if m else len(t)].rstrip() + "\n"
 
 
 def seccion(texto, nombre):
