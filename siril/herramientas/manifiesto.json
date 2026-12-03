@@ -918,8 +918,8 @@
    "nivel": "lectura",
    "timeout_s": 600,
    "paso": "no-lineal/02-lrgb-paleta.md",
-   "descripcion": "Paso 2 no lineal (banda estrecha): compone paletas desde capas ya estiradas y las compara. Sin ficheros, de la imagen dual band cargada (Hα = R, OIII = media de G y B); con ha/oiii/sii, de esos ficheros. Candidatas: HOO, HOO suave (G = 0,6·Hα + 0,4·OIII), HOO con OIII realzado, HOO dinámica, SHO si hay SII y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band pasa TODAS las rayas). Mide la separación de tonos en el objeto, el verde residual, la saturación y que el cielo quede neutro, y recomienda (la elección es estética: mirar la galería). La imagen NO cambia: aplicarCandidato(id).",
-   "resumen": "Paso 2 NL: paletas HOO/SHO/Natural (con Hβ) desde capas estiradas (o la dual band cargada); tonos, verde, cielo; no cambia la imagen (aplicarCandidato).",
+   "descripcion": "Paso 2 no lineal (banda estrecha): compone paletas desde capas ya estiradas y las compara. Sin ficheros, de la imagen dual band cargada (Hα = R, OIII = media de G y B); con ha/oiii/sii, de esos ficheros. Candidatas: HOO, HOO suave (G = 0,6·Hα + 0,4·OIII), HOO con OIII realzado, HOO dinámica, Foraxx bicolor dinámica (sólo Hα y OIII: R = Hα, G = ho·Hα + (1−ho)·OIII, B = OIII con ho = (Hα·OIII)^(1−Hα·OIII); turquesa donde sólo hay OIII y dorado donde hay los dos), SHO y Foraxx clásica dinámica si hay SII (la de PixInsight y del Perfect Palette Picker de SASpro: además R = o·SII + (1−o)·Hα con o = OIII^(1−OIII)) y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band pasa TODAS las rayas). Mide la separación de tonos en el objeto, el verde residual, la saturación y que el cielo quede neutro, y recomienda (la elección es estética: mirar la galería). La imagen NO cambia: aplicarCandidato(id).",
+   "resumen": "Paso 2 NL: paletas HOO/Foraxx/SHO/Natural (con Hβ) desde capas estiradas (o la dual band cargada); tonos, verde, cielo; no cambia la imagen (aplicarCandidato).",
    "params": {
     "type": "object",
     "properties": {
@@ -953,6 +953,8 @@
         "HOO_realzado",
         "HOO_dinamica",
         "SHO",
+        "Foraxx",
+        "Foraxx_bicolor",
         "Natural"
        ]
       },
@@ -969,6 +971,59 @@
       "description": "Tipo de objeto (se admite en todas las comparativas)."
      }
     }
+   }
+  },
+  {
+   "nombre": "oiiiColorCandidatos",
+   "fichero": "pasos.py",
+   "nivel": "lectura",
+   "timeout_s": 600,
+   "paso": "no-lineal/02-lrgb-paleta.md",
+   "descripcion": "Paso 2 no lineal (vídeo de Seti Astro de NGC 7000, 3 dic 2026): color del OIII con máscara de OIII en la paleta HOO/SHO YA ESTIRADA (la imagen cargada). La capa OIII estirada (fichero), suavizada (2–4 px) y con el cielo a 0, hace de máscara; una curva por canal anclada en el cielo de ese canal (no lo mueve) sube el azul +Δ en la mediana de la zona de OIII (por defecto +0,05/+0,10/+0,15) y la variante cian sube además el verde la mitad (+0,10/+0,05). Mide el azul ganado (−b* de Lab en la zona de OIII), el croma, el giro del tono (tope 90°: el turquesa pasa a azul) y que no acabe en violeta/magenta (tono ≥ 305°, típico si el OIII está dentro del Hα rosa; las dos cosas sólo si el color medio tiene croma ≥ 5, no en un OIII casi gris), el cambio del cielo (< 0,5 %), la fuga fuera de la máscara (≤ 10 %) y los recortes; recomienda el mayor que cumple. Se niega en lineal y si el OIII no es del mismo tamaño. Mejor sin estrellas. La imagen NO cambia: aplicarCandidato(id).",
+   "resumen": "Paso 2 NL: sube el azul (o el cian) del OIII con su propia máscara sin mover el cielo; no cambia la imagen (aplicarCandidato).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "oiii": {
+      "type": "string",
+      "description": "Fichero (ruta absoluta) de la capa OIII estirada, mono, alineada y del mismo tamaño que la paleta cargada (mejor sin estrellas)."
+     },
+     "azul": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Subidas del azul en la mediana de la zona de OIII (por defecto [0.05, 0.10, 0.15]); una que no cabe sin recortar sale en errores."
+     },
+     "cian": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Subidas del azul de la variante cian, con el verde a la mitad (por defecto [0.10]; [] = sin cian)."
+     },
+     "suavizar": {
+      "type": "number",
+      "description": "σ en px del suavizado de la máscara, de 1 a 6 (por defecto 3)."
+     },
+     "topes": {
+      "type": "object",
+      "description": "Cambiar topes: cielo_max_pct (0,5), fuga_max_pct (10), giro_max (90), violeta_desde (305), croma_tono_min (5: por debajo el color medio es casi gris y el tono no cuenta), altos_nuevos_max_pct (0,01), zona_min_pct (0,5)."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa",
+       "cumulo",
+       "galaxia",
+       "nebulosa_oscura"
+      ],
+      "description": "Tipo de objeto (se admite en todas las comparativas)."
+     }
+    },
+    "required": [
+     "oiii"
+    ]
    }
   },
   {

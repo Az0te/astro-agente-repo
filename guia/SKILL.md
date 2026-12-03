@@ -55,7 +55,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 | L10 Combinación (se ejecuta tras L16; juntar masters del mismo canal o R, G, B mono, antes de L11) | Qué canal aporta qué | ruido, dominante del cielo |
 | L17 Checkpoint | Estado lineal congelado | tabla del checkpoint, `no_cumple` |
 | NL1 Estirado | **Candidatos** al mismo cielo, sólo la starless (las estrellas siguen lineales hasta NL8) | `separacion`, `ruido_rel`, recortes, dominante, meseta del núcleo |
-| NL2 Paleta | Previas de paletas; el usuario elige | G/max(R,B), fondo teñido |
+| NL2 Paleta | Previas de paletas (con la Foraxx dinámica: bicolor con Hα y OIII, clásica con SII); el usuario elige. Opcional: color del OIII con su propia máscara (`oiiiColorCandidatos`) | G/max(R,B), fondo teñido; OIII: azul ganado, cielo < 0,5 %, fuga, sin violeta |
 | NL3 Verde | Quitar verde sólo si sobra | cielo RGB antes y después |
 | NL4 Máscaras | Máscara medida y mezcla | fuga, borde, máscara invertida |
 | NL5 Realces | **Candidatos** de contraste local y de núcleo; **efecto Orton opcional** (casos por tipo en el [Anexo D](anexos/D-flujos-por-tipo-objeto.md#efecto-orton)); **versiones de color para que elija el usuario** (neutra, saturación al fallo, viva, cálida, fría, contraste) | `contraste_ganado_pct`, `ruido_rel`, cielo, quemados, meseta; deriva de tono, % muy saturados |

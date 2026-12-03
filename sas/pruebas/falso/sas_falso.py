@@ -208,6 +208,16 @@ class Ctx:
     def open_new_document(self, img, metadata=None, name=None):
         return self.app.doc_manager.open_array(img, metadata, name)
 
+    def load_image(self, ruta, return_metadata=False):
+        """Lee un FITS sin abrir vista (como ctx.load_image de SASpro): (alto, ancho) o (alto, ancho, canales)."""
+        from astropy.io import fits
+        with fits.open(ruta) as h:
+            a = np.asarray(h[0].data, np.float32)
+            cab = h[0].header.copy()
+        if a.ndim == 3 and a.shape[0] in (1, 3):
+            a = np.moveaxis(a, 0, -1)
+        return (a, cab, {"file_path": str(ruta)}) if return_metadata else a
+
     def close_document(self, doc, force=False):
         dm = self.app.doc_manager
         dm._docs = [x for x in dm._docs if x is not doc]

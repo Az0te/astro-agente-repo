@@ -4539,13 +4539,33 @@ def _neutralizar_cielo(q, rgb):
     return np.clip(out, 0, 1)
 
 
+def _puerta_foraxx(x):
+    """x^(1−x), la «puerta» de la Foraxx (PixInsight: x^~x; SASpro: _foraxx_gate con x en [1e-6, 1])."""
+    x = np.clip(np.nan_to_num(np.asarray(x, np.float32)), 1e-6, 1.0)
+    return np.power(x, 1.0 - x)
+
+
+def _foraxx(H_, O_, S_=None):
+    """Foraxx dinámica, como en PixInsight (bandaestrecha.js) y en el Perfect Palette Picker de SASpro. Sin SII, la
+    bicolor: R = H, G = ho·H + (1−ho)·O, B = O con ho = (H·O)^(1−H·O): donde hay mucho Hα y OIII el verde lo da el Hα
+    (amarillo/dorado) y donde no, el OIII (turquesa). Con SII, la clásica: además R = o·S + (1−o)·H con o = O^(1−O)."""
+    ho = _puerta_foraxx(H_ * O_)
+    G = ho * H_ + (1.0 - ho) * O_
+    if S_ is None:
+        R = H_
+    else:
+        o = _puerta_foraxx(O_)
+        R = o * S_ + (1.0 - o) * H_
+    return np.clip(R, 0, 1), np.clip(G, 0, 1), np.clip(O_, 0, 1)
+
+
 def _tonos(p, m):
     """Separación de tonos: desviación circular del tono (grados), ponderada por saturación, en la máscara m."""
     R, G, B = p[0][m], p[1][m], p[2][m]
     h = np.arctan2(np.sqrt(3) * (G - B), 2 * R - G - B)
     w = (np.maximum(np.maximum(R, G), B) - np.minimum(np.minimum(R, G), B)) + 1e-9
     rb = abs(np.sum(w * np.exp(1j * h))) / np.sum(w)
-    return float(np.degrees(np.sqrt(-2 * np.log(max(rb, 1e-9)))))
+    return float(np.degrees(np.sqrt(-2 * np.log(min(max(rb, 1e-9), 1.0)))))
 
 
 def paletasCandidatos(siril, ha=None, oiii=None, sii=None, paletas=None, dominante_max=5.0, verde_max=5.0, tipo=None, hb=None,
@@ -4580,12 +4600,18 @@ def paletasCandidatos(siril, ha=None, oiii=None, sii=None, paletas=None, dominan
         "HOO_suave": ("HOO suave (G = 0,6·Hα + 0,4·OIII)", lambda: (Ha, 0.6 * Ha + 0.4 * O, O)),
         "HOO_realzado": ("HOO con OIII realzado", lambda: (Ha, Oa, Oa)),
         "HOO_dinamica": ("HOO dinámica (G mezcla Hα y OIII según OIII)", lambda: (Ha, t * Oa + (1 - t) * Ha, Oa)),
+        # 3 dic 2026 (vídeo de Seti Astro de NGC 7000: la que elige en el Perfect Palette Picker con Hα y OIII).
+        "Foraxx_bicolor": ("Foraxx bicolor dinámica (R = Hα, G = ho·Hα + ~ho·OIII, B = OIII; ho = (H·O)^~(H·O))",
+                           lambda: _foraxx(Ha, Oa)),
     }
     if S is not None:
         # 12 nov 2026 (Tarántula): el SII es la raya más débil y, estirado por su cuenta, quedaba por debajo del Hα (p90 0,21
         # frente a 0,33): la SHO salía verde y apagada. Igual que el OIII, se lleva al mismo cielo y recorrido que el Hα.
         Sa = _igualar(S, Ha, z["cielo_px"])
         todas["SHO"] = ("SHO", lambda: (Sa, Ha, Oa))
+        # 3 dic 2026: la Foraxx clásica dinámica de PixInsight (bandaestrecha.js) y del Perfect Palette Picker de SASpro.
+        todas["Foraxx"] = ("Foraxx clásica (R = o·SII + ~o·Hα, G = ho·Hα + ~ho·OIII, B = OIII; o = O^~O, ho = (H·O)^~(H·O))",
+                           lambda: _foraxx(Ha, Oa, Sa))
     # Natural (IC 1396, 26 oct 2026, la mejor versión de Rafael): las cuatro rayas con su color aproximado. Hα y SII rojos,
     # OIII y Hβ turquesa (el Hβ da señal limpia donde el OIII es flojo). Sin Hβ, el OIII hace su papel; sin SII, el Hα.
     Oan = _igualar_difusa(O, Ha, z["cielo_px"])
@@ -5503,7 +5529,79 @@ def colorSelectivoCandidatos(siril, tonos=None, niveles=("suave", "medio"), ajus
     return r
 
 
+def oiiiColorCandidatos(siril, oiii, azul=(0.05, 0.10, 0.15), cian=(0.10,), suavizar=3.0, topes=None, tipo=None):
+    """Color del OIII con máscara de OIII (3 dic 2026, vídeo de Seti Astro de NGC 7000, 8:37–10:10): en la paleta YA
+    estirada (la imagen cargada), la capa OIII estirada (fichero), suavizada y con el cielo a 0, hace de máscara; una
+    curva por canal anclada en el cielo de ese canal (sin cambio por debajo, subida suave por encima) sube el azul +Δ en
+    la mediana de la zona de OIII, y la variante cian sube además el verde la mitad. Mide el azul ganado, el giro de tono,
+    el cambio del cielo, la fuga fuera de la máscara y los recortes; recomienda el mayor que no rompe los topes. En lineal
+    se niega. La imagen no cambia: aplicarCandidato(id)."""
+    import oiii_color as OC
+    info = H._info(siril)
+    crudo = _crudo(siril)
+    p = _pantalla(crudo, info)
+    if p.shape[0] != 3:
+        raise RuntimeError("La imagen cargada tiene que ser la paleta en color (estirada); el OIII va en 'oiii' (fichero).")
+    if not oiii:
+        raise RuntimeError("Falta oiii: el fichero de la capa OIII estirada (mono, alineada con la paleta).")
+    O = _canal_fichero(siril, oiii, info, "oiii")
+    lin_p, lin_o = _lineal(p[:, ::8, ::8]), _lineal(O[None, ::8, ::8])
+    if lin_p or lin_o:
+        cual = " y ".join(x for x, s in (("la paleta", lin_p), ("el OIII", lin_o)) if s)
+        raise RuntimeError(f"{cual[0].upper() + cual[1:]} está{'n' if lin_p and lin_o else ''} en lineal (mediana < 0,05). "
+                           "El color del OIII va en no lineal, con la paleta y el OIII ya estirados (como en el vídeo): "
+                           "estira primero.")
+    if not 1.0 <= float(suavizar) <= 6.0:
+        raise ValueError("suavizar entre 1 y 6 px (2–4 es lo normal).")
+    z = _zonas(p)
+    cie = z["cielo_px"]
+    prep = OC.preparar(p, O, cie, float(suavizar))
+    if float(prep["zona"].mean()) < OC.TOPES["zona_min_pct"] / 100.0:
+        return {"aviso": f"El OIII casi no tiene zona brillante ({_r(100 * float(prep['zona'].mean()), 2)} % de la imagen): "
+                         "no hace falta realzar su color.", "oiii": str(oiii)}
+    huella = _huella(crudo)
+    grupo = "oiiicolor"
+    _limpiar_grupo(grupo)
+    niv = prep["niveles"]
+    r = {"oiii": str(oiii), "suavizar_px": float(suavizar),
+         "mascara": {"cielo_oiii": _r(niv["cielo_oiii"], 4), "base": _r(niv["base"], 4), "p99": _r(niv["p99"], 4)},
+         "anclas_cielo_rgb": [_r(v, 4) for v in prep["cielos"]],
+         "medianas_zona_rgb": [_r(v, 4) if v is not None else None for v in prep["medianas"]],
+         "candidatos": [], "errores": []}
+    for n, (nombre, da, dg) in enumerate(OC.lista(azul, cian), 1):
+        t0 = time.perf_counter()
+        try:
+            q = OC.hacer(p, prep, da, dg)
+            m = {k: _r(v, 4) for k, v in OC.medir(p, q, prep, cie).items()}
+            fal = OC.no_cumple(m, topes)
+            x = q if info["top_down"] else q[:, ::-1, :]
+            res = _a_siril(x, crudo.dtype).reshape(crudo.shape)
+            texto = f"oiii color azul +{da:g} verde +{dg:g} suavizar {float(suavizar):g}"
+            cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella, "metricas": m})
+            r["candidatos"].append({"id": cid, "metodo": nombre, "comando": texto, "metricas": m, "no_cumple": fal,
+                                    "d_azul": da, "d_verde": dg, "segundos": _r(time.perf_counter() - t0, 1)})
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    mejor = OC.elegir(r["candidatos"])
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: el que más sube sin romper los topes; b* −{mm.get('azul_ganado_lab')} en la zona "
+                       f"de OIII, tono {mm.get('giro_tono_grados')}° girado, cielo {mm.get('cambio_cielo_pct')} %, fuga "
+                       f"{mm.get('fuga_pct')} %. El color es interpretación: mira la galería.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = "Ninguno sube el azul del OIII sin mover el cielo, fugarse fuera de la máscara, girar el tono o recortar."
+    r["leyenda"] = OC.LEYENDA + " La imagen NO ha cambiado: aplicarCandidato(id)."
+    if z.get("est_px") is not None and z["est_px"].mean() > 0.002:
+        r["nota"] = "Mejor sobre la paleta sin estrellas: las estrellas brillantes en OIII también se azulan."
+    _asegurar_restaurado(siril, crudo, huella, r)
+    _galeria(r, info, p, "diferencia")
+    return r
+
+
 LISTA_PASOS = {
+    "oiiiColorCandidatos": oiiiColorCandidatos,
     "reducirEstrellasCandidatos": reducirEstrellasCandidatos,
     "reducirRuidoCandidatos": reducirRuidoCandidatos,
     "estrellasCandidatos": estrellasCandidatos,

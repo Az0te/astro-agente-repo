@@ -65,6 +65,7 @@ con `~x = 1 − x`, `o = p(O)`, `ho = p(H·O)`, `p(x) = x^~x`.
 - Las fórmulas de paleta vienen de **AutoPalette Studio v1.2.0** (Raúl Hussein, Suite Astrocitas), leídas de su código; aquí se aplican sobre capas estiradas con el mismo estirado.
 - Blend mode (mezcla del canal compartido): Neutral 50/50, **Soft 60/40 (defecto)**, Hard 70/30. HOO: G = b·Hα + (1−b)·OIII. SHO: R = b·S + (1−b)·H, G = b·H + (1−b)·O.
 - Familias Foraxx (SHO, HOS, OHS, HOO, HSO, OSH, SOH, 6 variantes cada una). Exigen SII real; en SASpro entran en `paletasCandidatos`, en Siril no.
+- **Foraxx dinámica** en `paletasCandidatos` de los dos programas (3 dic 2026, la de PixInsight y del Perfect Palette Picker de SASpro): la **bicolor** (`Foraxx_bicolor`) sólo con Hα y OIII, siempre entre las candidatas HOO: R = H, G = ho·H + ~ho·O, B = O. Donde hay mucho Hα y OIII el verde lo da el Hα (dorado) y donde sólo hay OIII, el OIII (turquesa): transiciones oro → azul sin SII sintético. Con SII real, la **clásica** (`Foraxx`): además R = o·S + ~o·H. (En SASpro, la `Foraxx` con SII era hasta el 3 dic una fija, R = (S+H)/2, G = √(H·O); ahora es la dinámica.)
 - Con dual band, el canal "SII" no existe: un G sin desmezclar es ≈ 0,11·Hα + 0,93·OIII. Usar siempre la desmezcla del Paso 7 lineal.
 
 Sin SII real, las paletas con S son pseudo: marcarlas.
@@ -90,5 +91,11 @@ Sin SII real, las paletas con S son pseudo: marcarlas.
 | OIII débil | Mezcla no lineal o HOS; OIII boost moderado, nunca hasta llenar el campo de cian |
 
 **Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
+
+**Color del OIII con su máscara** (opcional, después de elegir la paleta; vídeo de Seti Astro de NGC 7000, 3 dic 2026)
+
+- Cuándo: paleta HOO/SHO/Foraxx ya estirada en la que el OIII sale turquesa apagado o se pierde contra el Hα. Sobre la paleta **estirada** y mejor sin estrellas; en lineal se niega.
+- Qué hace `oiiiColorCandidatos(oiii: <OIII estirada, vista o fichero>)`: la capa OIII estirada, suavizada (σ 2–4 px, 3 por defecto) y con el cielo a 0 (cielo del OIII + 2 ruidos), es la máscara; una curva por canal **anclada en el cielo de ese canal** (no lo mueve) sube el azul +0,05 / +0,10 / +0,15 en la mediana de la zona de OIII, y la variante **cian** sube además el verde la mitad (+0,10 / +0,05). La curva sube suave desde el cielo, llega a +Δ en la mediana y vuelve a 0 en el blanco: no recorta. Un Δ que no cabe (mediana ya alta) sale en errores.
+- Medidas y topes: `azul_ganado_lab` (lo que baja b* en la zona de OIII, > 0,3), `croma_zona_pct`, `giro_tono_grados` (≤ 90°: el turquesa, tono Lab ~200–230°, pasa a azul, ~300°) y que el tono **no acabe en violeta/magenta** (≥ 305°: pasa si el OIII está dentro del Hα rosa; entonces mejor la variante cian o nada; giro y violeta sólo cuentan si el color medio de la zona tiene croma ≥ 5: en un OIII casi gris, como el de IC 1396 en HOO, el tono no dice nada), `cambio_cielo_pct` (< 0,5 %), `fuga_pct` fuera de la máscara (≤ 10 %) y recortes nuevos. Recomienda el **mayor** que cumple; el color es interpretación: enseñar la galería.
 
 **Control.** Comparar la paleta elegida con la composición natural (Hα/OIII + RGB) como referencia. Vigilar: fondo teñido, OIII que inunda el campo de cian, estrellas de color de paleta (deben venir de la RGB), transiciones de máscara. "Una paleta es una convención, no el color real: decirlo en el dosier."

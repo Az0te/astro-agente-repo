@@ -993,8 +993,8 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/02-lrgb-paleta.md",
-   "descripcion": "NL2 paletas de banda estrecha con capas YA ESTIRADAS y alineadas (vistas mono: ha, oiii y opcionales sii y hb; de desmezclarDualBand/unirCapas y estirarCandidatos de cada una): HOO, HOO suave, HOO con OIII realzado, HOO dinámica, SHO, SHO suave, HSO, Foraxx y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band, pasa TODAS las rayas). Mide dominante del cielo, verde residual, saturación y separación de tonos, y recomienda la que más separa los tonos con el cielo neutro (una que sólo falla por verde vale, con quitarVerde forzar: true después). La paleta va en 'vista' (RGB del mismo tamaño) o en una vista nueva «paleta». La vista NO cambia (aplicarCandidato). Si las capas tienen estrellas, la paleta también: no recombines estrellas después. También con capas LINEALES (esquema HOO v4.1E de Bernhard, 29 nov 2026): Hα y OIII (y SII) lineales y sin estrellas se normalizan en lineal al Hα (normalizar: p99 o difusa; factores en factores_normalizacion) y se mezclan HOO, HOO suave, HOO de Bernhard (G = 0,3·Hα + 0,7·OIII), SHO y SHO suave; la paleta queda LINEAL: aplicarCandidato y después estirarCandidatos una sola vez. Si SASpro trae Narrowband Normalization (Blanshan/Cranfield, la del esquema de Bernhard), añade sus candidatos NBN_HOO (y NBN_HOO_oiii en lineal, NBN_SHO con SII), en modo lineal o estirado según las capas; nbn_sas dice si está. En lineal cada candidato lleva sigue_lineal.",
-   "resumen": "NL2: compara paletas HOO, SHO, Foraxx y Natural (con Hβ); no cambia la vista. Pasa todas las rayas que haya.",
+   "descripcion": "NL2 paletas de banda estrecha con capas YA ESTIRADAS y alineadas (vistas mono: ha, oiii y opcionales sii y hb; de desmezclarDualBand/unirCapas y estirarCandidatos de cada una): HOO, HOO suave, HOO con OIII realzado, HOO dinámica, Foraxx bicolor dinámica (sólo Hα y OIII: R = Hα, G = ho·Hα + (1−ho)·OIII, B = OIII con ho = (Hα·OIII)^(1−Hα·OIII); turquesa donde sólo hay OIII y dorado donde hay los dos), SHO, SHO suave, HSO, Foraxx clásica dinámica (con SII, la de PixInsight y del Perfect Palette Picker: además R = o·SII + (1−o)·Hα con o = OIII^(1−OIII)) y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band, pasa TODAS las rayas). Mide dominante del cielo, verde residual, saturación y separación de tonos, y recomienda la que más separa los tonos con el cielo neutro (una que sólo falla por verde vale, con quitarVerde forzar: true después). La paleta va en 'vista' (RGB del mismo tamaño) o en una vista nueva «paleta». La vista NO cambia (aplicarCandidato). Si las capas tienen estrellas, la paleta también: no recombines estrellas después. También con capas LINEALES (esquema HOO v4.1E de Bernhard, 29 nov 2026): Hα y OIII (y SII) lineales y sin estrellas se normalizan en lineal al Hα (normalizar: p99 o difusa; factores en factores_normalizacion) y se mezclan HOO, HOO suave, HOO de Bernhard (G = 0,3·Hα + 0,7·OIII), SHO y SHO suave; la paleta queda LINEAL: aplicarCandidato y después estirarCandidatos una sola vez. Si SASpro trae Narrowband Normalization (Blanshan/Cranfield, la del esquema de Bernhard), añade sus candidatos NBN_HOO (y NBN_HOO_oiii en lineal, NBN_SHO con SII), en modo lineal o estirado según las capas; nbn_sas dice si está. En lineal cada candidato lleva sigue_lineal.",
+   "resumen": "NL2: compara paletas HOO, Foraxx bicolor, SHO, Foraxx clásica y Natural (con Hβ); no cambia la vista. Pasa todas las rayas que haya.",
    "params": {
     "type": "object",
     "properties": {
@@ -1033,6 +1033,7 @@
         "HOO_dinamica",
         "SHO",
         "Foraxx",
+        "Foraxx_bicolor",
         "Natural",
         "HSO",
         "SHO_suave"
@@ -1099,6 +1100,53 @@
     },
     "required": [
      "ha"
+    ]
+   }
+  },
+  {
+   "nombre": "oiiiColorCandidatos",
+   "fichero": "multicapa.py",
+   "nivel": "lectura",
+   "timeout_s": 600,
+   "paso": "no-lineal/02-lrgb-paleta.md",
+   "descripcion": "NL2 (vídeo de Seti Astro de NGC 7000, 3 dic 2026): color del OIII con máscara de OIII en una paleta HOO/SHO YA ESTIRADA. La capa OIII estirada (vista o fichero), suavizada (2–4 px) y con el cielo a 0, hace de máscara; una curva por canal anclada en el cielo de ese canal (no lo mueve) sube el azul +Δ en la mediana de la zona de OIII (por defecto +0,05/+0,10/+0,15) y la variante cian sube además el verde la mitad (+0,10/+0,05). Mide el azul ganado (−b* de Lab en la zona de OIII), el croma, el giro del tono (tope 90°: el turquesa pasa a azul) y que no acabe en violeta/magenta (tono ≥ 305°, típico si el OIII está dentro del Hα rosa; las dos cosas sólo si el color medio tiene croma ≥ 5, no en un OIII casi gris), el cambio del cielo (< 0,5 %), la fuga fuera de la máscara (≤ 10 %) y los recortes; recomienda el mayor que cumple. Se niega en lineal y si el OIII no es del mismo tamaño. Mejor sin estrellas (la máscara del OIII lleva sus estrellas). La vista NO cambia (aplicarCandidato).",
+   "resumen": "NL2: sube el azul (o el cian) del OIII con su propia máscara; no mueve el cielo; no cambia la vista.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "oiii": {
+      "type": "string",
+      "description": "Vista o fichero (ruta absoluta) de la capa OIII estirada, mono, alineada y del mismo tamaño (mejor sin estrellas)."
+     },
+     "vista": {
+      "type": "string",
+      "description": "Paleta estirada. Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa."
+     },
+     "azul": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Subidas del azul en la mediana de la zona de OIII (por defecto [0.05, 0.10, 0.15]); una que no cabe sin recortar sale en errores."
+     },
+     "cian": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Subidas del azul de la variante cian, con el verde a la mitad (por defecto [0.10]; [] = sin cian)."
+     },
+     "suavizar": {
+      "type": "number",
+      "description": "σ en px del suavizado de la máscara, de 1 a 6 (por defecto 3)."
+     },
+     "topes": {
+      "type": "object",
+      "description": "Cambiar topes: cielo_max_pct (0,5), fuga_max_pct (10), giro_max (90), violeta_desde (305), croma_tono_min (5: por debajo el color medio es casi gris y el tono no cuenta), altos_nuevos_max_pct (0,01), zona_min_pct (0,5)."
+     }
+    },
+    "required": [
+     "oiii"
     ]
    }
   },
