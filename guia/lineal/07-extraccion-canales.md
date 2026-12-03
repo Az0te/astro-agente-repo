@@ -35,12 +35,7 @@ Recortar a ≥ 0 **sólo al final** y vigilar sobre-restas (zonas negras) en se�
 
 **Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
-**Matriz medida frente a tabla (SASpro 2.1.2, dic 2026).** La tabla QE de arriba es la del sensor: no sabe nada del filtro real, de sus bandas ni de unos flats que no conserven la escala de cada canal. NBExtract de SASpro mide la matriz en la propia imagen: integra los espectros Gaia XP de las estrellas del campo en la banda de cada raya y ajusta cuánto deja pasar cada canal. Separa por mínimos cuadrados no negativos y mezcla con el canal bruto según Q (0 = bruto, 1 = separación completa; automático por el número de condición). Necesita la imagen resuelta y la librería Gaia XP local. En SASpro, `desmezclarDualBand` hace las dos separaciones y compara:
-- señal en ruidos de la capa débil (OIII, SII o Hβ), que es la que decide;
-- correlación entre las dos capas (binado 8×, sin estrellas): entre dos separaciones de la misma imagen, más alta = más mezcla sin separar;
-- reparto RGB de cada raya, tabla frente a medido: si casi coinciden (diferencia < 0,03), las dos separaciones son equivalentes.
-
-Recomienda NBExtract si calibró con Gaia XP, con 30 estrellas o más, sin perder más de un 20 % de señal en la capa débil y sin subir la correlación más de 0,05; si no, la tabla. Enseñar los valores de los dos y que elija el usuario.
+**Matriz medida frente a tabla (SASpro 2.1.2, dic 2026; cómo mide y qué compara, en el [detalle](../detalle/lineal-07-extraccion-canales.md#nbextract)).** La tabla QE de arriba es la del sensor y no sabe nada del filtro real ni de unos flats que no conserven la escala de cada canal; NBExtract de SASpro mide la matriz en la propia imagen con los espectros Gaia XP de las estrellas (necesita astrometría y la librería Gaia XP local). En SASpro, `desmezclarDualBand` hace las dos y compara la señal de la capa débil (la que decide), la correlación entre capas (más alta = más mezcla sin separar) y el reparto RGB de cada raya (diferencia < 0,03 = equivalentes). Recomienda NBExtract si calibró con Gaia XP, con 30 estrellas o más, sin perder más de un 20 % de señal en la capa débil y sin subir la correlación más de 0,05; si no, la tabla. Enseñar los valores de los dos y que elija el usuario.
 
 **Otros filtros dual band (S2O3, S2Hb).** La desmezcla lee el filtro de la palabra clave FILTER (o se le indica) y resuelve las dos rayas con la tabla QE de arriba por mínimos cuadrados. Con HaO3 da los mismos coeficientes de arriba:
 - S2O3: `SII = 1.3602·R − 0.0300·G − 0.0530·B` y `OIII = −0.1780·R + 0.8377·G + 0.4562·B`.

@@ -67,19 +67,11 @@ Flujo, en orden (sustituye lo que se indica en cada paso; lo demás, como siempr
 2. **Preprocesado y dos apilados** (Paso 4, [Cometas: dos apilados](../lineal/04-preprocesado.md#cometas)).
    - Sin calibración: corrección cosmética y debayer; el viñeteo lo quita el modelo de fondo. Apilado de **estrellas** alineado en las estrellas y del **cometa** en el núcleo (candidatos de método y rechazo, con previas); en los dos, comprobar que se registraron N de N fotogramas.
 3. **Cola iónica.** Cambia en minutos. Con sesiones largas, comparar todo (menos ruido, cola movida) con tramos cortos (cola nítida, más ruido), con previas.
-4. **Gradiente** (Paso 9 lineal), en los dos apilados.
-   - Muestras fuera de **toda** la trayectoria del cometa, no sólo de su posición final: en el apilado de estrellas el cometa queda como un borrón a lo largo de su recorrido.
-   - Por fotograma, antes de apilar, si el cometa estaba bajo. Enseñar el modelo quitado y comprobar que no lleva cola. Sin flats, debe llevarse también el viñeteo (comparar grados y RBF).
-5. **Color** (Paso 12 lineal).
-   - Se calibra en el apilado de estrellas (balance por estrellas; la fotométrica sólo si se pide) con blanco G2V o medio de estrellas: la luz del cometa es la del Sol reflejada, más las emisiones de la coma.
-   - Se pasa al apilado del cometa con las mismas ganancias por canal (salen de los mismos fotogramas) o con un ajuste lineal sobre la cabeza.
-   - **Nunca** se calibra con un fotograma suelto: el resto de la secuencia queda sin calibrar y cambia de color entre tomas.
+4. **Gradiente** (Paso 9 lineal), en los dos apilados: muestras fuera de **toda** la trayectoria del cometa, no sólo de su posición final (en el apilado de estrellas queda como un borrón a lo largo de su recorrido); por fotograma antes de apilar si estaba bajo. Enseñar el modelo quitado y comprobar que no lleva cola. Sin flats, debe llevarse también el viñeteo (comparar grados y RBF).
+5. **Color** (Paso 12 lineal). Se calibra en el apilado de estrellas (balance por estrellas; la fotométrica sólo si se pide) con blanco G2V o medio de estrellas (la luz del cometa es la del Sol reflejada, más las emisiones de la coma) y se pasa al del cometa con las mismas ganancias por canal (salen de los mismos fotogramas) o con un ajuste lineal sobre la cabeza. **Nunca** con un fotograma suelto: el resto de la secuencia queda sin calibrar y cambia de color entre tomas.
 6. **Estirado** (Paso 1 no lineal). Por pasadas (GHS al fallo), cometa y estrellas por separado. Núcleo con margen: no quemarlo.
 7. **Verde** (Paso 3 no lineal). El verde de la coma es emisión real del C2 y **no se quita**. SCNR o quitar verde, sólo en las estrellas o en el fondo, con máscara que deje fuera coma y cola.
-8. **Realce** (Paso 5 no lineal).
-   - Compresión multiescala del rango dinámico, de 5 y de 4 capas, con máscara de luminancia, para la coma interior y el núcleo.
-   - Contraste local (ecualización adaptativa del histograma, CLAHE) con límite de contraste alto y cantidad baja, para la estructura de la cola iónica.
-   - Larson-Sekanina (filtro rotacional) sólo como **variante de análisis**, con su nombre en la previa y en el dossier: inventa simetrías y nunca es la final.
+8. **Realce** (Paso 5 no lineal): compresión multiescala del rango dinámico, de 5 y de 4 capas, con máscara de luminancia, para la coma interior y el núcleo; contraste local (ecualización adaptativa del histograma, CLAHE) con límite de contraste alto y cantidad baja, para la cola iónica; Larson-Sekanina (filtro rotacional) sólo como **variante de análisis**, con su nombre en la previa y en el dossier: inventa simetrías y nunca es la final.
 9. **Estrellas y recombinación** (Pasos 8 y 9 no lineal). La capa de estrellas sale del apilado de estrellas, no de separar el del cometa. Se une con screen 1 − (1 − a)(1 − b) o con suma, comprobando el aporte de las estrellas: que se vean sin tapar la cola débil.
    - **Cielo final ~0,10** (Rafael, 28 nov 2026, Lemmon), no el fondo final 0,015–0,05 del Paso 5 no lineal: con el cielo oscuro se pierden la cola débil y el polvo del campo. `fondoCandidatos(tipo='cometa')` usa 0,10 (≤ 0,01 % de píxeles a 0 por canal); sin polvo ni cola débil que enseñar, se puede bajar. `exportarFinal` avisa por encima de 0,13 y por debajo de 0,06.
 10. **Dossier.** Qué apilado del cometa se eligió (método, rechazo, tramo de tiempo), que el verde de la coma es C2, cómo se calibró el color y, si se enseña, la variante Larson-Sekanina marcada como análisis.

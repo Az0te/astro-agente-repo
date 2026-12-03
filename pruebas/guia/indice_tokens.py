@@ -1,4 +1,5 @@
-"""Regenera el índice de tokens de guia/SKILL.md (fichas lineales y no lineales + su apartado del Anexo J).
+"""Regenera el índice de tokens de guia/SKILL.md (lo que se lee siempre y cada ficha lineal y no lineal) y avisa de las
+fichas que el chat de los programas cortaría.
 
 Uso (desde la raíz del repo):  python pruebas/guia/indice_tokens.py          (reescribe el índice)
                                 python pruebas/guia/indice_tokens.py --ver    (sólo enseña las cifras)
@@ -6,6 +7,11 @@ Uso (desde la raíz del repo):  python pruebas/guia/indice_tokens.py          (r
 Cuenta con tiktoken (cl100k_base) si está instalado; si no, caracteres / 3,5. Las dos son aproximadas: el tokenizador
 de cada modelo (Claude, Qwen…) da cifras algo distintas, pero sirven para repartir el contexto. Reescribe el bloque que
 va desde «## Índice» hasta la línea «**Cómo en cada programa».
+
+«Se lee siempre» = SKILL.md + el arranque del anexo del programa (I en Siril, K en SASpro), cortado como lo corta
+por_paso.guia_corta: hasta el segundo apartado «## ». Límite de ficha: MAX_FICHA de sas/herramientas/por_paso.py
+(lo que devuelve paso(), con la cabecera «=== guia/… ===»); avisa por encima del 95 %. Sale con código 1 si alguna
+ficha (o el anexo D, que carga paso('cometa')) pasa del límite.
 """
 import re
 import sys
@@ -14,7 +20,16 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[2]
 GUIA = RAIZ / "guia"
 SKILL = GUIA / "SKILL.md"
-J = GUIA / "anexos" / "J-pixinsight"
+ANEXOS = {"Siril": "anexos/I-siril.md", "SASpro": "anexos/K-saspro.md"}
+GRUPOS = {"cometa": ["anexos/D-flujos-por-tipo-objeto.md"]}   # como GRUPOS de por_paso.py
+
+
+def _max_ficha():
+    m = re.search(r"^MAX_FICHA\s*=\s*(\d+)", (RAIZ / "sas" / "herramientas" / "por_paso.py").read_text(encoding="utf-8"), re.M)
+    return int(m.group(1)) if m else 12000
+
+
+MAX_FICHA = _max_ficha()
 
 try:
     import tiktoken
@@ -55,61 +70,69 @@ FICHAS = {
 }
 
 
-def apartados_j(fase):
-    """{ 'lineal-01': tokens, … } partiendo el anexo J de la fase por sus anclas."""
-    texto = (J / f"{fase}.md").read_text(encoding="utf-8")
-    trozos = re.split(r'(?=<a id="(?:lineal|no-lineal)-\d\d"></a>)', texto)
-    r = {}
-    for t in trozos:
-        m = re.match(r'<a id="((?:lineal|no-lineal)-\d\d)"></a>', t)
-        if m:
-            r[m.group(1)] = tokens(t)
-    return r
+def leer(rel):
+    return (GUIA / rel).read_text(encoding="utf-8")
 
 
-def arranque_j():
-    texto = (GUIA / "anexos" / "J-pixinsight.md").read_text(encoding="utf-8")
-    ini = texto.find('<a id="arranque"></a>')
-    fin = texto.find("## Nombres neutros")
-    return tokens(texto[ini:fin if fin > 0 else None])
+def arranque(rel):
+    """Como por_paso.Pasos.guia_corta: el anexo hasta su segundo apartado «## »."""
+    t = leer(rel)
+    heads = [m.start() for m in re.finditer(r"^## ", t, re.M)]
+    return t[:heads[1]] if len(heads) >= 2 else t
+
+
+def largo_paso(rels):
+    """Caracteres que devuelve paso() para esas fichas (con la cabecera de cada una)."""
+    return sum(len(f"=== guia/{r} ===\n{leer(r)}\n") for r in rels)
+
+
+def avisos():
+    """[(nombre, caracteres)] de lo que paso() devolvería por encima del 95 % de MAX_FICHA."""
+    cargas = [(f"{f}/{b}.md", [f"{f}/{b}.md"]) for f in FICHAS for _, b in FICHAS[f]]
+    cargas += [(f"paso('{g}')", rels) for g, rels in GRUPOS.items()]
+    return [(n, largo_paso(rels)) for n, rels in cargas if largo_paso(rels) > 0.95 * MAX_FICHA]
 
 
 def bloque():
-    lineas = [f"## Índice (cargar sólo el paso en curso; tokens aproximados, contados con {CONTADOR}; «J» = su apartado del Anexo J)", ""]
-    lineas.append(f"**Se lee siempre:** SKILL.md ~{redondear(tokens(SKILL.read_text(encoding='utf-8')))} · arranque del "
-                  f"[Anexo J](anexos/J-pixinsight.md#arranque) ~{redondear(arranque_j())}. **Con 32k de contexto, no cargar más de "
-                  f"una ficha y su apartado de J a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.")
+    lineas = [f"## Índice (cargar sólo el paso en curso; tokens aproximados, contados con {CONTADOR})", ""]
+    sk = tokens(SKILL.read_text(encoding="utf-8"))
+    ar = {p: tokens(arranque(rel)) for p, rel in ANEXOS.items()}
+    lineas.append(f"**Se lee siempre:** SKILL.md ~{redondear(sk)} y el arranque del anexo del programa "
+                  f"([I](anexos/I-siril.md#arranque) ~{redondear(ar['Siril'])} en Siril, "
+                  f"[K](anexos/K-saspro.md#arranque) ~{redondear(ar['SASpro'])} en SASpro). **Con 32k de contexto, no "
+                  f"cargar más de una ficha y su apartado del anexo a la vez.** Cifras regeneradas con "
+                  f"`pruebas/guia/indice_tokens.py`.")
     lineas.append("")
     for fase, titulo in (("lineal", "Lineal"), ("no-lineal", "No lineal")):
-        aj = apartados_j(fase)
-        partes = []
-        for etiqueta, base in FICHAS[fase]:
-            n = tokens((GUIA / fase / f"{base}.md").read_text(encoding="utf-8"))
-            ancla = f"{fase}-{base[:2]}"
-            j = f" (J ~{redondear(aj[ancla])})" if ancla in aj else ""
-            partes.append(f"[{etiqueta}]({fase}/{base}.md) ~{redondear(n)}{j}")
+        partes = [f"[{etiqueta}]({fase}/{base}.md) ~{redondear(tokens(leer(f'{fase}/{base}.md')))}"
+                  for etiqueta, base in FICHAS[fase]]
         lineas.append(f"**{titulo}:** " + " · ".join(partes))
         lineas.append("")
     return "\n".join(lineas) + "\n"
 
 
-def main():
-    nuevo = bloque()
-    if "--ver" in sys.argv:
-        print(nuevo)
-        return
+def reescribir():
     s = SKILL.read_text(encoding="utf-8")
-    ini = s.index("## Índice")
-    fin = s.index("**Cómo en cada programa")
-    s2 = s[:ini] + nuevo + s[fin:]
+    s2 = s[: s.index("## Índice")] + bloque() + s[s.index("**Cómo en cada programa"):]
     if s2 != s:
-        SKILL.write_text(s2, encoding="utf-8")
-        # La línea «Se lee siempre» incluye el tamaño de SKILL.md, que acaba de cambiar: una pasada más lo estabiliza.
-        s3 = SKILL.read_text(encoding="utf-8")
-        s4 = s3[: s3.index("## Índice")] + bloque() + s3[s3.index("**Cómo en cada programa"):]
-        SKILL.write_text(s4, encoding="utf-8")
-    print(f"Índice regenerado ({CONTADOR})")
+        SKILL.write_text(s2, encoding="utf-8", newline="\r\n")
+        return True
+    return False
+
+
+def main():
+    if "--ver" not in sys.argv:
+        # La línea «Se lee siempre» incluye el tamaño de SKILL.md, que cambia al reescribirla: se repite hasta que no cambie.
+        for _ in range(4):
+            if not reescribir():
+                break
+        print(f"Índice regenerado ({CONTADOR})")
     print(bloque())
+    malos = False
+    for nombre, n in avisos():
+        malos |= n > MAX_FICHA
+        print(f"{'CORTADA' if n > MAX_FICHA else 'cerca del límite'}: {nombre} {n} car. (MAX_FICHA {MAX_FICHA})")
+    sys.exit(1 if malos else 0)
 
 
 if __name__ == "__main__":
