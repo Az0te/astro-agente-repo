@@ -648,18 +648,18 @@
    "nivel": "vista",
    "timeout_s": 600,
    "paso": "lineal/16-linearfit-continuo.md",
-   "descripcion": "Paso 16 lineal: nb − k·continuo[canal] − c en una vista nueva (nombre_CS), sobre las capas SIN estrellas, con k de medirContinuo (otro k se rechaza; nunca dos restas sobre la misma raya: se niega con una vista _CS). Mide los negativos antes de recortar (sobre-resta, máx. 0,5 %) y el brillo que conserva la emisión (mín. 80 %); lo que no cumple sale en no_cumple.",
+   "descripcion": "Paso 16 lineal: nb − k·continuo[canal] − c en una vista nueva (nombre_CS), con k de medirContinuo; en nebulosas sobre las capas SIN estrellas y en galaxias sobre las capas CON estrellas (las regiones HII lejanas son puntuales y el separador se las lleva; con sin_estrellas compara los nudos HII de las dos restas y la vista nueva es la mezcla: la resta con estrellas y, bajo las estrellas de la RGB, la sin estrellas, que quita los restos sin tocar los nudos; NO separarEstrellas sobre la emisión, que se los lleva) (otro k se rechaza; nunca dos restas sobre la misma raya: se niega con una vista _CS). Mide los negativos antes de recortar (sobre-resta, máx. 0,5 %) y el brillo que conserva la emisión (mín. 80 %); lo que no cumple sale en no_cumple.",
    "resumen": "Paso 16: resta el continuo a una capa de banda estrecha (vista nueva).",
    "params": {
     "type": "object",
     "properties": {
      "nb": {
       "type": "string",
-      "description": "Vista de banda estrecha SIN estrellas (mono)."
+      "description": "Vista de banda estrecha (mono): SIN estrellas en nebulosas, CON estrellas en galaxias."
      },
      "continuo": {
       "type": "string",
-      "description": "Vista de banda ancha SIN estrellas, alineada (la RGB o un canal mono)."
+      "description": "Vista de banda ancha alineada (la RGB o un canal mono), igual que nb: sin estrellas en nebulosas, con estrellas en galaxias."
      },
      "k": {
       "type": "number",
@@ -685,6 +685,30 @@
      "forzar": {
       "type": "boolean",
       "description": "Sólo si el usuario lo pide: un k que no viene de medirContinuo, restar otra vez una vista _CS o el OIII con el R."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa",
+       "cumulo",
+       "galaxia",
+       "nebulosa_oscura"
+      ],
+      "description": "Tipo de objeto. En galaxias la resta va con las capas CON estrellas (las regiones HII lejanas son puntuales y el separador de estrellas se las lleva); avisa si las capas parecen starless."
+     },
+     "sin_estrellas": {
+      "type": "object",
+      "properties": {
+       "nb": {
+        "type": "string",
+        "description": "Vista de la raya SIN estrellas."
+       },
+       "continuo": {
+        "type": "string",
+        "description": "Vista de la RGB SIN estrellas, alineada."
+       }
+      },
+      "description": "Opcional, para comparar: las mismas capas sin estrellas. Hace también la resta sin estrellas (sin guardarla) y devuelve comparacion_estrellas: nudos HII compactos de la resta con estrellas, cuánto de su flujo queda sin estrellas (mediana, p25, % perdidos con < 50 %) y cuál recomienda."
      }
     },
     "required": [
@@ -891,14 +915,14 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "lineal/10-combinacion-rgb-nb.md",
-   "descripcion": "Hα (y OIII) en el RGB YA ESTIRADO y sin estrellas, como «Combine Ha with RGB» del esquema HaRGB v2.2E de Bernhard: el RGB starless y el Hα starless, estirados cada uno con estirarCandidatos, se llevan al cielo del canal que reciben conservando su brillo y, en otra serie, se igualan también en el p99 y se mezclan R' = (1−k)·R + k·Hα a varias mezclas (0,5 / 0,7 / 0,85), con verde > 0 también en el verde (naranja del esquema, G = 0,3–0,7·Hα), por máximo max(R, Hα) y, con OIII, en verde y azul. Mide nebulosa ganada, ruido y dominante del cielo, R/G del objeto y saturación; recomienda. Se niega con el RGB o las capas lineales (para eso combinarCandidatos). La vista NO cambia (aplicarCandidato). Con la ruta de paleta pide motivo, como combinarCandidatos.",
-   "resumen": "HaRGB de Bernhard: Hα en el RGB ya estirado y sin estrellas; no cambia la vista.",
+   "descripcion": "Hα (y OIII) en el RGB YA ESTIRADO y sin estrellas, como «Combine Ha with RGB» del esquema HaRGB v2.2E de Bernhard: el RGB starless y el Hα starless, estirados cada uno con estirarCandidatos, se llevan al cielo del canal que reciben conservando su brillo y, en otra serie, se igualan también en el p99 y se mezclan R' = (1−k)·R + k·Hα a varias mezclas (0,5 / 0,7 / 0,85), con verde > 0 también en el verde (naranja del esquema, G = 0,3–0,7·Hα), por máximo max(R, Hα) y, con OIII, en verde y azul. Mide nebulosa ganada, ruido y dominante del cielo, R/G del objeto y saturación; recomienda. Se niega con el RGB o las capas lineales (para eso combinarCandidatos). La vista NO cambia (aplicarCandidato). Con la ruta de paleta pide motivo, como combinarCandidatos. Modo pantalla (3 dic 2026, vídeo de Seti Astro de M31): la emisión sin continuo y estirada (paleta, HOO o Hα) en screen sobre el RGB, con los negros de la capa recortados (búsqueda binaria) hasta que el cielo sube como mucho tope_cielo % (1 %) y el croma ×1 / ×1,5 / ×2; mide nebulosa ganada, subida del cielo, ruido, R/G y tono del objeto (aviso si la galaxia gira de color).",
+   "resumen": "HaRGB de Bernhard y emisión en pantalla sobre el RGB estirado; no cambia la vista.",
    "params": {
     "type": "object",
     "properties": {
      "ha": {
       "type": "string",
-      "description": "Vista de la capa Hα ESTIRADA y sin estrellas (alineada)."
+      "description": "Vista de la capa Hα ESTIRADA y sin estrellas (alineada). Opcional con 'paleta'."
      },
      "oiii": {
       "type": "string",
@@ -949,11 +973,28 @@
        "p99"
       ],
       "description": "Cómo se ajusta el Hα al rojo: «cielo» sólo iguala el cielo y conserva el brillo del Hα (sube la nebulosa); «p99» lo iguala también en el p99 (apenas sube la nebulosa, baja el ruido); «ambos» (por defecto) saca las dos series."
+     },
+     "pantalla": {
+      "type": "boolean",
+      "description": "Añadir los candidatos en modo pantalla (screen) 1 − (1 − RGB)(1 − capa) con los negros recortados y el croma subido. Por defecto sí en galaxias o con 'paleta'."
+     },
+     "paleta": {
+      "type": "string",
+      "description": "La HOO/paleta en color SIN continuo, sin estrellas y ESTIRADA (alineada) para ponerla en pantalla, como en el vídeo de M31 de Seti Astro. Sin 'ha', sólo pantalla."
+     },
+     "cromas": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Factores de croma de la capa en pantalla (por defecto 1 / 1,5 / 2: el screen lava el color)."
+     },
+     "tope_cielo": {
+      "type": "number",
+      "description": "Cuánto puede subir el cielo (%) con la pantalla: los negros de la capa se recortan hasta cumplirlo (por defecto 1)."
      }
     },
-    "required": [
-     "ha"
-    ]
+    "required": []
    }
   },
   {

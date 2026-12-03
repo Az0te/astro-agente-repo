@@ -28,7 +28,7 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | L13 Deconvolución completa | **`deconvolucionCandidatos(correct_only: false)`** sobre la versión ya corregida y calibrada → `aplicarCandidato` con el recomendado (o ninguno, si no gana a no hacer nada). En la RGB y en cada capa de banda estrecha |
 | L14 Ruido suave | **`ruidoCandidatos(fuerzas: [0.2, 0.3], nxt_fuerzas: [0.2, 0.3], dobles: [])`** antes de separar estrellas, solo si la capa es ruidosa (RGB corta, p. ej. ≤ 30 min por canal) → `aplicarCandidato`; la pasada principal es la de L15 sobre la starless. Nunca antes de la deconvolución |
 | L15 Estrellas | `separarEstrellas` (StarNet, DarkStar o SyQon; `syqon_cli` = SyQon Axiom Mini de SyQon Studio, solo estirada) |
-| L16 Continuo | Con `combinarCandidatos` (L10) el continuo se mide dentro, en las estrellas: no hace falta otro paso. Con capas separadas (HOO, paleta): `medirContinuo` con las capas **con** estrellas → `restarContinuo` en las starless |
+| L16 Continuo | Con `combinarCandidatos` (L10) el continuo se mide dentro, en las estrellas: no hace falta otro paso. Con capas separadas (HOO, paleta): `medirContinuo` con las capas **con** estrellas → `restarContinuo` en las starless; **en galaxias** con las capas con estrellas (`tipo: "galaxia"`; `sin_estrellas: {nb, continuo}` compara los nudos HII compactos y abre la mezcla, que quita los restos; no `separarEstrellas` sobre la emisión, que se lleva los nudos). En NO lineal, la emisión en pantalla sobre el RGB: `combinarEstiradoCandidatos(paleta: <HOO sin continuo estirada>, vista: <RGB estirada>, tipo: "galaxia")` (negros recortados hasta +1 % de cielo, croma ×1 / ×1,5 / ×2) |
 | NL1 Estirado | **`estirarCandidatos`** (estadístico, GHS y MTF propio) → `aplicarCandidato` |
 | NL2 Paletas | **`paletasCandidatos`** (capas estiradas; pasa ha, oiii, sii y hb: la Natural usa las cuatro. Con capas lineales sin estrellas, mezcla lineal normalizada para estirar una vez: [receta HOO](#flujos-bernhard)) → `aplicarCandidato`. Con sólo Hα y OIII entra la **Foraxx bicolor dinámica** (`Foraxx_bicolor`); con SII, la **Foraxx clásica dinámica** (la de PixInsight y del Perfect Palette Picker; antes del 3 dic era fija) |
 | NL2 Color del OIII (opcional) | **`oiiiColorCandidatos(oiii: <OIII estirada, vista o fichero>, vista: <paleta estirada>)`** → `aplicarCandidato`. Máscara = OIII suavizado 3 px con el cielo a 0; curva anclada en el cielo de cada canal: azul +0,05/+0,10/+0,15 en la mediana de la zona de OIII y cian +0,10 (verde +0,05). Topes: cielo < 0,5 %, fuga ≤ 10 %, giro ≤ 90° y sin acabar en violeta (tono ≥ 305°), sin recortes; recomienda el mayor que cumple. En lineal se niega |
@@ -183,7 +183,7 @@ Ramas Hα y OIII, en lineal y cada una por su lado:
 
 1. `gradienteCandidatos` → `deconvolucionCandidatos` → `medirContinuo` **con estrellas** (Hα frente al canal R de la RGB,
    OIII frente al G) → `separarEstrellas` (estrellas fuera) → `ruidoCandidatos` (0,3–0,5).
-2. `restarContinuo` en las capas starless con el factor medido (OIII con canal G). Si hace falta una vista mono de R o G
+2. `restarContinuo` en las capas starless con el factor medido (OIII con canal G); en una galaxia, con las capas con estrellas (`tipo: "galaxia"`). Si hace falta una vista mono de R o G
    de la RGB: `pixelMath`.
 
 Mezcla HOO en lineal y un solo estirado (*Guía:* se estira cada capa y la paleta se compone estirada):

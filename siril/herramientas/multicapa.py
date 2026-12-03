@@ -920,12 +920,17 @@ def combinarRGB(siril, r, g, b):
     return res
 
 
-def restarContinuo(siril, nb, continuo, canal=None, carpeta=None, nombre=None, forzar=False):
+def restarContinuo(siril, nb, continuo, canal=None, carpeta=None, nombre=None, forzar=False, tipo=None,
+                   sin_estrellas=None):
     """Paso 16 lineal: banda estrecha sin continuo, NB_CS = NB − k·(canal − su cielo), con k medido por fotometría de
     apertura de las MISMAS estrellas en las dos capas (las estrellas son continuo puro: en la banda estrecha salen
     recortadas por el filtro en la proporción k). Guarda un FITS nuevo (…_CS); la imagen cargada no cambia.
     27 nov 2026 (Rafael activó ContinuumSubtraction de Siril, GPL): escrito desde cero con la misma medida de estrellas que
-    combinarCandidatos (_flujos_estrellas), no con el método de ese script. Como medirContinuo + restarContinuo de PI."""
+    combinarCandidatos (_flujos_estrellas), no con el método de ese script. Como medirContinuo + restarContinuo de PI.
+    Las dos capas CON estrellas: en galaxias es además lo que hay que hacer (3 dic 2026, vídeo de Seti Astro de M31: las
+    regiones HII lejanas son puntuales y el separador de estrellas se las lleva). sin_estrellas = {"nb": fichero,
+    "continuo": fichero}: resta también las capas sin estrellas con el mismo k (sin guardarla) y compara los nudos HII
+    compactos (nudos_hii.py): comparacion_estrellas."""
     f_nb, f_bb = H._ruta(nb, "nb"), H._ruta(continuo, "continuo")
     if re.search(r"_cs\b|_cs_|sin_?continuo", f_nb.stem, re.I) and not forzar:
         raise RuntimeError(f"{f_nb.name} ya parece sin continuo (_CS): nunca dos restas. forzar=true sólo si no lo es.")
@@ -956,6 +961,24 @@ def restarContinuo(siril, nb, continuo, canal=None, carpeta=None, nombre=None, f
     disp = 1.4826 * float(np.median(np.abs(q - k))) / max(k, 1e-12)
     cielo_b = float(np.median(b[::4, ::4]))
     out = n - np.float32(k) * (b - np.float32(cielo_b))
+    comparacion = None
+    if sin_estrellas:
+        import nudos_hii as NH
+        if not isinstance(sin_estrellas, dict) or not sin_estrellas.get("nb") or not sin_estrellas.get("continuo"):
+            raise ValueError('sin_estrellas = {"nb": fichero de la raya sin estrellas, "continuo": fichero de la RGB sin '
+                             'estrellas}.')
+        s_nb = P._leer_fichero(siril, H._ruta(sin_estrellas["nb"], "nb sin estrellas"), info)
+        s_bb = P._leer_fichero(siril, H._ruta(sin_estrellas["continuo"], "continuo sin estrellas"), info)
+        ns = (s_nb.mean(axis=0) if s_nb.shape[0] > 1 else s_nb[0]).astype(np.float32)
+        bs = (s_bb[canal] if s_bb.shape[0] == 3 else s_bb[0]).astype(np.float32)
+        if ns.shape != n.shape or bs.shape != n.shape:
+            raise RuntimeError("Las capas sin estrellas tienen que medir lo mismo que las otras (mismo recorte y alineado).")
+        cs_sin = ns - np.float32(k) * (bs - np.float32(float(np.median(bs[::4, ::4]))))
+        comparacion = NH.comparar(out, cs_sin, np.float32(k) * (b - np.float32(cielo_b)), cont_bruto=b)
+        comparacion = {a: (_r(v, 1) if isinstance(v, float) else v) for a, v in comparacion.items()}
+        out, pct_m = NH.mezcla(out, cs_sin, b, bs)
+        comparacion["mezcla_mascara_estrellas_pct"] = _r(pct_m, 2)
+        comparacion["fichero_es"] = "mezcla: con estrellas; bajo las estrellas de la RGB, la resta sin estrellas"
     L = n[::4, ::4]
     sig = 1.4826 * float(np.median(np.abs(L - np.median(L))))
     senal = (n - float(np.median(L))) > 5 * max(sig, 1e-12)
@@ -993,11 +1016,104 @@ def restarContinuo(siril, nb, continuo, canal=None, carpeta=None, nombre=None, f
     if retenida is not None and retenida < 40:
         avisos.append(f"sólo queda el {_r(retenida, 0)} % de la señal: casi todo era continuo (¿objeto de reflexión o "
                       "galaxia?)")
+    if comparacion is not None:
+        r["comparacion_estrellas"] = comparacion
+    galaxia = "galax" in str(tipo or "").lower()
+    if galaxia and re.search(r"starless|sin_?estrellas", f"{f_nb.stem} {f_bb.stem}", re.I) and not sin_estrellas:
+        avisos.append("Galaxia restada con capas SIN estrellas: el separador de estrellas se lleva las regiones HII "
+                      "puntuales. Resta con las capas CON estrellas (o compara con sin_estrellas).")
+    if galaxia or comparacion is not None:
+        r["siguiente"] = "Con sin_estrellas, la vista es la MEZCLA: la resta con estrellas y, bajo las estrellas de la RGB (con − sin estrellas > 3σ, crecida 2 px), la resta sin estrellas; quita los restos de estrellas sin tocar los nudos HII. NO pases separarEstrellas por la emisión: en la prueba de M31 (3 dic 2026) se llevaba el 99–100 % de los nudos compactos. Sin sin_estrellas quedan restos donde k no es exacto: repite con sin_estrellas para la mezcla."
     if avisos:
         r["avisos"] = avisos
     return r
 
 
+def combinarEstiradoCandidatos(siril, ha=None, oiii=None, paleta=None, cromas=(1.0, 1.5, 2.0), tope_cielo=1.0,
+                               ruido_max=1.25, tipo=None, motivo=None, forzar=False):
+    """Emisión en modo pantalla sobre el RGB YA estirado y sin estrellas (la imagen cargada), 3 dic 2026, vídeo de Seti
+    Astro de M31 (19:31–21:34): la paleta sin continuo y estirada (fichero 'paleta') o, con capas mono, HOO (R = Hα,
+    G = B = OIII) o Hα en el rojo, con los negros recortados hasta que el cielo sube como mucho tope_cielo % y el croma
+    ×cromas (el screen lava el color). Mide nebulosa ganada, cielo, ruido, R/G y tono del objeto (aviso si gira al
+    naranja, como Foraxx en la galaxia del vídeo). La imagen no cambia: aplicarCandidato(id)."""
+    import pantalla_nb as PN
+    _negar_inyeccion(motivo, forzar, tipo)
+    info = H._info(siril)
+    crudo = P._crudo(siril)
+    p = P._pantalla(crudo, info)
+    if p.shape[0] != 3:
+        raise RuntimeError("La imagen cargada tiene que ser el RGB en color, estirado y sin estrellas.")
+    if P._lineal(p[:, ::8, ::8]):
+        raise RuntimeError("El RGB cargado parece lineal: estíralo antes (en lineal se usa combinarCandidatos).")
+    if not paleta and not ha:
+        raise ValueError("Falta la emisión: paleta (fichero en color, sin continuo y estirada) o ha (y oiii).")
+    Pal = Ha = O = None
+    if paleta:
+        a = P._leer_fichero(siril, H._ruta(paleta, "paleta"), info)
+        if a.shape[1:] != p.shape[1:]:
+            raise RuntimeError(f"La paleta mide {a.shape[2]}×{a.shape[1]} y la imagen {p.shape[2]}×{p.shape[1]}: "
+                               "alinéalas antes.")
+        Pal = a if info["top_down"] else a[:, ::-1, :]
+    else:
+        Ha = P._canal_fichero(siril, ha, info, "ha")
+        O = P._canal_fichero(siril, oiii, info, "oiii") if oiii else None
+    for nom, x in (("La paleta", Pal), ("El Hα", Ha), ("El OIII", O)):
+        if x is not None and P._lineal((x if x.ndim == 3 else x[None])[:, ::8, ::8]):
+            raise RuntimeError(f"{nom} parece lineal: estíralo antes (va en pantalla sobre el RGB estirado).")
+    z = P._zonas(p)
+    cielo_px, obj_px = z["cielo_px"], z["obj_px"]
+    capa = PN.capa_emision(Ha, O, Pal)
+    que = "paleta" if Pal is not None else ("HOO" if O is not None else "Hα")
+    negro, sube_b, sube_0 = PN.negro_para_cielo(p, capa, cielo_px, float(tope_cielo))
+    huella = P._huella(crudo)
+    grupo = "pantalla"
+    P._limpiar_grupo(grupo)
+    # Cada croma con su negro: con más croma el ruido del cielo de la capa se separa por canales y el recorte a 0 sube su
+    # media (con el negro del ×1 el cielo subía 1,1–1,2 % en la prueba sintética, 3 dic 2026).
+    negros = {float(s): (PN.negro_para_cielo(p, capa, cielo_px, float(tope_cielo), s=float(s))[0]
+                         if abs(float(s) - 1.0) > 1e-6 else negro) for s in cromas}
+    r = {"emision": que, "negro": _r(negro, 4), "cielo_sube_sin_recorte_pct": _r(sube_0, 2),
+         "cielo_sube_con_negro_pct": _r(sube_b, 2), "tope_cielo_pct": float(tope_cielo),
+         "negro_por_croma": {f"{s:g}": _r(b, 4) for s, b in negros.items()}, "candidatos": [], "errores": []}
+    lista = [(f"Pantalla de la {que} sin recortar negros (como sale)", 0.0, 1.0)] if negro > 0 else []
+    lista += [(f"Pantalla de la {que}, negros en {b:.3f}, croma ×{s:g}", b, s) for s, b in negros.items()]
+    topes = {"cielo_max_pct": float(tope_cielo)}
+    for n, (nombre, b, s) in enumerate(lista, 1):
+        t0 = time.perf_counter()
+        try:
+            q = PN.hacer(p, capa, b, s)
+            m = {k: _r(v, 3) for k, v in PN.medir(p, q, cielo_px, obj_px).items()}
+            fal = PN.no_cumple(m, ruido_max, topes)
+            x = q if info["top_down"] else q[:, ::-1, :]
+            res = P._a_siril(x, crudo.dtype).reshape(crudo.shape)
+            texto = f"pantalla {que} negro {b:.4f} croma {s:g}"
+            cid = P._guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella,
+                                                       "metricas": m})
+            c = {"id": cid, "metodo": nombre, "comando": texto, "metricas": m, "no_cumple": fal, "negro": _r(b, 4),
+                 "croma": s, "segundos": _r(time.perf_counter() - t0, 1)}
+            av = PN.aviso_tono(m, topes)
+            if av:
+                c["aviso"] = av
+            r["candidatos"].append(c)
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    mejor = PN.elegir(r["candidatos"])
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: la nebulosa gana un {mm['nebulosa_roja_ganada_pct']} % en rojo y un "
+                       f"{mm['nebulosa_azul_ganada_pct']} % en azul, cielo +{mm['cielo_sube_pct']} %, ruido "
+                       f"×{mm['ruido_cielo_x']}. El croma es estética: mira la galería.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = "Ninguna cumple o ninguna aporta (≥ 5 % de nebulosa): ver no_cumple; sigue con el RGB tal cual."
+    r["leyenda"] = PN.LEYENDA + " La imagen NO ha cambiado: aplicarCandidato(id)."
+    P._asegurar_restaurado(siril, crudo, huella, r)
+    P._galeria(r, info, p, "diferencia")
+    return r
+
+
 LISTA_MULTICAPA = {"restarContinuo": restarContinuo, "alinearMasters": alinearMasters, "revisarRecorte": revisarRecorte,
                    "desmezclarDualBand": desmezclarDualBand, "unirCapas": unirCapas,
-                   "combinarCandidatos": combinarCandidatos, "combinarRGB": combinarRGB}
+                   "combinarCandidatos": combinarCandidatos, "combinarRGB": combinarRGB,
+                   "combinarEstiradoCandidatos": combinarEstiradoCandidatos}

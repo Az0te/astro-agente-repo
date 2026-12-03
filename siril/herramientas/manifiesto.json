@@ -1938,7 +1938,7 @@
    "nivel": "copias",
    "timeout_s": 600,
    "paso": "lineal/16-linearfit-continuo.md",
-   "descripcion": "Paso 16 lineal: banda estrecha SIN continuo, NB_CS = NB − k·(canal − su cielo), con k medido por fotometría de apertura de las mismas estrellas en la banda estrecha y en el canal de la RGB (R para Hα, G para OIII: se deduce del nombre). Las dos capas LINEALES, alineadas y CON estrellas (antes de separarEstrellas): se niega con menos de 100 estrellas medibles y con una capa que ya es _CS (nunca dos restas). Guarda un FITS nuevo <nb>_CS.fit; la imagen cargada no cambia. Devuelve k, su dispersión, emision_retenida_pct y negativos_pct, con avisos si k es poco fiable o casi todo era continuo.",
+   "descripcion": "Paso 16 lineal: banda estrecha SIN continuo, NB_CS = NB − k·(canal − su cielo), con k medido por fotometría de apertura de las mismas estrellas en la banda estrecha y en el canal de la RGB (R para Hα, G para OIII: se deduce del nombre). Las dos capas LINEALES, alineadas y CON estrellas (antes de separarEstrellas; en galaxias es lo que toca: las regiones HII lejanas son puntuales y el separador se las lleva; los restos de estrellas se quitan con sin_estrellas, no con separarEstrellas sobre la emisión, que se lleva los nudos): se niega con menos de 100 estrellas medibles y con una capa que ya es _CS (nunca dos restas). Guarda un FITS nuevo <nb>_CS.fit; la imagen cargada no cambia. Devuelve k, su dispersión, emision_retenida_pct y negativos_pct, con avisos si k es poco fiable o casi todo era continuo. sin_estrellas compara con la resta de las capas sin estrellas (nudos HII compactos) y guarda la mezcla: la resta con estrellas y, bajo las estrellas de la RGB, la sin estrellas.",
    "resumen": "Paso 16: banda estrecha menos continuo (k por estrellas); FITS nuevo _CS, no cambia la imagen.",
    "params": {
     "type": "object",
@@ -1971,6 +1971,30 @@
      "forzar": {
       "type": "boolean",
       "description": "Seguir con menos de 100 estrellas o con una capa que parece _CS. Solo si el usuario lo pide."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa",
+       "cumulo",
+       "galaxia",
+       "nebulosa_oscura"
+      ],
+      "description": "Tipo de objeto. En galaxias la resta va con las capas CON estrellas (las regiones HII lejanas son puntuales y el separador de estrellas se las lleva); avisa si las capas parecen starless."
+     },
+     "sin_estrellas": {
+      "type": "object",
+      "properties": {
+       "nb": {
+        "type": "string",
+        "description": "Fichero de la raya SIN estrellas."
+       },
+       "continuo": {
+        "type": "string",
+        "description": "Fichero de la RGB SIN estrellas, alineada."
+       }
+      },
+      "description": "Opcional, para comparar: las mismas capas sin estrellas. Hace también la resta sin estrellas (sin guardarla) y devuelve comparacion_estrellas: nudos HII compactos de la resta con estrellas, cuánto de su flujo queda sin estrellas (mediana, p25, % perdidos con < 50 %) y cuál recomienda."
      }
     },
     "required": [
@@ -2054,6 +2078,66 @@
     "required": [
      "ha"
     ]
+   }
+  },
+  {
+   "nombre": "combinarEstiradoCandidatos",
+   "fichero": "multicapa.py",
+   "nivel": "lectura",
+   "timeout_s": 1200,
+   "paso": "lineal/10-combinacion-rgb-nb.md",
+   "descripcion": "Con el RGB YA ESTIRADO y sin estrellas cargado: la emisión sin continuo, sin estrellas y estirada (fichero 'paleta' en color, o 'ha' y 'oiii' mono → HOO o Hα en el rojo) en modo pantalla, 1 − (1 − RGB)(1 − capa), como en el vídeo de M31 de Seti Astro (3 dic 2026). Los negros de la capa se recortan (búsqueda binaria, el mismo punto en los tres canales) hasta que el cielo sube como mucho tope_cielo % (1 %), y el croma de la capa se sube ×1 / ×1,5 / ×2 (el screen lava el color); sale también la pantalla sin recortar para ver la diferencia. Mide nebulosa ganada en rojo y azul, subida y ruido del cielo, R/G del objeto, tono y croma del objeto (aviso si gira > 30°, p. ej. una galaxia que se vuelve naranja) y píxeles recortados; recomienda. Se niega con el RGB o la capa lineales. La imagen no cambia: aplicarCandidato(id).",
+   "resumen": "Emisión en pantalla sobre el RGB estirado (negros recortados y croma); aplicarCandidato(id).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "paleta": {
+      "type": "string",
+      "description": "Fichero de la paleta/HOO en color sin continuo, sin estrellas y estirada, alineada con la imagen."
+     },
+     "ha": {
+      "type": "string",
+      "description": "Fichero Hα sin continuo, sin estrellas y estirado (si no hay paleta)."
+     },
+     "oiii": {
+      "type": "string",
+      "description": "Fichero OIII igual (opcional: con él, HOO)."
+     },
+     "cromas": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Factores de croma de la capa en pantalla (por defecto 1 / 1,5 / 2: el screen lava el color)."
+     },
+     "tope_cielo": {
+      "type": "number",
+      "description": "Cuánto puede subir el cielo (%) con la pantalla: los negros de la capa se recortan hasta cumplirlo (por defecto 1)."
+     },
+     "ruido_max": {
+      "type": "number",
+      "description": "Cuánto puede subir el ruido del cielo (por defecto ×1,25)."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": [
+       "nebulosa",
+       "cumulo",
+       "galaxia",
+       "nebulosa_oscura"
+      ],
+      "description": "Tipo de objeto (en galaxias no se aplica la ruta de paleta)."
+     },
+     "motivo": {
+      "type": "string",
+      "description": "Por qué se mete la emisión en el RGB aunque toque paleta."
+     },
+     "forzar": {
+      "type": "boolean",
+      "description": "Saltar la negativa de la ruta de paleta."
+     }
+    },
+    "required": []
    }
   },
   {
