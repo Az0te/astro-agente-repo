@@ -577,6 +577,13 @@ def abrirImagen(siril, fichero):
         MASTERS_ABIERTOS[_clave(original)] = os.path.normpath(str(original))
         MASTERS_ABIERTOS[_clave(p)] = os.path.normpath(str(original))   # el FITS propio de un XISF es el mismo master
     _avisar_pasos("_al_abrir", original)
+    try:                                        # un master de otro trabajo: la alineación anterior deja de contar
+        import multicapa
+        aviso_al = multicapa.olvidar_si_ajeno(str(original))
+        if aviso_al:
+            r["alineacion"] = aviso_al
+    except Exception:
+        pass
     return r
 
 

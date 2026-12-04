@@ -708,6 +708,11 @@ def abrirImagen(ctx, fichero):
     doc = dm.open_path(str(p))
     if doc is None:
         raise RuntimeError(f"SASpro no ha podido abrir {p}")
+    try:                                # un master de otro trabajo: la alineación anterior deja de contar (4 dic 2026)
+        import multicapa
+        aviso_al = multicapa.olvidar_si_ajeno(str(p))
+    except Exception:
+        aviso_al = None
     try:
         ctx.activate_view(getattr(doc, "uid", None) or _nombre(doc))
     except Exception:
@@ -720,6 +725,8 @@ def abrirImagen(ctx, fichero):
         r["pantalla"] = _pantalla(ctx, doc, estirado=lineal)
     except Exception as e:
         r["pantalla"] = {"aviso": str(e)}
+    if aviso_al:
+        r["alineacion"] = aviso_al
     return r
 
 
@@ -914,7 +921,15 @@ def _mensaje_falta_inyeccion(llamada):
             "(aplicarCandidato) y exporta después. forzar: true sólo si el usuario quiere el RGB solo.")
 
 
-def _falta_inyeccion():
+def _falta_inyeccion(fuentes=None):
+    """fuentes: de dónde sale la imagen que se exporta; si no sale de la última alineación (otro objeto), no hay nada
+    que inyectar (M31, 4 dic 2026: la ruta de paleta de IC 1805 frenó la exportación de una galaxia RGB)."""
+    try:
+        import multicapa
+        if fuentes is not None and multicapa.procede_de_alineados(fuentes) is False:
+            return False
+    except Exception:
+        pass
     ancha, estrecha = _alineados_por_tipo()
     try:                                      # o por los tiempos y filtros de la cabecera (ruta.py; nombres sin FILTER-)
         import multicapa
@@ -1029,7 +1044,12 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
                            "(estirarEstrellas) y únelas a la starless con recombinarEstrellas antes de exportar; si no, el "
                            "final sale sin estrellas (con huecos donde estaban). forzar: true sólo si el usuario pide una "
                            "versión sin estrellas.")
-    if _falta_inyeccion() and not forzar:
+    try:
+        import multicapa as _mc
+        _fuentes = [_mc._fuente(ctx, d), _nombre(d)]
+    except Exception:
+        _fuentes = None
+    if _falta_inyeccion(_fuentes) and not forzar:
         raise RuntimeError(_mensaje_falta_inyeccion("combinarCandidatos(ha=<capa Hα estirada>, oiii=<capa OIII estirada>, vista=<la RGB, ya estirada y con sus estrellas>)"))
     aviso_color = _control_color(_p(d.image), forzar)
     fich = _meta(d).get("file_path")

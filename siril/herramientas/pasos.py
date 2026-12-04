@@ -5657,7 +5657,15 @@ def _alineados_por_tipo():
     return ancha, estrecha
 
 
-def _falta_inyeccion():
+def _falta_inyeccion(fuentes=None):
+    """fuentes: de dónde sale la imagen que se exporta; si no sale de la última alineación (otro objeto), no hay nada
+    que inyectar (M31, 4 dic 2026: la ruta de paleta de IC 1805 frenó la exportación de una galaxia RGB)."""
+    try:
+        import multicapa
+        if fuentes is not None and multicapa.procede_de_alineados(fuentes) is False:
+            return False
+    except Exception:
+        pass
     ancha, estrecha = _alineados_por_tipo()
     try:                                      # o por los tiempos y filtros de la cabecera (ruta.py; nombres sin FILTER-)
         import multicapa
@@ -5806,7 +5814,11 @@ def _antes_exportar(k):
                            + "Un aviso de color no se arregla cambiando de versión: si el color es el buscado, exporta la "
                            "misma imagen otra vez (el aviso frena una sola vez). forzar: true sólo si el usuario pide una "
                            "versión sin estrellas.")
-    if _falta_inyeccion() and not k.get("forzar"):
+    try:
+        _fuentes = [_ACTUAL["siril"].get_image_filename()]
+    except Exception:
+        _fuentes = None
+    if _falta_inyeccion(_fuentes) and not k.get("forzar"):
         raise RuntimeError(_mensaje_falta_inyeccion("combinarCandidatos(ha=<fichero de la capa Hα estirada>, oiii=<fichero de la capa OIII estirada>), con la RGB estirada cargada"))
     if _ENTREGA["estrellas_sueltas"] and not k.get("forzar"):
         raise RuntimeError("Hay una capa de estrellas separada sin recombinar: estírala y únela a la starless con "

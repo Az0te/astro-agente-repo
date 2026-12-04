@@ -799,11 +799,74 @@ def _rgb_banda_ancha():
     return None
 
 
-def ruta_paso10():
-    """Ruta del Paso 10 anotada por alinearMasters (ruta.py) en las últimas 24 h, o None."""
+# 4 dic 2026 (M31 con Qwen4 en SASpro): exportarFinal se negó con la «ruta de paleta» que había dejado el alineado de
+# IC 1805 tres horas antes, y el modelo volvió al Paso 7 con el master de M31. La alineación y su ruta sólo cuentan para
+# imágenes que salen de esos masters (procedencia, nombre o prefijo del objeto), y se olvidan al abrir un master ajeno.
+def _clave_proc(t):
+    """Nombre sin mayúsculas, separadores, tiempos (55x300s) ni sufijos de alineado o de capa."""
+    t = re.sub(r"_?(alin(_rec)?|rec|starless|estrellas|stars|estirad[oa]|lineal)(?=_|$)", "", str(t).lower())
+    t = re.sub(r"\d+x\d+(\.\d+)?s", "", t)
+    return re.sub(r"[^a-z0-9]", "", t)
+
+
+def _prefijo_objeto(alineados):
+    """Prefijo común de los masters alineados (el objeto: «ic1805» de ic_1805_ha…, ic1805_r…), o '' si no lo hay."""
+    import os
+    c = [_clave_proc(a) for a in alineados if a]
+    p = os.path.commonprefix(c) if len(c) > 1 else ""
+    return p if len(p) >= 3 else ""
+
+
+def procede_de_alineados(fuentes, e=None):
+    """True si alguna de las fuentes (vistas o ficheros) sale de la última alineación; False si no; None si no la hay."""
+    e = e if e is not None else _estado()
+    al = e.get("alineados") or []
+    if not al:
+        return None
+    raices = set()
+    for f in fuentes or []:
+        if f:
+            raices |= _raices(f, e)
+    if any(a in r for r in raices for a in al):
+        return True
+    claves = {_clave_proc(r) for r in raices}
+    if any(len(_clave_proc(a)) >= 4 and any(_clave_proc(a) in c for c in claves) for a in al):
+        return True
+    pre = _prefijo_objeto(al)
+    return bool(pre and any(c.startswith(pre) for c in claves))
+
+
+def ruta_paso10(fuentes=None):
+    """Ruta del Paso 10 anotada por alinearMasters (ruta.py) en las últimas 24 h, o None. Con fuentes, None también si
+    la imagen no sale de los masters de esa alineación (otro objeto u otro trabajo)."""
     import time as _t
-    ru = _estado().get("ruta_paso10")
-    return ru if isinstance(ru, dict) and _t.time() - float(ru.get("t") or 0) < 86400 else None
+    e = _estado()
+    ru = e.get("ruta_paso10")
+    if not (isinstance(ru, dict) and _t.time() - float(ru.get("t") or 0) < 86400):
+        return None
+    if fuentes is not None and procede_de_alineados(fuentes, e) is False:
+        return None
+    return ru
+
+
+def olvidar_si_ajeno(fichero):
+    """Al abrir un fichero que no sale de la última alineación (ni de nada hecho con estas herramientas), la alineación,
+    su revisión de recorte y su ruta del Paso 10 se olvidan (quedan en «anterior»). Devuelve un aviso o None."""
+    try:
+        e = _estado()
+        if not (e.get("alineados") or e.get("ruta_paso10")) or not fichero:
+            return None
+        if _raiz(fichero) in (e.get("origen") or {}) or procede_de_alineados([fichero], e) is not False:
+            return None
+        n = len(e.get("alineados") or [])
+        e["anterior"] = {k: e.get(k) for k in ("alineados", "recorte_ok", "ruta_paso10")}
+        e["anterior"]["t"] = time.time()
+        e["alineados"], e["recorte_ok"], e["ruta_paso10"] = [], [], None
+        _guardar_estado(e)
+        return (f"Este fichero no sale de los {n} masters de la última alineación: esa alineación (y su ruta del Paso 10) "
+                "ya no cuenta para esta imagen.")
+    except Exception:
+        return None
 
 
 def _negar_inyeccion(motivo=None, forzar=False, tipo=None):
