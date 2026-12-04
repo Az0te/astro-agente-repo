@@ -357,6 +357,7 @@ def _carpeta_export(txt):
 
 LIMITE_TOKENS_LOCAL = 24000
 NUM_CTX = 32768
+HISTORIAL_SUELO = 4000                                  # mínimo absoluto si la VRAM no da para HISTORIAL_MIN
 HISTORIAL_MIN = 12000                                   # tokens mínimos de conversación además del prompt de sistema
 # Caracteres por token de Qwen en lo que manda el chat (español + JSON): medido 30 nov 2026 con prompt_eval_count
 # (127.174 caracteres = 39.933 tokens → 3,18). Con 3,5 se quedaba corto un 10 % y el límite no avisaba.
@@ -404,9 +405,12 @@ def num_ctx_local(modelo, herramientas, mensajes):
     sistema = sum(len(str(m.get("content") or "")) for m in mensajes if m.get("role") == "system")
     falta = (len(json.dumps(herramientas, ensure_ascii=False)) + sistema) / CHARS_POR_TOKEN + RESERVA_RESPUESTA + HISTORIAL_MIN
     justo = base if falta <= base else int(min(tope, max(base, -(-falta // 8192) * 8192)))
+    # 4 dic 2026 (qwen4-32k en SASpro: con las herramientas de la fase lineal el justo subió a 48k y no cabía en la GPU):
+    # si no cabe el justo, se puede bajar hasta 'suelo' (con HISTORIAL_SUELO de conversación) recortando historial.
+    suelo = min(justo, max(8192, int(-(-(falta - HISTORIAL_MIN + HISTORIAL_SUELO) // 8192) * 8192)))
     if panel_local:                       # 1 dic 2026: más contexto si la VRAM libre lo permite (panel_local.elegir_ctx)
         try:
-            return int(panel_local.elegir_ctx(OLLAMA, modelo, justo, tope)[0])
+            return int(panel_local.elegir_ctx(OLLAMA, modelo, justo, tope, suelo=suelo)[0])
         except Exception:
             pass
     return justo
@@ -1000,6 +1004,9 @@ class MotorLocal:
                         if self.pasos and "todas" not in self.activos and nombre not in self.pasos.herramientas(
                                 self.activos, True):      # la conocía de la guía: se ejecuta y se carga su fase
                             self.activos = self.pasos.al_faltar(self.activos, nombre)
+                        if panel_local and not self.api:   # 4 dic 2026: la gráfica para Cosmic Clarity, StarNet, GraXpert…
+                            panel_local.liberar_para(OLLAMA, nombre, args,
+                                                     lambda t: emitir({"tipo": "aviso", "texto": t}), idioma == "en")
                         res = puente(nombre, args, timeout=self.timeouts.get(nombre, 300) + 60)
                         if self.pasos and res.get("estado") == "ok":
                             if nombre.endswith("Candidatos"):

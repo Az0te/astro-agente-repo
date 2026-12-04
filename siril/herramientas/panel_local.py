@@ -10,7 +10,9 @@ Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Olla
 Las lecturas van en un hilo aparte (urllib con 2 s de plazo y un PowerShell cada ~5 s) y el panel sólo pinta lo último
 leído: nunca frena ni rompe el chat; lo que no se puede leer sale como «—». No carga modelos.
 Variable de entorno ASTROPILOT_PANEL=0: panel apagado. Con Ollama, elegir_ctx sube el contexto según la VRAM libre
-(ASTROPILOT_CTX_AUTO=0 lo apaga) y el panel enseña el elegido y por qué. El fichero es idéntico en siril/herramientas y sas/herramientas.
+(ASTROPILOT_CTX_AUTO=0 lo apaga) y el panel enseña el elegido y por qué. Antes de las herramientas de IA en la GPU
+(Cosmic Clarity, StarNet, GraXpert, SyQon), liberar_para descarga el modelo de Ollama si queda poca VRAM
+(ASTROPILOT_LIBERAR_VRAM=0 lo apaga; umbral ASTROPILOT_VRAM_HERRAMIENTA_GB, 4 por defecto). El fichero es idéntico en siril/herramientas y sas/herramientas.
 """
 import json
 import os
@@ -386,6 +388,8 @@ class PanelLocal(QGroupBox):
 # tenga cargado con ese contexto se repite (cambiarlo recarga el modelo). ASTROPILOT_CTX_AUTO=0 lo apaga.
 CTX_TECHO = 131072
 MARGEN_VRAM = 1.5 * GIB
+MARGEN_MEDIDO = 0.5 * GIB         # con una medida real (ctx, tamaño): ya incluye buffers; sólo un colchón
+MARGEN_VRAM_PARCIAL = 3.5 * GIB   # modelos con pesos en la RAM (Qwen4 35B-A3B): llama.cpp desborda capas antes
 SOBRECARGA = 1.0 * GIB            # buffers de cálculo de Ollama además de pesos y caché (sólo sin el modelo cargado)
 ELEGIDO = {}                      # modelo → {ctx, motivo, limite, minimo}
 BYTES_KV = {"f16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32}
@@ -466,7 +470,11 @@ def _medidas():
         return {}
 
 
-def anotar_medida(modelo, ctx, tam):
+def anotar_medida(modelo, ctx, tam, tam_vram=None):
+    """Guarda el tamaño cargado con ese contexto. 4 dic 2026 (qwen4-32k): sólo si el modelo está entero en la GPU; con
+    parte en la CPU el tamaño mezcla RAM y VRAM (36 GB a 128k) y la pendiente salía de 175 KB/token."""
+    if tam_vram is not None and int(tam_vram) < int(tam) * 0.98:
+        return
     d = _medidas()
     m = d.setdefault(str(modelo).removesuffix(":latest"), {})
     if m.get(str(ctx)) == int(tam):
@@ -480,17 +488,31 @@ def anotar_medida(modelo, ctx, tam):
         pass
 
 
-def kv_medido(modelo):
-    """Bytes por token medidos (pendiente del tamaño cargado entre contextos), o None con menos de dos medidas."""
+def _puntos(modelo, total=None):
+    """Medidas (ctx, tamaño) del modelo, sin las que no caben en la gráfica (guardadas antes del 4 dic 2026 con parte del
+    modelo en la CPU)."""
     p = sorted((int(c), int(t)) for c, t in _medidas().get(str(modelo).removesuffix(":latest"), {}).items())
+    return [x for x in p if not total or x[1] < total]
+
+
+def kv_medido(modelo, total=None):
+    """Bytes por token medidos (pendiente del tamaño cargado entre contextos), o None con menos de dos medidas."""
+    p = _puntos(modelo, total)
     if len(p) < 2 or p[-1][0] - p[0][0] < 16384:
         return None
     return max(256.0, (p[-1][1] - p[0][1]) / (p[-1][0] - p[0][0])) * 1.25
 
 
-def elegir_ctx(url_ollama, modelo, minimo, tope_modelo, en=False):
-    """num_ctx para 'modelo' según la VRAM libre: (ctx, motivo). Nunca menos de 'minimo' (lo que necesitan la guía, las
-    herramientas, la respuesta y un mínimo de historial); el motivo se enseña en el panel."""
+def elegir_ctx(url_ollama, modelo, minimo, tope_modelo, en=False, suelo=None):
+    """num_ctx para 'modelo' según la VRAM libre: (ctx, motivo). Lo normal es no bajar de 'minimo' (la guía, las
+    herramientas, la respuesta y un mínimo de historial); el motivo se enseña en el panel.
+    4 dic 2026 (qwen4-32k, Qwen4 35B-A3B en la RX 7900 XTX): sus 36 GB llevan 13,4 GB de tabla per-layer que Ollama deja
+    en la RAM (mmap). Se contaban los 36 GB como VRAM y el contexto salía mal; a 48k ya no cabía y el 39 % del modelo
+    pasaba a la CPU (escritura a la mitad). Ahora: (1) sin cargar, se parte de la última medida entera en la GPU en vez
+    del peso del disco; (2) si el modelo tiene pesos fuera de la gráfica (peso en disco > tamaño cargado), el margen es
+    MARGEN_VRAM_PARCIAL, porque el ajuste de llama.cpp saca capas a la CPU antes de llenar la VRAM; (3) si ni 'minimo'
+    cabe y se da 'suelo' (sistema + herramientas + respuesta + algo de historial), se baja hasta lo que cabe sin pasar
+    de 'suelo': se recorta historial antes que mandar parte del modelo a la CPU."""
     tx = (lambda es, en_: en_) if en else (lambda es, en_: es)
     tope = int(min(tope_modelo or minimo, CTX_TECHO))
     if not ctx_auto():
@@ -499,14 +521,17 @@ def elegir_ctx(url_ollama, modelo, minimo, tope_modelo, en=False):
     ps = (_json(url_ollama + "/api/ps") or {}).get("models")
     m = next((x for x in ps or [] if (x.get("name") or "") in (modelo, modelo + ":latest")), None)
     e = ELEGIDO.get(modelo)
+    fuera = bool(m is not None and m.get("size") and m.get("size_vram") is not None
+                 and m["size_vram"] < m["size"] * 0.98)          # parte del modelo ya en la CPU
     if e and e["minimo"] >= minimo and (m is None and time.time() - e["t"] < 60 or
-                                        m is not None and m.get("context_length") == e["ctx"]):
+                                        m is not None and m.get("context_length") == e["ctx"] and not fuera):
         return e["ctx"], e["motivo"]
     if m is not None and m.get("context_length") and m.get("size"):
-        anotar_medida(modelo, m["context_length"], m["size"])
+        anotar_medida(modelo, m["context_length"], m["size"], m.get("size_vram"))
     gpu = _gpu()
+    total = (gpu or {}).get("total")
     bpt, tipo = kv_por_token(url_ollama, modelo)
-    medido = kv_medido(modelo)
+    medido = kv_medido(modelo, total)
     if medido:
         bpt, tipo = medido, tipo + tx(" medido", " measured")
     if not gpu or not gpu.get("total") or not bpt:
@@ -515,20 +540,44 @@ def elegir_ctx(url_ollama, modelo, minimo, tope_modelo, en=False):
         ELEGIDO[modelo] = dict(ctx=minimo, motivo=motivo, minimo=minimo, t=time.time())
         return minimo, motivo
     libre = gpu["total"] - gpu["vram"]
+    peso = next((x.get("size") for x in (_json(url_ollama + "/api/tags") or {}).get("models") or []
+                 if (x.get("name") or "") in (modelo, modelo + ":latest")), None) or 0
+    puntos = _puntos(modelo, total)
+    ref = puntos[-1] if puntos else None                 # (ctx, tamaño) medido con el modelo entero en la GPU
+    parcial = bool(peso and ((m is not None and m.get("size") and peso > m["size"] * 1.1)
+                             or (ref and peso > ref[1] * 1.1)))
+    margen = MARGEN_VRAM_PARCIAL if parcial else MARGEN_VRAM
     if m is not None and m.get("context_length"):
         c0 = int(m["context_length"])
-        maximo = c0 + (libre - MARGEN_VRAM) / bpt
+        maximo = c0 + (libre - margen) / bpt
+        if fuera:                                        # ya tiene parte en la CPU: bajar, no subir
+            maximo = min(maximo, c0 - 8192)
+        else:                                            # cabe entero con c0: no hace falta bajar
+            maximo = max(maximo, c0)
         base = tx(f"cargado a {round(c0 / 1024)}k, {libre / GIB:.1f} GB libres".replace(".", ","),
                   f"loaded at {round(c0 / 1024)}k, {libre / GIB:.1f} GB free")
+        if fuera:
+            base += tx(", parte en la CPU", ", partly on the CPU")
+    elif ref:                                            # medido entero en la GPU: con eso cabe; el margen, sólo para subir
+        holgura = libre - ref[1]
+        maximo = ref[0] + (max(0.0, holgura - margen) if holgura >= MARGEN_MEDIDO else holgura - MARGEN_MEDIDO) / bpt
+        base = tx(f"{libre / GIB:.1f} GB libres, medido {ref[1] / GIB:.1f} GB a {round(ref[0] / 1024)}k".replace(".", ","),
+                  f"{libre / GIB:.1f} GB free, measured {ref[1] / GIB:.1f} GB at {round(ref[0] / 1024)}k")
     else:
-        peso = next((x.get("size") for x in (_json(url_ollama + "/api/tags") or {}).get("models") or []
-                     if (x.get("name") or "") in (modelo, modelo + ":latest")), None) or 0
-        maximo = (libre - MARGEN_VRAM - peso - SOBRECARGA) / bpt if peso else 0
+        maximo = (libre - margen - peso - SOBRECARGA) / bpt if peso else 0
         base = tx(f"{libre / GIB:.1f} GB libres, pesos {peso / GIB:.1f} GB".replace(".", ","),
                   f"{libre / GIB:.1f} GB free, weights {peso / GIB:.1f} GB")
-    ctx = max(minimo, min(tope, int(maximo // 8192) * 8192))
+    if parcial:
+        base += tx(", pesos en parte en la RAM", ", weights partly in RAM")
+    cabe = int(maximo // 8192) * 8192
+    if suelo and cabe < minimo and (m is not None or ref):
+        ctx = max(int(suelo), cabe)                      # recorta historial antes que mandar capas a la CPU
+    else:
+        ctx = max(minimo, min(tope, cabe))
     porque = (tx("tope del modelo", "model limit") if tope == tope_modelo else tx("tope 128k", "128k cap")) \
-        if ctx == tope else tx("deja ~1,5 GB libres", "leaves ~1.5 GB free") if ctx > minimo else \
+        if ctx == tope else tx(f"deja ~{margen / GIB:.1f} GB libres".replace(".", ","),
+                               f"leaves ~{margen / GIB:.1f} GB free") if ctx > minimo else \
+        tx("no cabe el justo: menos historial", "just enough does not fit: less history") if ctx < minimo else \
         tx("no cabe más: el justo", "no room for more: just enough")
     motivo = f"{base}, KV {tipo} {bpt / 1024:.1f} KB/token → {round(ctx / 1024)}k ({porque})"
     if not en:
@@ -597,6 +646,61 @@ def descargar_ollama(url_ollama, espera=15.0):
     while nombres and ollama_cargados(url_ollama) and time.time() - t0 < espera:
         time.sleep(0.5)
     return nombres
+
+
+# --- La gráfica para las herramientas de IA del programa (4 dic 2026, M31 en SASpro con qwen4-32k: la deconvolución de
+# Cosmic Clarity necesitó VRAM, Windows pasó 5,7 GB del modelo a la memoria compartida y Qwen escribía a 20 tok/s en vez
+# de 45; Rafael: «¿podríamos descargar algo cuando SAS use procesos que necesiten VRAM?»). Antes de mandar al puente una
+# herramienta que usa la GPU (Cosmic Clarity, StarNet, GraXpert, SyQon), si quedan menos de VRAM_HERRAMIENTA libres, se
+# descarga el modelo de Ollama (keep_alive 0); la petición siguiente lo vuelve a cargar (~15–25 s con los pesos en la
+# caché de Windows). Sólo con Ollama: RDNA-FAST perdería su caché de prompt. ASTROPILOT_LIBERAR_VRAM=0 lo apaga;
+# ASTROPILOT_VRAM_HERRAMIENTA_GB cambia el umbral.
+HERRAMIENTAS_GPU = {
+    # SASpro
+    "gradienteCandidatos", "ruidoCandidatos", "nitidezCandidatos", "deconvolucionCandidatos", "separarEstrellas",
+    "combinarCometaEstrellas",
+    # Siril (gradienteCandidatos y separarEstrellas, arriba)
+    "estrellasCandidatos", "nitidezLineal", "reducirRuidoCandidatos", "reducirEstrellasCandidatos", "apilarCometa",
+}
+
+
+def liberar_vram():
+    return os.environ.get("ASTROPILOT_LIBERAR_VRAM", "1").strip().lower() not in ("0", "no", "false", "off")
+
+
+def vram_herramienta():
+    try:
+        return float(os.environ.get("ASTROPILOT_VRAM_HERRAMIENTA_GB", "4").replace(",", ".")) * GIB
+    except ValueError:
+        return 4.0 * GIB
+
+
+def liberar_para(url_ollama, nombre, args=None, aviso=None, en=False):
+    """Descarga el modelo de Ollama si 'nombre' usa la GPU y queda poca VRAM libre. Devuelve los descargados ([] si
+    nada). Nunca lanza: si no puede leer la VRAM, no hace nada."""
+    if nombre not in HERRAMIENTAS_GPU or not liberar_vram():
+        return []
+    if nombre == "gradienteCandidatos" and isinstance(args, dict) and args.get("usar_graxpert") is False:
+        return []
+    try:
+        if not ollama_cargados(url_ollama):
+            return []
+        gpu = _gpu()
+        if not gpu or not gpu.get("total"):
+            return []
+        libre = gpu["total"] - gpu["vram"]
+        if libre >= vram_herramienta():
+            return []
+        fuera = descargar_ollama(url_ollama)
+        if fuera and aviso:
+            l = f"{libre / GIB:.1f}"
+            aviso((f"{nombre} uses the GPU and only {l} GB were free: unloaded {', '.join(fuera)} from the GPU; it "
+                   "reloads on the next request.") if en else
+                  (f"{nombre} usa la GPU y sólo quedaban {l.replace('.', ',')} GB libres: descargo {', '.join(fuera)} "
+                   "de la gráfica; se vuelve a cargar en la petición siguiente."))
+        return fuera
+    except Exception:
+        return []
 
 
 def _pid_en_puerto(puerto):
