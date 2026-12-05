@@ -711,6 +711,36 @@ def unirCapas(siril, ficheros, nombre=None, carpeta=None):
                     "la imagen cargada no ha cambiado."}
 
 
+def _rellenar_estrellas(ex, mascara):
+    """Exceso de banda estrecha DENTRO de la máscara de estrellas, rellenado con el de alrededor (convolución
+    normalizada: caja(ex·w)/caja(w), w = fuera de la máscara, con radios crecientes hasta cubrir las estrellas grandes).
+    5 dic 2026, B33 (tercera vez): con ex[estrellas] = 0, al quitar las estrellas (StarX) la nebulosa de debajo se
+    quedaba sin el Hα y salían cuadrados oscuros (la máscara es una caja dilatada 5×5) en la zona roja.
+    Devuelve (ex, razón media dentro / anillo de 6 px): < 0,7 es que el relleno no llega (no_cumple)."""
+    mascara = np.asarray(mascara, dtype=bool)
+    if not mascara.any():
+        return ex, None
+    ex = np.asarray(ex, dtype=np.float32)
+    w = (~mascara).astype(np.float32)
+    exw = np.where(mascara, 0.0, ex).astype(np.float32)
+    out = exw.copy()
+    falta = mascara.copy()
+    for r in (3, 6, 12, 24, 48, 96):
+        den = P._caja(w, r)
+        ok = falta & (den > 0.2)
+        if ok.any():
+            num = P._caja(exw, r)
+            out[ok] = num[ok] / den[ok]
+            falta &= ~ok
+        if not falta.any():
+            break
+    out[falta] = 0.0
+    anillo = (P._caja(mascara.astype(np.float32), 6) > 0) & ~mascara
+    fuera = float(out[anillo].mean()) if anillo.any() else 0.0
+    dentro = float(out[mascara].mean())
+    return out, (dentro / fuera if fuera > 1e-12 else None)
+
+
 def _excesos(base, nb, cielo_px, estrellas_px, obj_px):
     """Banda estrecha llevada a la escala del canal de banda ancha (cielo restado y ajuste en la nebulosa: mediana del
     cociente canal / banda estrecha donde ésta tiene señal clara, sin estrellas) y exceso sobre el canal: sólo lo que la
@@ -729,7 +759,7 @@ def _excesos(base, nb, cielo_px, estrellas_px, obj_px):
     # entre 1,5 y 3 σ para que no quede borde).
     peso = np.clip(((nb - mn) / max(sn, 1e-9) - 1.5) / 1.5, 0, 1)
     ex = ex * peso
-    ex[estrellas_px] = 0                               # las estrellas, del RGB (en banda estrecha salen distintas)
+    ex, _ = _rellenar_estrellas(ex, estrellas_px)      # las estrellas, del RGB; debajo, el Hα de alrededor
     return ex, _r(k, 4)
 
 
@@ -806,12 +836,13 @@ def _excesos_estrellas(base, nb, cielo_px, estrellas_px, obj_px):
     ex = np.clip((nb - mn) * k - (base - mb), 0, None)
     with np.errstate(over="ignore", invalid="ignore"):
         ex = ex * np.clip(((nb.astype(np.float64) - mn) / max(sn, 1e-9) - 1.5) / 1.5, 0, 1).astype(np.float32)
-    ex[estrellas_px] = 0
+    ex, relleno = _rellenar_estrellas(ex, estrellas_px)
     # Tope: el exceso puro de un filtro de 5 nm es ~10 veces la nebulosa del RGB (IC 1396: +566 % a ×0,5) y la tapa.
     # Se normaliza para que ×1 como mucho duplique la nebulosa sobre el cielo (×0,5 ≈ +50 %): aporta la estructura y la
     # relación señal/ruido de la banda estrecha sin que domine.
     ex, tope, puro = _tope_exceso(ex, base, cielo_px, estrellas_px, obj_px)
-    return ex, {"k_estrellas": _r(k, 3), "exceso_puro_sobre_rgb": puro, "tope": _r(tope, 3)}
+    return ex, {"k_estrellas": _r(k, 3), "exceso_puro_sobre_rgb": puro, "tope": _r(tope, 3),
+                "relleno_estrellas_x": _r(relleno, 2) if relleno is not None else None}
 
 
 def combinarCandidatos(siril, ha, oiii=None, intensidades=(0.5, 1.0), con_oiii=True, ruido_max=1.25, tipo=None,
@@ -912,6 +943,12 @@ def combinarCandidatos(siril, ha, oiii=None, intensidades=(0.5, 1.0), con_oiii=T
                 fal.append(f"el ruido del cielo sube ×{_r(ruido_x, 2)} (> ×{ruido_max})")
             if m["dominante_cielo_pct"] >= 5 and m["dominante_cielo_pct"] > m0["dominante_cielo_pct"] + 1:
                 fal.append(f"dominante del cielo {m['dominante_cielo_pct']} % (antes {_r(m0['dominante_cielo_pct'], 1)} %)")
+            # 5 dic 2026, B33: bajo las estrellas el exceso debe seguir al de alrededor (si no, cuadrados oscuros al
+            # quitar las estrellas). Relleno < 70 % del anillo: no_cumple.
+            for nom_c, kk in (("Hα", kH), ("OIII", kO if b else None)):
+                rel = (kk or {}).get("relleno_estrellas_x")
+                if rel is not None and rel < 0.7:
+                    fal.append(f"el {nom_c} bajo las estrellas es el {_r(100 * rel, 0)} % del de alrededor (< 70 %): huecos al quitar las estrellas")
             if abs(cambio_est) > 10:
                 fal.append(f"el color de las estrellas cambia un {_r(cambio_est, 1)} %")
             # 25 nov 2026: topes duros (IC 405: +41 000 % y R/G del objeto ~160 sin ningún no_cumple).
