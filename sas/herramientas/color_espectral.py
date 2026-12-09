@@ -360,17 +360,29 @@ def _gaia_local(ra, dec, radio, gmax, gmin, top=6000):
 SAS_XP = Path(os.environ.get("APPDATA", "")) / "SetiAstro" / "Seti Astro Suite Pro" / "gaia_library"
 
 
-def _xp_local(ra, dec, radio, gmax, gmin):
-    """Espectros XP medidos de Gaia DR3 de la biblioteca local de SASpro (gaia_library/gaia_xp_*.sqlite, por
-    tramos de G; xp_sampled_mean_spectrum de 336 a 1020 nm cada 2 nm en W m⁻² nm⁻¹, float32 con zlib).
-    Devuelve [(ra, dec, G, bp_rp, nan, (wl_Å, flujo))] o [] si no hay biblioteca."""
-    import sqlite3
+def _flujo_xp(blob):
+    """Flujo de un blob spectra.flux_compressed de la biblioteca de SASpro. Dos formatos (SASpro 2.2.0, 5 dic 2026):
+    DR3 zlib(float32[n]) y DR4 «XPH1» zlib(b"XPH1" + escala float32 + float16[n] de flujo/escala), little-endian."""
     import zlib
+    raw = zlib.decompress(blob)
+    if raw[:4] == b"XPH1" and (len(raw) - 8) % 2 == 0:
+        escala = float(np.frombuffer(raw, "<f4", count=1, offset=4)[0])
+        return np.frombuffer(raw, "<f2", offset=8).astype(float) * escala
+    return np.frombuffer(raw, "<f4").astype(float)
+
+
+def _xp_local(ra, dec, radio, gmax, gmin, avisos=None):
+    """Espectros XP medidos de Gaia (DR3 o DR4) de la biblioteca local de SASpro (gaia_library/gaia_xp_*.sqlite, por
+    tramos de G; xp_sampled_mean_spectrum de 336 a 1020 nm cada 2 nm en W m⁻² nm⁻¹, comprimidos con zlib en float32
+    o, en DR4, XPH1). Devuelve [(ra, dec, G, bp_rp, nan, (wl_Å, flujo))] o [] si no hay biblioteca. Los ficheros o
+    espectros que no se pueden leer se cuentan en 'avisos' (lista), en vez de perderse sin decir nada."""
+    import sqlite3
     if not SAS_XP.is_dir():
         return []
     cd = max(math.cos(math.radians(dec)), 0.05)
     r = []
     for f in sorted(SAS_XP.glob("gaia_xp_*.sqlite")):
+        c = None
         try:
             c = sqlite3.connect(f"file:{f.as_posix()}?mode=ro", uri=True)
             meta = dict(c.execute("select key, value from metadata").fetchall())
@@ -381,17 +393,28 @@ def _xp_local(ra, dec, radio, gmax, gmin):
                 "on s.source_id = x.source_id where s.ra between ? and ? and s.dec between ? and ? and "
                 "s.phot_g_mean_mag between ? and ?",
                 (ra - radio / cd, ra + radio / cd, dec - radio, dec + radio, gmin, gmax)).fetchall()
-            c.close()
-        except Exception:
+        except Exception as e:
+            if avisos is not None:
+                avisos.append(f"espectros XP: no pude leer {f.name} ({str(e)[:80]})")
             continue
+        finally:
+            if c is not None:
+                c.close()
+        malos = 0
         for a, b, g, bprp, blob in filas:
             try:
-                fl = np.frombuffer(zlib.decompress(blob), "<f4").astype(float)
+                fl = _flujo_xp(blob)
             except Exception:
+                malos += 1
                 continue
             if fl.size == wl.size and np.isfinite(fl).all():
                 r.append((float(a), float(b), float(g), float(bprp) if bprp is not None else float("nan"),
                           float("nan"), (wl, fl)))
+            else:
+                malos += 1
+        if malos and avisos is not None:
+            avisos.append(f"espectros XP: {malos} de {len(filas)} descartados en {f.name} (formato "
+                          f"{meta.get('flux_encoding', 'float32')}, {meta.get('gaia_release', 'DR3')})")
     return r
 
 
@@ -418,7 +441,7 @@ def _gaia(ra, dec, radio, gmax, gmin, top=6000):
     try:
         loc = _gaia_local(ra, dec, radio, gmax, gmin, top)
         try:
-            xp = _xp_local(ra, dec, radio, gmax, gmin)
+            xp = _xp_local(ra, dec, radio, gmax, gmin, errores)
         except Exception as e:
             xp = []
             errores.append(f"espectros XP de SASpro: {str(e)[:120]}")
