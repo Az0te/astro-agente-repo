@@ -609,7 +609,7 @@
    "nivel": "lectura",
    "timeout_s": 600,
    "paso": "lineal/16-linearfit-continuo.md",
-   "descripcion": "Paso 16 lineal: mide k, la parte del continuo de la banda ancha que hay en una capa de banda estrecha, por fotometría de estrellas aisladas no saturadas (apertura r ≤ 7 px, anillo 10–14 px). Las dos vistas CON estrellas, alineadas y del mismo tamaño (nunca una starless): con menos de 100 estrellas medidas no da k. Solo lectura. El k que devuelve es el único que acepta restarContinuo. Si el Hα ya se inyectó en la RGB, el Paso 16 no aplica.",
+   "descripcion": "Paso 16 lineal: mide k, la parte del continuo de la banda ancha que hay en una capa de banda estrecha, por fotometría de estrellas aisladas no saturadas (apertura r ≤ 7 px, anillo 10–14 px). Las dos vistas CON estrellas, alineadas y del mismo tamaño (nunca una starless): con menos de 100 estrellas medidas no da k. Solo lectura. Con comparar (por defecto) mide también el k de Continuum Subtract de SASpro 2.2.2 (k_saspro: todas las estrellas, PSF igualada, Gaia XP si hay astrometría; k_galaxia en galaxias) y da la diferencia; restarContinuo sólo acepta uno de esos dos k y mide la resta con el otro (comparacion_k). Si el Hα ya se inyectó en la RGB, el Paso 16 no aplica.",
    "resumen": "Paso 16: mide k del continuo por fotometría de estrellas.",
    "params": {
     "type": "object",
@@ -634,6 +634,10 @@
      "forzar": {
       "type": "boolean",
       "description": "Sólo si el usuario lo pide: medir con el R una raya OIII."
+     },
+     "comparar": {
+      "type": "boolean",
+      "description": "Medir también el k de SASpro (calibrate_pair) para comparar. Por defecto true."
      }
     },
     "required": [

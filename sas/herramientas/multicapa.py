@@ -2980,10 +2980,62 @@ def _canal_continuo(nombre, canal, forzar):
     return canal
 
 
-def medirContinuo(ctx, nb, continuo, canal=None, forzar=False):
+def _raya_sas(nombre):
+    """Nombre de la raya para continuum_calibration de SASpro: Ha, SII u OIII (por el nombre de la vista)."""
+    if _es_oiii(nombre):
+        return "OIII"
+    return "SII" if re.search(r"(^|[^a-z])(sii|s2)([^a-z]|$)", str(nombre or ""), re.I) else "Ha"
+
+
+def _k_sas(N, C, raya, cab, canal, osc):
+    """k de Continuum Subtract de SASpro 2.2.2 (imageops.continuum_calibration.calibrate_pair), sin ventana ni vistas:
+    fotometría de todas las estrellas con microalineado y PSF igualada y, con astrometría y la biblioteca Gaia XP, el
+    árbitro por estrella (las que tienen emisión no cuentan) y el k del continuo de galaxia. Curvas: la del canal de
+    banda ancha (sensor color con UV/IR-cut o Astrodon serie E) y la raya como filtro de 3 nm (7 nm si es OSC dual band);
+    sin sensor, como hace SASpro. Devuelve un dict con k y lo que midió, o lanza RuntimeError."""
+    try:
+        from setiastro.saspro.imageops import continuum_calibration as CC
+    except ImportError as e:
+        raise RuntimeError(f"Esta SASpro no tiene continuum_calibration (2.2.2 o posterior): {e}")
+    import color_espectral as CE
+    curvas, nota_curvas = None, None
+    try:
+        bb = CE._cadena("osc" if osc else "astrodon_e")[int(canal)]
+        curvas = CC.load_curves([CE._sasp_data()], "(None)", [bb], [], raya, 7.0 if osc else 3.0,
+                                bb_fallback=[CC.GENERIC_BANDS_NM["RGB"[int(canal)]]])
+    except Exception as e:
+        nota_curvas = f"sin curvas ({e}): sin Gaia"
+    t0 = time.perf_counter()
+    cal = CC.calibrate_pair(np.ascontiguousarray(N, np.float32), [np.ascontiguousarray(C, np.float32)], line=raya,
+                            header=cab, curves=curvas, use_gaia=True, per_star=False, log=lambda *a, **k: None)
+    inf = cal.info or {}
+    g = inf.get("gaia") or {}
+    r = {"k": _r(float(cal.k), 4), "estrellas": int(inf.get("n_fit", 0)), "utiles": int(inf.get("n_usable", 0)),
+         "saturadas": int(inf.get("n_saturated", 0)),
+         "dispersion_pct": _r(100 * float(inf.get("scatter_measured", float("nan"))), 2),
+         "k_medido_estrellas": _r(float(inf.get("k_measured", cal.k)), 4),
+         "desenfoque_px": {"nb": _r(float(cal.blur_nb), 2), "continuo": [_r(float(x), 2) for x in cal.blur_bb]},
+         "alineado_px": [(_r(float(a["shift_px"]), 2) if isinstance(a, dict) and a.get("shift_px") is not None else None)
+                         for a in (inf.get("align") or [])],
+         "gaia": ({"usada": True, "estrellas": g.get("n_fit"), "con_emision": g.get("n_emission"),
+                   "residuo_pct": _r(100 * float(g.get("residual", float("nan"))), 2)}
+                  if g.get("used") else {"usada": False, "motivo": g.get("why")}),
+         "segundos": _r(time.perf_counter() - t0, 1)}
+    if np.isfinite(cal.k_galaxy):
+        r["k_galaxia"] = _r(float(cal.k_galaxy), 4)
+    if cal.eps:
+        r["raya_en_continuo_pct"] = _r(100 * float(cal.eps), 2)
+    if nota_curvas:
+        r["nota"] = nota_curvas
+    return r
+
+
+def medirContinuo(ctx, nb, continuo, canal=None, forzar=False, comparar=True):
     """Paso 16 lineal: mide k, la parte de continuo de la banda ancha que hay en la capa de banda estrecha, por
     fotometría de estrellas (las dos vistas CON estrellas, alineadas y del mismo tamaño). nb: Hα, OIII o SII (mono);
-    continuo: la RGB o el canal de banda ancha (canal 0 R para Hα y SII, 1 G para OIII). Solo lectura."""
+    continuo: la RGB o el canal de banda ancha (canal 0 R para Hα y SII, 1 G para OIII). Solo lectura.
+    comparar (9 dic 2026): mide también el k de Continuum Subtract de SASpro 2.2.2 (_k_sas) y da los dos; restarContinuo
+    acepta cualquiera de ellos y mide la resta con el otro para comparar."""
     canal = _canal_continuo(nb, canal, forzar)
     dn, N = _canal(ctx, nb, 0)
     dc, C = _canal(ctx, continuo, canal, N.shape)
@@ -2997,8 +3049,30 @@ def medirContinuo(ctx, nb, continuo, canal=None, forzar=False):
                            "una starless)" + (". Una de ellas parece una starless" if "starless" in nombres.lower() else "")
                            + ". Si el Hα ya se inyectó en la RGB (combinarCandidatos), el Paso 16 no aplica: sáltalo.")
     q1, q2, q3 = (float(np.percentile(k, x)) for x in (25, 50, 75))
-    _K_MEDIDOS.append({"k": _r(q2, 4), "canal": canal, "nb": H._nombre(dn), "continuo": H._nombre(dc), "t": time.time()})
-    return {"k": _r(q2, 4), "estrellas": int(len(k)), "rango_intercuartil": [_r(q1, 4), _r(q3, 4)],
+    t = time.time()
+    _K_MEDIDOS.append({"k": _r(q2, 4), "canal": canal, "nb": H._nombre(dn), "continuo": H._nombre(dc), "t": t,
+                       "fuente": "propia"})
+    extra = {}
+    if comparar:
+        try:
+            cab = H._cabecera_para_guardar(H._meta(dn), N.shape)
+            ks = _k_sas(N, C, _raya_sas(H._nombre(dn)), cab, canal, H._p(dc.image).shape[0] == 3)
+            _K_MEDIDOS.append({"k": ks["k"], "canal": canal, "nb": H._nombre(dn), "continuo": H._nombre(dc), "t": t,
+                               "fuente": "saspro"})
+            dif = 100.0 * (ks["k"] / q2 - 1) if q2 else None
+            extra["k_saspro"] = ks
+            extra["comparacion_k"] = {
+                "diferencia_pct": _r(dif, 1) if dif is not None else None,
+                "nota": ("Dos k: el propio (mediana de estrellas aisladas, apertura fija) y el de Continuum Subtract de "
+                         "SASpro (todas las estrellas, PSF igualada y, con Gaia XP, sin las que tienen emisión). "
+                         + ("Casi iguales (< 3 %): usa el propio. " if dif is not None and abs(dif) < 3 else
+                            "Difieren: resta con uno y mira comparacion_k de restarContinuo (negativos y emisión "
+                            "conservada con el otro). ")
+                         + ("En galaxias, k_galaxia es el del continuo de la galaxia (más rojo que las estrellas del "
+                            "campo)." if "k_galaxia" in ks else ""))}
+        except Exception as e:
+            extra["k_saspro"] = {"error": f"{type(e).__name__}: {e}"[:300]}
+    return {**extra, "k": _r(q2, 4), "estrellas": int(len(k)), "rango_intercuartil": [_r(q1, 4), _r(q3, 4)],
             "nb": H._nombre(dn), "continuo": H._nombre(dc), "canal_continuo": canal,
             "control": {"medido": {"estrellas_suficientes": len(k) >= 100},
                         "nota": "Mediana de (N − fondo)/(C − fondo) en apertura r ≤ 7 px con anillo 10–14 px. Siguiente: "
@@ -3020,8 +3094,9 @@ def restarContinuo(ctx, nb, continuo, k, canal=None, c=0.0, nombre=None, forzar=
         raise RuntimeError(f"'{nb}' ya tiene el continuo restado (viene de restarContinuo): no se resta dos veces. Si le "
                            "faltan las estrellas fuera, separarEstrellas sobre ella; si hay que repetir la resta, sobre la "
                            "raya de antes (sin _CS).")
-    if not forzar and not any(x["canal"] == canal and abs(x["k"] - float(k)) <= 0.0005 + 0.001 * abs(x["k"])
-                              and time.time() - x["t"] < 86400 for x in _K_MEDIDOS):
+    medida = next((x for x in reversed(_K_MEDIDOS) if x["canal"] == canal
+                   and abs(x["k"] - float(k)) <= 0.0005 + 0.001 * abs(x["k"]) and time.time() - x["t"] < 86400), None)
+    if not forzar and medida is None:
         raise RuntimeError(f"k = {k} no lo ha medido medirContinuo (canal {canal}): no se inventa ni se retoca. Si el "
                            "resultado no convence, mídelo otra vez con medirContinuo (raya y RGB CON estrellas) y pasa el k "
                            "que devuelva.")
@@ -3041,16 +3116,31 @@ def restarContinuo(ctx, nb, continuo, k, canal=None, c=0.0, nombre=None, forzar=
         out, pct_m = NH.mezcla(out, out_sin, C, Cs)
         comparacion["mezcla_mascara_estrellas_pct"] = _r(pct_m, 2)
         comparacion["vista_es"] = "mezcla: con estrellas; bajo las estrellas de la RGB, la resta sin estrellas"
-    neg = 100.0 * float((out[::3, ::3] < -0.001).mean())
     zN = M.zonas_objeto_cielo(N[np.newaxis])
     cie0 = float(zN["medidas"]["cielo"])
     obj = zN["obj_px"]
-    conserva = None
-    if obj.any():
-        s0 = float(np.median(N[obj])) - cie0
-        cie1 = float(np.median(out[zN["cielo_px"]])) if zN["cielo_px"].any() else 0.0
-        s1 = float(np.median(out[obj])) - cie1
-        conserva = s1 / s0 if s0 > 0 else None
+
+    def _juzgar(o):
+        ng = 100.0 * float((o[::3, ::3] < -0.001).mean())
+        cs = None
+        if obj.any():
+            s0 = float(np.median(N[obj])) - cie0
+            cie1 = float(np.median(o[zN["cielo_px"]])) if zN["cielo_px"].any() else 0.0
+            cs = (float(np.median(o[obj])) - cie1) / s0 if s0 > 0 else None
+        return ng, cs
+    neg, conserva = _juzgar(out)
+    comparacion_k = None
+    if medida is not None:                 # el otro k de la misma medida (propio ↔ SASpro), sólo para comparar
+        otro = next((x for x in _K_MEDIDOS if x is not medida and x["t"] == medida["t"] and x["canal"] == canal
+                     and x["nb"] == medida["nb"] and x["continuo"] == medida["continuo"]), None)
+        if otro is not None:
+            ng2, cs2 = _juzgar(N - float(otro["k"]) * C - float(c))
+            comparacion_k = {
+                medida.get("fuente", "propia"): {"k": float(k), "negativos_pct": _r(neg, 3),
+                                                 "emision_conservada_pct": round(100 * conserva) if conserva is not None else None},
+                otro.get("fuente", "saspro"): {"k": otro["k"], "negativos_pct": _r(ng2, 3),
+                                               "emision_conservada_pct": round(100 * cs2) if cs2 is not None else None},
+                "nota": "La vista es la del k pasado; la otra fila es la misma resta con el otro k (sin abrirla)."}
     out = np.clip(out, 0.0, 1.0).astype(np.float32)
     nombre = nombre or f"{H._nombre(dn)}_CS"
     m = dict(H._meta(dn))
@@ -3075,6 +3165,8 @@ def restarContinuo(ctx, nb, continuo, k, canal=None, c=0.0, nombre=None, forzar=
     extra = {}
     if comparacion is not None:
         extra["comparacion_estrellas"] = comparacion
+    if comparacion_k is not None:
+        extra["comparacion_k"] = comparacion_k
     if avisos:
         extra["avisos"] = avisos
     if galaxia or comparacion is not None:
