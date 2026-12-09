@@ -593,7 +593,8 @@ def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, av
 
 def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
                      metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=2.5, max_descartes=0.3,
-                     max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto"):
+                     max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto",
+                     exposicion=None):
     """L3–L4 sin Stacking Suite: un grupo de lights (el de 'filtro') calibrado, medido, seleccionado, alineado y
     apilado con varios rechazos, con y sin pesos. 'referencia': master (FITS/XISF) o light al que alinear (para que
     todos los filtros salgan en la misma rejilla). planSolo: grupos, calibración elegida y niveles de la primera
@@ -612,14 +613,18 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
     grupos, cuenta = _grupos(carpeta, biblioteca_darks or BIBLIOTECA_DARKS, aprobados)
     if filtro:
         grupos = [g for g in grupos if _mismo_filtro(g["filtro"], filtro)]
+    if exposicion is not None:
+        grupos = [g for g in grupos if abs(float(g["exp"]) - float(exposicion)) < 0.5]
     if not grupos:
-        raise ValueError(f"No hay lights del filtro {filtro!r} en {carpeta}.")
+        raise ValueError(f"No hay lights del filtro {filtro!r}"
+                         + (f" de {exposicion:g} s" if exposicion is not None else "") + f" en {carpeta}.")
     if len(grupos) > 1:
         if planSolo:
             pass
         else:
             raise ValueError("Hay varios grupos para ese filtro (exposición, gain o tamaño distintos): "
-                             + "; ".join(g["nombre"] for g in grupos) + ". Apila uno por llamada.")
+                             + "; ".join(g["nombre"] for g in grupos)
+                             + ". Apila uno por llamada (con 'exposicion' si sólo cambia la exposición).")
     avisos, pasos = [], []
     salida = Path(salida)
     salida.mkdir(parents=True, exist_ok=True)
@@ -661,6 +666,8 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
         raise RuntimeError("No cumple: " + "; ".join(no))
     objeto = nombre or str(g["noches"][0]["lights"][0]["cab"].get("OBJECT") or Path(carpeta).name).strip()
     etiqueta = f"{objeto}_{g['filtro']}".replace(" ", "_")
+    if exposicion is not None:
+        etiqueta += f"_{g['exp']:g}s"  # varias exposiciones del mismo filtro: que no se pisen candidatos ni previas
     trab = salida / "_trabajo_apilado" / etiqueta
     if trab.exists():
         shutil.rmtree(trab, ignore_errors=True)
