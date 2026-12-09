@@ -57,6 +57,7 @@ Lo que **no** se hace. Se lee antes de empezar y se consulta cuando algo "no sal
 | No hacer | En su lugar |
 |---|---|
 | Erosión morfológica para reducir estrellas | Estirar menos o tomas cortas; comparar con `reducirEstrellasCandidatos` y revisar anillos |
+| Subir las estrellas débiles con una ganancia según el pico local (ventana pequeña): el ala de las brillantes cuenta como débil y sale un halo | Apertura de 7 px para separar las alas y ganancia sólo en el residuo; comparar el perfil radial de las brillantes (r 6–15 px) con la capa sin realce (Paso 8 no lineal) |
 | Separar estrellas en cúmulos | Las estrellas son el objeto |
 | Autoestirado o visualización automática en la capa de estrellas | Fondo a cero y estirado controlado |
 | Rellenar un núcleo con un círculo plano | Ley de potencias o superficie de grado 2 |
