@@ -1,8 +1,8 @@
 # SetiAstroPilot — calibración de color espectrofotométrica propia (L12), sin la ventana de SFCC.
 # Copyright (c) 2026 Rafael Vidal. Licencia MIT. https://github.com/Az0te/astro-agente-repo
 #
-# SFCC y SSSC de SASpro sólo existen con ventana (SFCCDialog.fetch_stars / run_spcc, con avisos modales al final; no
-# están en ops.commands de la 2.0.1). Esto hace el mismo cálculo sin ventana y con los mismos datos de SASpro:
+# SFCC (SPCC) y SSSC de SASpro tienen comando sin ventana desde la 2.1.3 (run_command('sfcc'|'sssc'); en procesoSAS y
+# como candidatos de calibrarColor(comparar=true)). Esto es el cálculo propio, con los mismos datos de SASpro:
 #   1. estrellas de la imagen (máximos locales de la luminancia, sin saturadas ni pegadas), fotometría de apertura
 #      por canal con el fondo de un anillo;
 #   2. su posición en el cielo con la astrometría de la vista y el cruce con Gaia DR3 (G, BP−RP, Teff GSP-Phot);
@@ -516,32 +516,37 @@ def _robusta(v, k=3.0):
     return float(np.exp(np.median(lv))), int(len(lv)), float(1.4826 * np.median(np.abs(lv - np.median(lv))))
 
 
-def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=None, blanco="G2V",
-                           aplicar=True, g_max=14.5, g_min=7.0, min_estrellas=50, max_estrellas=1500,
-                           neutralizar_cielo=True):
-    """L12, opcional (fotometría o si el usuario pide SFCC; por defecto calibrarColor): calibración espectrofotométrica
-    sin ventana (el cálculo de SFCC). filtros: None = de la cabecera ('osc', curvas del sensor color, si es OSC o
-    NoFilter; si no, 'astrodon_e'), 'astrodon_e', 'astrodon_i', 'osc' o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para ATR2600M/ASI2600); blanco: plantilla
-    SED de referencia (G2V o A0V). Devuelve las ganancias [R, G, B] (G = 1), las de «estrella media blanca» (White
-    Balance) para comparar, estrellas usadas y dispersión. aplicar=True las aplica con deshacer: (canal − cielo) ×
-    ganancia + cielo común si neutralizar_cielo; si no, canal × ganancia."""
-    d = H._doc(ctx, vista)
-    p = H._p(d.image).astype(np.float32)
-    if p.shape[0] != 3:
-        raise RuntimeError("La calibración de color necesita una imagen RGB de tres canales.")
+_CAT_CACHE = {}
+
+
+def _catalogo(ra0, de0, radio, g_max, g_min):
+    """_gaia con memoria de la última consulta: calibrarColor(comparar=true) mide varios candidatos del mismo campo."""
+    k = (round(ra0, 4), round(de0, 4), round(radio, 4), g_max, g_min)
+    if k not in _CAT_CACHE:
+        _CAT_CACHE.clear()
+        _CAT_CACHE[k] = _gaia(ra0, de0, radio, g_max, g_min)
+    cat, fuente, avisos = _CAT_CACHE[k]
+    return cat, fuente, list(avisos)
+
+
+def _medir_color(p, cab, wcs, filtros=None, sensor="IMX571", lp=None, blanco="G2V", g_max=14.5, g_min=7.0,
+                 min_estrellas=50, max_estrellas=1500, mitad=None):
+    """Ganancias R/G y B/G que llevan las estrellas de p (3, h, w) a su color de Gaia con la cadena dada. mitad: None
+    (todas), 0 o 1 (sólo las estrellas detectadas de índice par o impar: calibrarColor(comparar=true) calibra con una
+    mitad y juzga con la otra, para que la medida no se dé la razón a sí misma)."""
     aviso_fil = None
-    cab = H._cabecera(d)
     if filtros is None or (isinstance(filtros, str) and not filtros.strip()):
         filtros = "osc" if _es_osc(cab) else "astrodon_e"
     elif isinstance(filtros, str) and filtros.strip().lower() != "osc" and cab.get("BAYERPAT"):
         aviso_fil = (f"La cabecera dice cámara a color (BAYERPAT) y has pasado filtros '{filtros}': en una OSC la "
                      "cadena es la del sensor color (filtros 'osc' o sin filtros).")
     fil = _cadena(filtros)
-    wcs = _wcs(d)
     forma = p.shape[1:]
-    antes = H._color(d)
 
     xs, ys, _ = _estrellas(p, max_n=int(max_estrellas))
+    if mitad is not None:
+        xs, ys = xs[int(mitad)::2], ys[int(mitad)::2]
+        min_estrellas = max(20, int(min_estrellas) // 2)
     if len(xs) < min_estrellas:
         raise RuntimeError(f"Sólo {len(xs)} estrellas aisladas y sin saturar en la imagen (mínimo {min_estrellas}).")
     fw = _fwhm(p.mean(0), xs, ys)
@@ -556,7 +561,7 @@ def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=No
     c0 = SkyCoord(ra0 * u.deg, de0 * u.deg)
     radio = float(max(c0.separation(SkyCoord(e[0] * u.deg, e[1] * u.deg)).deg for e in esq))
     escala = float(np.mean(np.abs(np.linalg.svd(wcs.pixel_scale_matrix, compute_uv=False)))) * 3600
-    cat, fuente, avisos = _gaia(ra0, de0, radio * 1.02, g_max, g_min)
+    cat, fuente, avisos = _catalogo(ra0, de0, radio * 1.02, g_max, g_min)
     n_cruce, volteo, bien, idx = _cruzar(wcs, xs, ys, cat, forma, tol_px=max(2.0, 3.0 / escala))
 
     wl, resp = _respuestas(fil, sensor, lp if isinstance(lp, (list, tuple)) else ([lp] if lp else []))
@@ -610,7 +615,7 @@ def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=No
     n_usadas = min(nR, nB)
     wbR, _, _ = _robusta(mR)
     wbB, _, _ = _robusta(mB)
-    res = {"vista": H._nombre(d), "fuente_catalogo": f"Gaia DR3 ({fuente})", "avisos_catalogo": avisos,
+    res = {"fuente_catalogo": f"Gaia ({fuente})", "avisos_catalogo": avisos,
            "filtros": list(fil), "sensor": sensor, "blanco": blanco,
            "estrellas_detectadas": int(len(xs)), "cruzadas_gaia": int(n_cruce), "usadas": int(n_usadas),
            "fwhm_px": H._r(fw, 2), "apertura_px": H._r(r, 1), "wcs_volteado": bool(volteo),
@@ -633,16 +638,45 @@ def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=No
     elif max(sR, sB) > math.log(1.25):
         no.append("dispersión entre estrellas > 25 %: fotometría o curvas dudosas")
     res["no_cumple"] = no
+    res["no_cumple"] = no
+    res["_g"] = (gR, gB)
+    return res
+
+
+def _aplicar_ganancias(p, gR, gB, cielo_rgb=None):
+    """(canal − cielo) × ganancia + cielo común (el del verde) si se da cielo_rgb; si no, canal × ganancia. Devuelve
+    (imagen recortada a 0–1, % de píxeles que pasaban de 1)."""
+    g = np.array([gR, 1.0, gB], np.float32)
+    if cielo_rgb is not None:
+        cie = np.array(cielo_rgb, np.float32)
+        q = (p - cie[:, None, None]) * g[:, None, None] + float(cie[1])
+    else:
+        q = p * g[:, None, None]
+    return np.clip(q, 0.0, 1.0), float((q > 1).mean() * 100)
+
+
+def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=None, blanco="G2V",
+                           aplicar=True, g_max=14.5, g_min=7.0, min_estrellas=50, max_estrellas=1500,
+                           neutralizar_cielo=True):
+    """L12, opcional (fotometría o si el usuario pide SFCC; por defecto calibrarColor): calibración espectrofotométrica
+    sin ventana (el cálculo de SFCC). filtros: None = de la cabecera ('osc', curvas del sensor color, si es OSC o
+    NoFilter; si no, 'astrodon_e'), 'astrodon_e', 'astrodon_i', 'osc' o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para ATR2600M/ASI2600); blanco: plantilla
+    SED de referencia (G2V o A0V). Devuelve las ganancias [R, G, B] (G = 1), las de «estrella media blanca» (White
+    Balance) para comparar, estrellas usadas y dispersión. aplicar=True las aplica con deshacer: (canal − cielo) ×
+    ganancia + cielo común si neutralizar_cielo; si no, canal × ganancia."""
+    d = H._doc(ctx, vista)
+    p = H._p(d.image).astype(np.float32)
+    if p.shape[0] != 3:
+        raise RuntimeError("La calibración de color necesita una imagen RGB de tres canales.")
+    antes = H._color(d)
+    res = _medir_color(p, H._cabecera(d), _wcs(d), filtros, sensor, lp, blanco, g_max, g_min, min_estrellas,
+                       max_estrellas)
+    gR, gB = res.pop("_g")
+    no = res["no_cumple"]
+    res = {"vista": H._nombre(d), **res}
+    fil = res["filtros"]
     if aplicar and not no:
-        g = np.array([gR, 1.0, gB], np.float32)
-        if neutralizar_cielo and antes:
-            cie = np.array(antes["cielo_RGB"], np.float32)
-            comun = float(cie[1])
-            q = (p - cie[:, None, None]) * g[:, None, None] + comun
-        else:
-            q = p * g[:, None, None]
-        recortado = float((q > 1).mean() * 100)
-        q = np.clip(q, 0.0, 1.0)
+        q, recortado = _aplicar_ganancias(p, gR, gB, antes["cielo_RGB"] if (neutralizar_cielo and antes) else None)
         d.apply_edit(H._a_sas(q, d.image), metadata={},
                      step_name=f"SetiAstroPilot: color espectrofotométrico {fil[0].split('_')[0]} + {sensor} "
                                f"(R×{gR:.3f}, B×{gB:.3f})")

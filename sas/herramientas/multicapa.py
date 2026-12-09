@@ -2310,7 +2310,31 @@ def _hdr_saspro(L, C, umbral, crecer, suavizar, nombres, exposiciones):
     if all(exposiciones):
         kw["exposures"] = [float(e) for e in exposiciones]
     t0 = time.perf_counter()
-    res, mask, steps = compose_hdr(imgs, **kw)
+    reintento = None
+    try:
+        res, mask, steps = compose_hdr(imgs, **kw)
+    except ValueError as e:
+        # 2.2.2: HDRCompositionError (subclase de ValueError) cuando no puede medir la escala; trae retry_threshold, el
+        # umbral MÁS ALTO con el que sí podría (sólo mide píxeles por debajo del 90 % del umbral: bajarlo deja menos).
+        # Se reintenta una vez con ése, nunca con uno más bajo; sin propuesta, el error sigue hacia arriba.
+        if type(e).__name__ != "HDRCompositionError":
+            raise
+        nuevo = getattr(e, "retry_threshold", None)
+        if nuevo is None:
+            try:
+                from setiastro.saspro.hdr_composition import suggest_threshold
+                lh = imgs[0] if imgs[0].ndim == 3 else imgs[0][..., None]
+                ch = imgs[1] if imgs[1].ndim == 3 else imgs[1][..., None]
+                nuevo = suggest_threshold(lh, ch, float(umbral))
+            except Exception:
+                nuevo = None
+        if nuevo is None or not float(nuevo) > float(umbral):
+            raise RuntimeError(f"HDR Composition de SASpro no pudo medir la escala con umbral {float(umbral):.3f} y no "
+                               f"propone otro más alto: {e}")
+        reintento = {"umbral_pedido": _r(float(umbral), 3), "umbral_usado": _r(float(nuevo), 3),
+                     "motivo": str(e)[:300]}
+        kw["threshold"] = umbral = float(nuevo)
+        res, mask, steps = compose_hdr(imgs, **kw)
     seg = time.perf_counter() - t0
     out = H._p(res)
     m = np.asarray(mask, dtype=np.float32)
@@ -2328,6 +2352,23 @@ def _hdr_saspro(L, C, umbral, crecer, suavizar, nombres, exposiciones):
             "reescalado_por": _r(float(s0["rescaled_by"]), 4) if s0.get("rescaled_by") else None}
     if s0.get("size_note"):
         info["recorte"] = str(s0["size_note"])
+    if reintento:
+        info["reintento"] = reintento
+    if s0.get("params"):                              # 2.2.2: lo que usó de verdad
+        info["parametros_sas"] = {k: (_r(float(v), 3) if isinstance(v, float) else v)
+                                  for k, v in dict(s0["params"]).items()}
+    if s0.get("clipped_px") is not None:
+        info["pixeles_saturados"] = int(s0["clipped_px"])
+    ap = s0.get("aperture")
+    if ap:
+        try:
+            info["apertura_px"] = {"r": _r(float(ap[0]), 2), "anillo": [_r(float(x), 2) for x in ap[1]],
+                                   "fwhm": _r(float(ap[2]), 2)}
+        except Exception:
+            pass
+    if s0.get("clipped_below"):
+        cb = s0["clipped_below"]
+        info["nucleos_bajo_umbral"] = {"nucleos": cb.get("cores"), "mas_bajo": cb.get("lowest")}
     if s0.get("order_names") and len(orden) == 2 and str(orden[0]) != str(nombres[0]):
         info["aviso_orden"] = (f"ha medido como más larga «{orden[0]}» (no la que se pasó como larga): su base es la "
                                "corta. Revisa los masters")
@@ -2753,6 +2794,9 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre=
             out_s, m_s, inf_s = _hdr_saspro(L, C, u_sas, ram["crecer_sas"], suavizar, [H._nombre(dl), H._nombre(dc)],
                                             [exp_l, exp_c])
             sa = {"vista": _abrir_hdr(ctx, dl, out_s, f"{nombre}_sas"), **inf_s}
+            if inf_s.get("reintento"):              # SASpro pidió un umbral más alto: la zona saturada es la de ése
+                u_sas = float(inf_s["reintento"]["umbral_usado"])
+                nota_u = None
             if nota_u:
                 sa["nota_umbral"] = nota_u
             esc = inf_s.get("escalas_corta_a_larga") or []

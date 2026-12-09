@@ -36,6 +36,13 @@ class Doc:
         self._undo.append((self.image, dict(self.metadata), step_name))
         self._redo.clear()
         self.image = np.asarray(new_image, dtype=np.float32)
+        # Como _merge_meta de SASpro: las cabeceras sólo se cambian con un valor que no sea None; el resto, tal cual.
+        m = dict(self.metadata)
+        for k, v in dict(metadata or {}).items():
+            if k in ("original_header", "fits_header", "wcs_header", "file_meta", "image_meta") and v is None:
+                continue
+            m[k] = v
+        self.metadata = m
 
     def can_undo(self): return bool(self._undo)
     def can_redo(self): return bool(self._redo)

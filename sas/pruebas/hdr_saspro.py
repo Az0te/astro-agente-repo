@@ -57,11 +57,35 @@ def compose_hdr_falso(images, threshold=0.8, growth=1, smoothness=7.0, names=Non
     return out, mask, steps
 
 
+class HDRCompositionError(ValueError):
+    def __init__(self, msg="", *, retry_threshold=None):
+        super().__init__(msg)
+        self.retry_threshold = retry_threshold
+
+
+PIDE = {}                # SASpro 2.2.2: con un umbral por debajo de éste no puede medir la escala y propone éste
+
+
+def compose_hdr_222(images, threshold=0.8, **kw):
+    if "umbral" in PIDE and threshold < PIDE["umbral"]:
+        PIDE.setdefault("vistos", []).append(threshold)
+        raise HDRCompositionError("Could not measure a scale factor. Raise the threshold to "
+                                  f"{PIDE['umbral']:.2f}", retry_threshold=PIDE.get("propone"))
+    PIDE.setdefault("vistos", []).append(threshold)
+    out, mask, steps = compose_hdr_falso(images, threshold=threshold, **kw)
+    steps[0].update(params={"threshold": threshold, "growth": kw.get("growth", 1),
+                            "smoothness": kw.get("smoothness", 7.0)},
+                    clipped_px=int((np.asarray(images[0]) >= threshold).any(axis=-1).sum()),
+                    aperture=(5.5, (8.0, 12.0), 3.7))
+    return out, mask, steps
+
+
 def instalar_falso(con_modulo):
     sys.modules.pop("setiastro.saspro.hdr_composition", None)
     if con_modulo:
         m = types.ModuleType("setiastro.saspro.hdr_composition")
-        m.compose_hdr = compose_hdr_falso
+        m.compose_hdr = compose_hdr_222
+        m.HDRCompositionError = HDRCompositionError
         sys.modules["setiastro.saspro.hdr_composition"] = m
     else:
         sys.modules["setiastro.saspro.hdr_composition"] = None          # import → ImportError
@@ -136,6 +160,20 @@ s2["medidas"]["px_sobre_1_pct"], s2["medidas"]["maximo"] = 0.5, 1.3             
 rec, por = MC._recomendar_hdr(p2, s2)
 print("   SASpro > 1:", rec, "|", por[-120:])
 bien &= rec == "propia"
+# 2.2.2: HDRCompositionError con retry_threshold → un reintento con ése (más alto), y lo dice; parámetros, píxeles
+# saturados y apertura en el informe. Si propone uno más bajo (o ninguno), no se reintenta: error y queda la propia.
+PIDE.update(umbral=0.85, propone=0.86)
+r, abiertas = caso("reintento", True)
+sa = r["saspro"]
+print("   reintento:", sa.get("reintento"), sa.get("parametros_sas"), sa.get("pixeles_saturados"), sa.get("apertura_px"))
+bien &= sa.get("reintento", {}).get("umbral_usado") == 0.86 and PIDE["vistos"][-1] == 0.86 and "HDR_sas" in abiertas
+bien &= sa["parametros_sas"]["threshold"] == 0.86 and sa["pixeles_saturados"] > 0 and sa["apertura_px"]["r"] == 5.5
+PIDE.clear()
+PIDE.update(umbral=0.85, propone=0.5)
+r, abiertas = caso("propone_mas_bajo", True)
+print("   más bajo:", r["saspro"].get("error", "")[:120])
+bien &= "HDR_sas" not in abiertas and r["recomendado"] == "propia" and len(PIDE["vistos"]) == 1
+PIDE.clear()
 r, abiertas = caso("sin_modulo", False)
 bien &= r["recomendado"] == "propia" and "no se ha podido usar" in r["motivo"] and "HDR_sas" not in abiertas
 print("OK" if bien else "MAL")

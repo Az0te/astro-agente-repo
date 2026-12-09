@@ -848,6 +848,54 @@ def guardarImagen(ctx, fichero, vista=None, sobrescribir=False, bits=None):
             "astrometria_guardada": bool(cab is not None and "CTYPE1" in cab)}
 
 
+def _sin_starless(h):
+    """Copia de la cabecera sin la marca de SASpro 2.2.2 al quitar estrellas (STARLESS = T y la línea HISTORY «SASpro:
+    stars removed (…)»), o None si no la lleva. Esa marca va por edición en la cabecera que se guarda; una vista que ya
+    tiene las estrellas otra vez (recombinarEstrellas, el final) no debe decir que es starless: Continuum Subtract la
+    pondría en el hueco de las starless."""
+    if h is None:
+        return None
+    try:
+        claves = list(h.keys())
+    except Exception:
+        return None
+    try:
+        hist = [str(x) for x in h["HISTORY"]] if "HISTORY" in claves else []
+    except Exception:
+        hist = []
+    marca = [x for x in hist if "stars removed" in x.lower()]
+    if "STARLESS" not in claves and not marca:
+        return None
+    try:
+        n = h.copy()
+    except Exception:
+        n = dict(h)
+    try:
+        if "STARLESS" in n:
+            del n["STARLESS"]
+    except Exception:
+        pass
+    if marca and hasattr(n, "cards"):
+        for x in marca:
+            for i, c in enumerate(list(n.cards)):
+                if c.keyword == "HISTORY" and str(c.value) == x:
+                    del n[i]
+                    break
+    return n
+
+
+def _meta_sin_starless(m):
+    """Las claves de metadata que cambian para quitar la marca de starless (vacío si no la hay)."""
+    out = {}
+    for k in ("original_header", "fits_header"):
+        n = _sin_starless(m.get(k))
+        if n is not None:
+            out[k] = n
+    if out or m.get("stars_removed"):
+        out["stars_removed"] = None
+    return out
+
+
 def _cabecera_para_guardar(m, forma=(0, 0)):
     """Cabecera FITS de la vista (fits_header u original_header) con la astrometría de wcs_header encima, sin tocar el
     original. None si no hay cabecera."""
@@ -1056,6 +1104,14 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
     c = _ruta(carpeta, "carpeta") if carpeta else (Path(fich).parent if fich else DATOS / "exportado")
     base = _seguro(nombre or Path(fich or _nombre(d)).stem) + "_final"
     tif, jpg = _libre(c / f"{base}.tif"), _libre(c / f"{base}.jpg")
+    limpia = _meta_sin_starless(_meta(d))
+    if limpia and _pct_estrellas(d) > 0.5:       # con estrellas (una starless da < 0,5): fuera la marca STARLESS de la cabecera que se guarda
+        md = _meta(d)
+        for k, v in limpia.items():
+            if v is None:
+                md.pop(k, None)
+            else:
+                md[k] = v
     r1 = guardarImagen(ctx, str(tif), vista=vista, bits="16-bit")
     p = _p(d.image)
     c.mkdir(parents=True, exist_ok=True)
@@ -1115,7 +1171,11 @@ PROCESOS = {
     "banding_blaster",                 # comando nuevo en SASpro 2.0
     "rc_bxt", "rc_nxt", "rc_sxt",      # RC Astro con su programa rc-astro (rc.py), no son comandos de SASpro
     "texture_clarity", "satchroma",    # funciones sin ventana de SASpro (INTERNOS)
+    "sfcc", "sssc",                    # SPCC y SSSC sin ventana (SASpro 2.1.3+; candidatos de calibrarColor)
 }
+
+# Resultado de la última SPCC/SSSC de SASpro (estrellas, modelo, RMS): lo lee calibrarColor(comparar=true).
+_ULTIMA_ESPECTRAL = {}
 
 
 def _correr(ctx, doc, proceso, preset=None):
@@ -1127,9 +1187,27 @@ def _correr(ctx, doc, proceso, preset=None):
     if cid not in PROCESOS:
         raise ValueError(f"Proceso no permitido: {proceso}. Permitidos: {', '.join(sorted(PROCESOS))}.")
     _comprobar_ia(cid, preset)
+    if cid in ("sfcc", "sssc"):
+        return _espectral_sas(ctx, doc, cid, preset)
     if cid in INTERNOS and not _hay_comando(cid):
         return INTERNOS[cid](doc, dict(preset or {}))
     return ctx.run_command(cid, dict(preset or {}), target_doc=doc)
+
+
+def _espectral_sas(ctx, doc, cid, preset):
+    """SPCC ('sfcc') o SSSC de SASpro sin ventana. Directamente con run_calibration_via_preset y no con run_command: por
+    el comando, un fallo acaba en un aviso de SASpro y aquí no llega nada; así llega la excepción (sin estrellas, curva
+    que no existe...) y el resultado (estrellas, modelo, RMS). Resuelve la imagen antes si no lo está."""
+    try:
+        from setiastro.saspro.spectral_calibration_preset import run_calibration_via_preset
+    except ImportError:                       # SASpro < 2.1.3 o el falso de las pruebas: el comando
+        _ULTIMA_ESPECTRAL.clear()
+        return ctx.run_command(cid, dict(preset or {}), target_doc=doc)
+    res = run_calibration_via_preset(cid, ctx.app, doc, dict(preset or {}))
+    _ULTIMA_ESPECTRAL.clear()
+    _ULTIMA_ESPECTRAL.update({k: v for k, v in dict(res or {}).items()
+                              if isinstance(v, (int, float, str, bool)) and k in ("n_stars", "model", "rms", "stage_label")})
+    return res
 
 
 def _hay_comando(cid):
@@ -1176,7 +1254,7 @@ def _texture_clarity(doc, preset):
     0,1–10 px, umbral 0–0,1, mask_strength 0–1 (1 = solo medios tonos)."""
     from setiastro.saspro.texture_clarity import texture_clarity_headless
     claves = ("texture_amount", "texture_radius", "unsharp_amount", "unsharp_radius", "unsharp_threshold",
-              "clarity_amount", "clarity_radius", "mask_strength")
+              "clarity_amount", "clarity_radius", "mask_strength", "dehaze_amount")
     texture_clarity_headless(doc, **{k: float(v) for k, v in preset.items() if k in claves})
 
 
@@ -3306,8 +3384,11 @@ def _pie_suave(p, s, t):
     return np.clip(q, 0, 1).astype(np.float32)
 
 
+DEHAZE_NIVELES = (0.2, 0.4, 0.6)
+
+
 def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, rango=True,
-                    blanco=0.40, ganancia_max=2.0, senal=0.10, tipo=None, recorte_canal_max=None):
+                    blanco=0.40, ganancia_max=2.0, senal=0.10, tipo=None, recorte_canal_max=None, dehaze=True):
     """NL5 fondo: punto negro por canal para dejar el cielo en varios niveles (más oscuro = más profundidad y
     contraste) y neutro; mide píxeles nuevos a 0, cielo y ruido, y recomienda el más oscuro que no recorta más del
     ceros_max % de los píxeles. La vista no cambia. IC 1396 (15 nov 2026): los finales con el cielo en 0,12–0,13
@@ -3320,7 +3401,10 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
     (±0,005), «+ rango», luego «+ medios», luego el punto negro solo.
     recorte_canal_max (% de píxeles nuevos a 0 en CADA canal; con tipo 'cometa', 0,01 por defecto): el punto negro de
     cada canal no pasa de ese percentil (Lemmon, 27-nov: esquinas negras con 0,12–0,19 % recortado). Con tipo
-    'cometa' y sin cielos, el nivel es 0,10 (Rafael, 28-nov)."""
+    'cometa' y sin cielos, el nivel es 0,10 (Rafael, 28-nov).
+    dehaze (9 dic 2026, SASpro 2.2.2): añade el Dehaze de Texture Clarity con Amount 0,2, 0,4 y 0,6 (resta un pedestal
+    = Amount × p10 de la luminancia con un pie suave, sin recortar, reestira hasta 1 y sube el croma un 30 % × Amount),
+    medidos igual que los demás; sólo en estirada."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     if M.lineal(p[:, ::8, ::8]):
@@ -3399,6 +3483,9 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
         if tope_bp is not None:
             lista.append((f"cielo a {t:g} con pie suave (sin recortar)", "pie_suave", {"s": [float(x) for x in s0], "t": float(t)},
                           (lambda q, s, t: _pie_suave(q, s, t))))
+    if lista and dehaze and not re.search(r"(?i)comet", str(tipo or "")):
+        for a in DEHAZE_NIVELES:
+            lista.append((f"Dehaze {a:g} (Texture Clarity)", "texture_clarity", {"dehaze_amount": float(a)}))
     if not lista:
         return {"vista": _nombre(d), "candidatos": [], "recomendado": None,
                 "motivo": f"El cielo ya está en {_r(float(np.mean(s0)), 3)}, igual o por debajo de los niveles pedidos."}
@@ -3416,6 +3503,7 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
             x["no_cumple"].append(f"recorta a 0 en un canal un {max(m['ceros_canal_nuevos_pct'])} % (máx {recorte_canal_max} % por canal)")
         senal1 = m["objeto_mediana"] - m["cielo"]
         m["senal_sobre_cielo"] = _r(senal1, 4)
+        m["contraste_objeto_x"] = _r(senal1 / senal0, 3) if senal0 > 1e-6 else None   # señal sobre el cielo, ×entrada
         if senal0 > 0.01 and senal1 < 0.85 * senal0:
             x["no_cumple"].append(f"se come la nebulosa: señal sobre el cielo {_r(senal1, 3)} < 85 % de la de entrada ({_r(senal0, 3)})")
         # Un punto negro muy distinto por canal (cielo teñido) cambia el color del OBJETO: IC 405 (20 nov 2026), bp
@@ -3444,7 +3532,9 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
     # Primero las «+ rango» que cumplen; si no, las «+ medios»; si no, el punto negro solo, que oscurece también la
     # nebulosa (24 nov 2026: el más oscuro dejaba la mediana del objeto en la mitad).
     def _nivel(x):
-        return 2 if x["metodo"].endswith("+ rango") else 1 if x["metodo"].endswith(("+ medios", "(sin recortar)")) else 0
+        if x["metodo"].endswith("+ rango"):
+            return 2
+        return 1 if x["metodo"].endswith(("+ medios", "(sin recortar)")) or x["metodo"].startswith("Dehaze") else 0
     if ok:
         # 24 nov 2026: el cielo más oscuro que cumple; a casi igual cielo (±0,005), «+ rango», «+ medios», punto negro.
         cmin = min(x["metricas"]["cielo"] for x in ok)
@@ -3695,7 +3785,9 @@ def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0,
     cel = M.cielo(a)["_celdas"]
     f0, f1 = float(np.mean(M.cielo_por_canal(a, cel))), float(np.mean(M.cielo_por_canal(res, cel)))
     rec0, rec1 = M.recortes(a), M.recortes(res)
-    d.apply_edit(_a_sas(res, d.image), metadata={}, step_name=f"SetiAstroPilot: recombinar estrellas ({metodo} ×{k:g})")
+    # metadata: sin la marca STARLESS de la separación (SASpro 2.2.2); deshacer la devuelve con la starless.
+    d.apply_edit(_a_sas(res, d.image), metadata=_meta_sin_starless(_meta(d)),
+                 step_name=f"SetiAstroPilot: recombinar estrellas ({metodo} ×{k:g})")
     _ESTRELLAS.setdefault(_clave(e), {"nombre": _nombre(e), "de": None})["recombinada"] = True
     r = {"aplicado": True, "vista": _nombre(d), "estrellas": _nombre(e), "metodo": metodo, "factor": k,
          "atenuar": float(atenuar),
@@ -3987,6 +4079,8 @@ def aplicarCandidato(ctx, id, vista=None):
         _anotar_ruido_lineal()
     if str(id).startswith("fondo_"):
         _FONDO_PENDIENTE.clear()
+    if str(id).startswith("color_"):
+        _anotar_color_lineal(ctx, vista)          # referencia del aviso de color de exportarFinal
     if str(id).startswith(("combinacion_", "paleta_")):
         _INYECCION["hecha"] = True
     if str(id).startswith("combinacion_") and _COLOR_REF.get("rg"):
@@ -4109,11 +4203,16 @@ def _filtro_estrecho(cab):
     return any(k in f for k in _ESTRECHA)
 
 
-def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerza_matriz=0.7, forzar=False):
+def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerza_matriz=0.7, forzar=False,
+                  comparar=False, filtros=None, sensor="IMX571", blanco="G2V"):
     """L12 color, por defecto: White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al
     blanco). En lineal, después del gradiente y antes del ruido. matriz=True: matriz avanzada 3×3 (estrellas mejor
     ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja; nunca con banda estrecha/dual band).
-    Prueba IC 405 OSC (30 nov 2026): por estrellas ≈ SFCC tras estirar (ΔE 2,6 en la nebulosa)."""
+    Prueba IC 405 OSC (30 nov 2026): por estrellas ≈ SFCC tras estirar (ΔE 2,6 en la nebulosa).
+    comparar=True (imagen resuelta): candidatos White Balance por estrellas, la espectrofotométrica propia, SPCC y SSSC
+    de SASpro (sin ventana desde la 2.1.3), juzgados por el color que queda en estrellas de Gaia que ninguno ha usado
+    para calibrar (la propia calibra con la mitad par y se mide con la impar). filtros/sensor/blanco: la cadena, como
+    en calibrarColorEspectral. La vista no cambia: aplicarCandidato(id)."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     if p.shape[0] != 3:
@@ -4121,6 +4220,8 @@ def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerz
     if not M.lineal(p[:, ::4, ::4]) and not forzar:
         raise RuntimeError("La imagen ya está estirada: el balance de color va en lineal, antes del estirado (corregirlo "
                            "al final queda a medias y recorta más). Calibra la lineal; forzar=true sólo si no la hay.")
+    if comparar:
+        return _color_candidatos(ctx, d, umbral, filtros, sensor, blanco)
     preset = {"mode": modo, "threshold": float(umbral)}
     aviso = None
     if matriz:
@@ -4138,6 +4239,85 @@ def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerz
     r.setdefault("nota", "Color calibrado en lineal. El estirado, enlazado (el mismo para los tres canales): uno por "
                  "canal deshace la calibración.")
     return r
+
+
+def _color_candidatos(ctx, d, umbral, filtros, sensor, blanco):
+    """calibrarColor(comparar=true). Vara de medir: las ganancias R/G y B/G que la calibración propia aún aplicaría
+    con la mitad impar de las estrellas (cruce con Gaia, espectros XP o plantillas, la cadena de filtros × QE). Un
+    candidato bien calibrado deja 1 y 1: residuo 0 %. La vara es nuestra fotometría: favorece algo a lo que mide igual
+    (la propia, aunque calibra con la otra mitad)."""
+    ok_wcs, motivo = _estado_wcs(d)
+    if not ok_wcs:
+        raise RuntimeError(f"Comparar la calibración de color necesita la imagen resuelta ({motivo}): "
+                           "resolverAstrometria primero.")
+    CE = _color_esp
+    p = _p(d.image).astype(np.float32)
+    cab, wcs = _cabecera(d), CE._wcs(d)
+    if filtros is None or (isinstance(filtros, str) and not filtros.strip()):
+        filtros = "osc" if CE._es_osc(cab) else "astrodon_e"
+    fil = CE._cadena(filtros)
+    if _filtro_estrecho(cab):
+        raise RuntimeError("Banda estrecha o dual band: la calibración espectrofotométrica con filtros de banda ancha no "
+                           "vale. Usa calibrarColor sin comparar (o ninguna).")
+
+    def cielo_rgb(q):
+        qq = q[:, ::2, ::2]
+        return M.cielo_por_canal(qq, M.cielo(qq)["_celdas"])
+
+    def propia(q):
+        r = CE._medir_color(q, cab, wcs, fil, sensor, None, blanco, mitad=0)
+        if r["no_cumple"]:
+            raise RuntimeError("la propia (mitad par) no cumple: " + "; ".join(r["no_cumple"]))
+        gR, gB = r["_g"]
+        return CE._aplicar_ganancias(q, gR, gB, cielo_rgb(q))[0]
+
+    pre = {"white_reference": blanco, "r_filter": fil[0], "g_filter": fil[1], "b_filter": fil[2],
+           "lp_filter": "(None)", "lp_filter2": "(None)", "neutralize": True, "auto_sigma": True}
+    lista = [("White Balance por estrellas (SASpro)", "white_balance", {"mode": "star", "threshold": float(umbral)}),
+             ("Espectrofotométrica propia", "espectral_propia", {}, propia),
+             ("SPCC de SASpro", "sfcc", {**pre, "sensor": sensor}),
+             ("SSSC de SASpro", "sssc", dict(pre))]
+    def medir(q):
+        sas = dict(_ULTIMA_ESPECTRAL)        # lo que dijo SASpro de la SPCC/SSSC que se acaba de probar
+        _ULTIMA_ESPECTRAL.clear()
+        r = CE._medir_color(q, cab, wcs, fil, sensor, None, blanco, mitad=1)
+        gR, gB = r["_g"]
+        rR, rB = 100.0 * (1.0 / gR - 1.0), 100.0 * (1.0 / gB - 1.0)
+        cie = cielo_rgb(q)
+        m = float(np.mean(cie)) or 1e-9
+        return {"residuo_R_pct": _r(rR, 2), "residuo_B_pct": _r(rB, 2), "residuo_pct": _r(max(abs(rR), abs(rB)), 2),
+                "dispersion_estrella_pct": r["dispersion_estrella_pct"], "estrellas_juez": r["usadas"],
+                "dominante_cielo_pct": _r(100 * (max(cie) - min(cie)) / m, 1), "_no_cumple_juez": r["no_cumple"],
+                **({"sasp": sas} if sas else {}), **M.recortes(q)}
+
+    _ULTIMA_ESPECTRAL.clear()
+    r = _comparar(ctx, d, "color", lista, medir)
+    try:
+        r["antes"] = medir(p)
+    except Exception as e:
+        r["antes"] = {"error": str(e)[:160]}
+    for x in r["candidatos"]:
+        m = x["metricas"]
+        fal = list(m.pop("_no_cumple_juez", []) or [])
+        if (m.get("dominante_cielo_pct") or 0) > 5:
+            fal.append(f"cielo teñido ({m['dominante_cielo_pct']} % entre canales)")
+        x["no_cumple"] = fal
+    r.get("antes", {}).pop("_no_cumple_juez", None)
+    ok = [x for x in r["candidatos"] if not x["no_cumple"] and x["metricas"].get("residuo_pct") is not None]
+    if ok:
+        mejor = min(ok, key=lambda x: x["metricas"]["residuo_pct"])
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: el menor color residual en las estrellas de control "
+                       f"({mejor['metricas']['residuo_pct']} %). A menos de 1 % de diferencia, todas valen: mira la "
+                       "nebulosa en las miniaturas.")
+    else:
+        r["motivo"] = "Ningún candidato cumple (ver no_cumple y errores): calibrarColor sin comparar."
+    r["cadena"] = {"filtros": list(fil), "sensor": sensor, "blanco": blanco}
+    r["leyenda"] = ("residuo_R/B_pct: color que aún le queda a las estrellas de control (mitad impar, cruzadas con Gaia) "
+                    "frente a su color esperado con esta cadena; 0 = calibrado. La propia calibra con la mitad par. La "
+                    "vara es nuestra fotometría: a igualdad, no es prueba de que SASpro lo haga peor. La vista NO ha "
+                    "cambiado: aplicarCandidato(id).")
+    return _galeria(r, p)
 
 
 def _pct_estrellas(d):
