@@ -3361,8 +3361,14 @@ def lrgbCandidatos(ctx, l, vista=None, sensor=None, alinear=True, recombinar_sas
     Lm = M.lum(p)
     dy, dx = _desplazamiento(Lm, L)
     alineada = None
-    if max(abs(dy), abs(dx)) > 0.5:
-        if not alinear or max(abs(dy), abs(dx)) > 20:
+    if not alinear:
+        # Quien llama asegura que ya están alineadas (p. ej. salen de alinearMasters): en capas sin estrellas de polvo
+        # extenso la correlación de fase da desplazamientos falsos de decenas de px.
+        if max(abs(dy), abs(dx)) > 0.5:
+            aviso.append(f"Medido {dx:+.1f}, {dy:+.1f} px sin estrellas, ignorado (alinear=false): sin estrellas la "
+                         "medida no es fiable; comprueba la alineación con las estrellas si dudas.")
+    elif max(abs(dy), abs(dx)) > 0.5:
+        if max(abs(dy), abs(dx)) > 20:
             raise RuntimeError(f"La L está desplazada {dx:+.1f}, {dy:+.1f} px respecto del RGB: alinéalas antes "
                                "(alinearMasters o alinearPorEstrellas).")
         from scipy.ndimage import shift as _shift
