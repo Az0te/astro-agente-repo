@@ -4,10 +4,15 @@
 # OpenAI (messages + tools), para poder entrenar un LoRA más adelante (también con Qwen 4). Sólo modelos locales y
 # sólo en este PC: nada se sube a ningún sitio. Las APIs en la nube y Claude no se registran.
 #
-# Carpeta: ASTROPILOT_SESIONES o ~/.astropilot/sesiones, una subcarpeta por programa y otra por sesión:
-#   <programa>/<AAAAMMDD_HHMMSS>_<modelo>/sesion.json   conversación completa + datos de la sesión
-#   <programa>/<AAAAMMDD_HHMMSS>_<modelo>/previas/      JPG que devolvieron las herramientas
+# Carpeta: ASTROPILOT_SESIONES o <repo>/registro (4 dic 2026: solo en local, fuera de git; antes
+# ~/.astropilot/sesiones), una subcarpeta por programa y otra por sesión:
+#   <programa>/sesiones/<AAAAMMDD_HHMMSS>_<modelo>/sesion.json   conversación completa + datos de la sesión
+#   <programa>/sesiones/<AAAAMMDD_HHMMSS>_<modelo>/previas/      JPG que devolvieron las herramientas
 #   <programa>/_herramientas/<sha>.json                 esquema de herramientas (uno por versión, no por sesión)
+#   <programa>/eventos/                                 trazas del puente (registro_trazas.py, astropilot-traza/1)
+# (5 dic 2026: sesiones/ y eventos/ separados; antes las sesiones iban sueltas en <programa>/.)
+# Se guarda en crudo (rutas reales: el chat las necesita para copiar previas); se anonimiza al convertir o compartir
+# con anonimizar_texto (registro/convertir_dataset.py y registro/anonimizar_logs.py).
 # El contenido de cada resultado es el que vio el modelo. La nota (1–5) se pone después a mano en meta.nota.
 # Límite de disco: 50 GB en total. Pasado el 90 % avisa; pasado el límite deja de copiar previas (el texto sigue).
 # ASTROPILOT_REGISTRO=0 lo apaga.
@@ -24,8 +29,12 @@ FORMATO = "astropilot-sesion/1"
 LIMITE_BYTES = int(float(os.environ.get("ASTROPILOT_SESIONES_GB", "50")) * 1024 ** 3)
 
 
-def carpeta_base():
-    return Path(os.environ.get("ASTROPILOT_SESIONES", Path.home() / ".astropilot" / "sesiones"))
+def carpeta_base(repo=None):
+    if os.environ.get("ASTROPILOT_SESIONES"):
+        return Path(os.environ["ASTROPILOT_SESIONES"])
+    if repo:
+        return Path(repo) / "registro"
+    return Path.home() / ".astropilot" / "sesiones"
 
 
 def activo():
@@ -68,9 +77,9 @@ def _limpio(s):
 
 class RegistroSesion:
     def __init__(self, programa, modelo, repo, idioma="es", emitir=None):
-        self.base = carpeta_base()
+        self.base = carpeta_base(repo)
         self.dir_prog = self.base / programa
-        self.dir = self.dir_prog / f"{time.strftime('%Y%m%d_%H%M%S')}_{_limpio(modelo)}"
+        self.dir = self.dir_prog / "sesiones" / f"{time.strftime('%Y%m%d_%H%M%S')}_{_limpio(modelo)}"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.n_llamada = 0
         self.ultimas_llamadas = []
@@ -319,6 +328,37 @@ class Metricas:
                 f"{_h.escape(json.dumps(d, ensure_ascii=False, indent=1))}</pre></details>")
 
 
+# --- Anonimización (una sola para todo: sesiones, trazas, conversor y copias para compartir; 5 dic 2026) -------------
+# Marcas: <USER_HOME> (carpeta del usuario, sea quien sea), <TEMP_DIR> (temporal de Windows) y <WORK_DIR>,
+# <WORK_DIR_2>… (cada raíz de disco «X:\carpeta» distinta, numeradas por orden de aparición en el texto). Lo que va
+# detrás de la raíz se queda (subcarpetas y nombres de fichero, con los nombres de objeto: M31, IC1805…).
+# Vale para texto plano y para JSON serializado (separadores \, \\, \\\\ o /).
+_SEP = r"(?:\\+|/)"
+_USUARIOS = r"(?:Users|Usuarios|Documents and Settings)"
+_ANTES = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"      # sin letra delante, o tras un \n escapado
+_RE_TEMP = re.compile(_ANTES + r"[A-Za-z]:" + _SEP + _USUARIOS + _SEP + r"[^\\/\"'<>|]+" + _SEP + r"AppData"
+                      + _SEP + r"Local" + _SEP + r"Temp(?=" + _SEP + r"|[\"'\s]|$)", re.I)
+_RE_HOME_WIN = re.compile(_ANTES + r"[A-Za-z]:" + _SEP + _USUARIOS + _SEP + r"[^\\/\"'<>|]+", re.I)
+_RE_HOME_NIX = re.compile(r"(?<![A-Za-z0-9.])/(?:Users|home)/[^/\"'<>|\s]+")
+_RE_RAIZ = re.compile(r"(?:(?<![A-Za-z0-9<])|(?<=\\[nrt]))([A-Za-z]):" + _SEP + r"([^\\/\"'<>|*?:\r\n]+)(?=" + _SEP + r")")
+
+
+def anonimizar_texto(txt):
+    """Rutas absolutas → <TEMP_DIR>, <USER_HOME> y <WORK_DIR>/<WORK_DIR_n>. La usan exportar_anonima, el conversor del
+    dataset y anonimizar_logs.py: un solo sitio para que no haya dos juegos de marcas."""
+    txt = _RE_TEMP.sub("<TEMP_DIR>", txt)
+    txt = _RE_HOME_WIN.sub("<USER_HOME>", txt)
+    txt = _RE_HOME_NIX.sub("<USER_HOME>", txt)
+    raices = {}
+
+    def raiz(m):
+        clave = (m.group(1).upper(), m.group(2).lower())
+        if clave not in raices:
+            raices[clave] = "<WORK_DIR>" if not raices else f"<WORK_DIR_{len(raices) + 1}>"
+        return raices[clave]
+    return _RE_RAIZ.sub(raiz, txt)
+
+
 def exportar_anonima(sesion_json, destino):
     """Copia de la sesión registrada para enviarla: sin prompt de sistema (puede llevar el perfil del usuario), sin
     previas y con las carpetas de usuario cambiadas por <USUARIO>. El usuario decide si la manda."""
@@ -328,14 +368,7 @@ def exportar_anonima(sesion_json, destino):
         return None
     datos["messages"] = [{k: v for k, v in m.items() if k != "_previas"}
                          for m in datos.get("messages", []) if m.get("role") != "system"]
-    txt = json.dumps(datos, ensure_ascii=False, indent=1)
-    txt = re.sub(r"([A-Za-z]:(?:\\\\|\\|/)+(?:Users|Usuarios|Documents and Settings)(?:\\\\|\\|/)+)[^\\/\"]+",
-                 lambda m: m.group(1) + "<USUARIO>", txt, flags=re.I)
-    txt = re.sub(r"(/(?:Users|home)/)[^/\"]+", lambda m: m.group(1) + "<USUARIO>", txt)
-    home = str(Path.home())
-    for forma in {home, home.replace("\\", "\\\\"), home.replace("\\", "/")}:
-        if len(forma) > 3:
-            txt = txt.replace(forma, "<HOME>")
+    txt = anonimizar_texto(json.dumps(datos, ensure_ascii=False, indent=1))
     try:
         Path(destino).write_text(txt, encoding="utf-8")
         return str(destino)
