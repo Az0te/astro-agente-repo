@@ -29,6 +29,43 @@ DATOS = Path.home() / ".sirilastropilot"
 PUERTO = int(os.environ.get("SIRILASTROPILOT_PUERTO", "48731"))
 
 
+# Registro local (5 dic 2026): <repo>/registro/registro_trazas.py, fuera de git. Si no está, el puente no registra.
+class _SinRegistro:
+    aviso = None
+
+    def registrar(self, *a, **k):
+        pass
+
+    def cerrar_sesion(self, *a, **k):
+        return {"cerrada": None, "nota": "sin registro local"}
+
+    def sesion_abierta(self):
+        return None
+
+    def detener(self):
+        return None
+
+
+def _registro_local(fuente, programa, carpeta_prog):
+    try:
+        import importlib.util as ilu
+        f = carpeta_prog.parent / "registro" / "registro_trazas.py"
+        if not f.is_file():
+            return _SinRegistro()
+        spec = ilu.spec_from_file_location("astropilot_registro_trazas", f)
+        mod = ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.RegistroTrazas(fuente, programa, carpeta_prog.parent, VERSION,
+                                  manifiesto=carpeta_prog / "herramientas" / "manifiesto.json")
+    except Exception as e:                       # el registro nunca impide arrancar el puente
+        r = _SinRegistro()
+        r.aviso = f"registro local desactivado: {type(e).__name__}: {e}"
+        return r
+
+
+TRAZAS = _registro_local("Siril", "sirilastropilot", AQUI.parent)
+
+
 def preparar_datos() -> str:
     DATOS.mkdir(exist_ok=True)
     (DATOS / "previas").mkdir(exist_ok=True)
@@ -103,10 +140,13 @@ class Manejador(socketserver.StreamRequestHandler):
                 "ejecutando": {"herramienta": t.nombre, "id": t.id, "desde_s": round(time.time() - t.inicio, 1),
                                **({"progreso": H.PROGRESO["texto"]} if H.PROGRESO.get("texto") else {})} if t else None,
                 "en_cola": cola.qsize(),
+                "sesion_mcp": TRAZAS.sesion_abierta(),   # registro: sesión del MCP abierta (5 dic 2026)
             }})
         if nombre == "__historial":
             n = max(1, min(HIST_MAX, int(p.get("args", {}).get("n", 20) or 20)))
             return self.enviar({"estado": "ok", "resultado": historial[-n:]})
+        if nombre == "__cerrarSesion":           # registro (5 dic 2026): con «sesion» cierra solo esa
+            return self.enviar({"estado": "ok", "resultado": TRAZAS.cerrar_sesion((p.get("args") or {}).get("sesion"))})
         if nombre == "__detener":
             parar.set()
             return self.enviar({"estado": "ok", "resultado": "El puente se detiene."})
@@ -115,6 +155,7 @@ class Manejador(socketserver.StreamRequestHandler):
         if nombre not in H.LISTA and not str(nombre).isidentifier():
             return self.enviar({"estado": "error", "error": f"Herramienta no permitida: {nombre}"})
         t = Trabajo(p.get("id"), nombre, p.get("args"))
+        t.traza = {k: p.get(k) for k in ("origen", "modelo", "tool_call_id", "sesion") if p.get(k)}   # opcional (chat)
         cola.put(t)
         t.hecho.wait()
         self.enviar({"id": t.id, **t.respuesta})
@@ -272,6 +313,10 @@ def ejecutar(siril, t: Trabajo):
                       "duracion_s": round(t.respuesta["duracion_ms"] / 1000, 1),
                       "resultado": _resumen(t.respuesta.get("resultado", t.respuesta.get("error")))})
     del historial[:-HIST_MAX]
+    TRAZAS.registrar(t.id, t.nombre, t.args, t.respuesta, t.inicio, **getattr(t, "traza", {}))
+    if TRAZAS.aviso:
+        siril.log(f"[SirilAstroPilot] {TRAZAS.aviso}", s.LogColor.SALMON)
+        TRAZAS.aviso = None
     t.hecho.set()
 
 
@@ -345,6 +390,7 @@ def main():
     finally:
         parar.set()
         trabajador.join(timeout=30)
+        TRAZAS.detener()                         # registro: cierra la sesión del MCP abierta
         srv.shutdown()
         srv.server_close()
         # Solo borrar puente.json si es el nuestro: si otro puente nos ha sustituido, ya ha escrito el suyo.

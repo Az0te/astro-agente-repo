@@ -3286,6 +3286,10 @@
       "type": "string",
       "description": "Filtro del grupo (FILTER de la cabecera; 'Ha' vale para 'Ha 3nm')."
      },
+     "exposicion": {
+      "type": "number",
+      "description": "Exposición en s del grupo, cuando el filtro tiene varias (p. ej. 180 y 300): se apila cada una por su lado y se juntan después."
+     },
      "aprobados": {
       "type": "string",
       "description": "Txt con los lights aprobados (opcional)."

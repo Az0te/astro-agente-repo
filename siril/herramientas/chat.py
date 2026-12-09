@@ -115,11 +115,12 @@ def _token():
         return ""
 
 
-def puente(herramienta, args=None, timeout=60):
-    """Una petición al puente (misma línea JSON que el MCP). Devuelve el dict de respuesta."""
+def puente(herramienta, args=None, timeout=60, traza=None):
+    """Una petición al puente (misma línea JSON que el MCP). Devuelve el dict de respuesta. traza: datos para el registro
+    de trazas del puente (origen, modelo, tool_call_id, sesion; 4 dic 2026)."""
     with socket.create_connection(("127.0.0.1", PUERTO), timeout=timeout) as c:
         c.sendall((json.dumps({"token": _token(), "herramienta": herramienta, "args": args or {},
-                               "id": f"chat-{time.time():.3f}"}) + "\n").encode("utf-8"))
+                               "id": f"chat-{time.time():.3f}", **(traza or {})}) + "\n").encode("utf-8"))
         b = b""
         while not b.endswith(b"\n"):
             d = c.recv(1 << 20)
@@ -612,6 +613,13 @@ class LlamadaMalFormada(RuntimeError):
     """El servidor no pudo leer la llamada a herramienta que escribió el modelo (JSON de argumentos cortado)."""
 
 
+def esfuerzo_razonamiento():
+    """Nivel de razonamiento de los modelos locales (RDNA-FAST/Strata y Ollama): ASTROPILOT_REASONING_EFFORT=low|medium|high.
+    Sin la variable, como siempre: sin razonar. 7 dic 2026, pasada de M31 con Qwen4 en Strata razonando en medium."""
+    v = os.environ.get("ASTROPILOT_REASONING_EFFORT", "").strip().lower()
+    return v or None
+
+
 def pedir_api(api, modelo, mensajes, herramientas, emitir):
     """Una petición chat/completions. Devuelve (mensaje con role/content/tool_calls, tokens de entrada, de salida)."""
     local = bool(api.get("local"))
@@ -624,8 +632,12 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
     cuerpo = {"model": modelo, "messages": mensajes, "tools": herramientas}
     if api.get("temperatura") is not None:
         cuerpo["temperature"] = api["temperatura"]
-    if local:                                   # sin razonamiento, como con Ollama (think=false)
-        cuerpo["chat_template_kwargs"] = {"enable_thinking": False}
+    if local:                                   # sin razonamiento, como con Ollama (think=false), salvo
+        esfuerzo = esfuerzo_razonamiento()      # ASTROPILOT_REASONING_EFFORT (Strata con Qwen4, 7 dic 2026)
+        if esfuerzo in (None, "off", "none", "false", "0"):
+            cuerpo["chat_template_kwargs"] = {"enable_thinking": False}
+        else:                                   # Strata lo lee por petición; con Qwen4 «medium» es «high»
+            cuerpo["reasoning_effort"] = esfuerzo
     datos = json.dumps(cuerpo).encode("utf-8")
     cab = {"Content-Type": "application/json", "HTTP-Referer": "https://github.com/Az0te/astro-agente-repo",
            "X-Title": "AstroPilot"}
@@ -675,6 +687,12 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
         panel_local.anotar("rdna", modelo, u.get("prompt_tokens"), u.get("completion_tokens"),
                            (r.get("timings") or {}).get("predicted_per_second"))
     out = {"role": "assistant", "content": m.get("content") or ""}
+    # 5 dic 2026 (registro para ajuste fino): el razonamiento llega aparte en las APIs compatibles con OpenAI
+    # (llama-server de RDNA-FAST: reasoning_content; OpenRouter: reasoning). Se guarda como «thinking», igual que con
+    # Ollama, para el registro de la sesión; no vuelve al modelo (el historial sólo lleva role/content/tool_calls).
+    razonamiento = m.get("reasoning_content") or m.get("reasoning")
+    if isinstance(razonamiento, str) and razonamiento.strip():
+        out["thinking"] = razonamiento
     if m.get("tool_calls"):
         # Las llamadas vuelven tal cual (sólo se completa lo que falte): Gemini 3 pone en extra_content la
         # «thought_signature» de cada llamada y responde 400 si no se le devuelve (18 nov 2026).
@@ -771,9 +789,21 @@ class MotorLocal:
         self.ultimo_candidatos = None            # para cambiar sola la fase al aceptar el primer estirado
         self.historial = []                      # claves de las últimas llamadas (freno a los bucles A-B-A-B)
 
+    def cerrar_sesion(self):
+        """Cierra la sesión del registro (5 dic 2026): última escritura con «fin» y aviso al puente con su id
+        (__cerrarSesion). Al Limpiar y al cerrar la ventana. Nunca falla."""
+        reg, self.reg = self.reg, None
+        if reg is None:
+            return
+        try:
+            reg.guardar()
+            puente("__cerrarSesion", {"sesion": reg.dir.name}, timeout=3)
+        except Exception:
+            pass
+
     def limpiar(self):
         self.mensajes = []
-        self.reg = None                          # Limpiar empieza otra sesión en el registro
+        self.cerrar_sesion()                     # Limpiar empieza otra sesión en el registro
         self.fallos = {}
         self.ultima_llamada, self.repes = None, 0
         self.activos = []
@@ -871,6 +901,8 @@ class MotorLocal:
                 cuerpo = {"model": self.modelo, "messages": [{k: v for k, v in m.items() if not k.startswith("_")}
                                                             for m in self.mensajes], "tools": herr,
                           "stream": False, "options": {"num_ctx": ctx}}
+                if esfuerzo_razonamiento() not in (None, "off", "none", "false", "0"):
+                    cuerpo["think"] = esfuerzo_razonamiento()   # Ollama: "think": "low" | "medium" | "high"
                 if sin_pensar:                       # sólo en la petición que sigue a un empujón
                     cuerpo["think"] = False
                     sin_pensar = False
@@ -1007,7 +1039,15 @@ class MotorLocal:
                         if panel_local and not self.api:   # 4 dic 2026: la gráfica para Cosmic Clarity, StarNet, GraXpert…
                             panel_local.liberar_para(OLLAMA, nombre, args,
                                                      lambda t: emitir({"tipo": "aviso", "texto": t}), idioma == "en")
-                        res = puente(nombre, args, timeout=self.timeouts.get(nombre, 300) + 60)
+                        elif panel_local and self.api.get("local"):   # 7 dic 2026: Strata (puerto 8080) descarga con /unload
+                            panel_local.liberar_strata(self.api["url"].rsplit("/chat/", 1)[0], nombre, args,
+                                                       lambda t: emitir({"tipo": "aviso", "texto": t}), idioma == "en")
+                        # 4 dic 2026: el registro de trazas del puente cruza cada llamada con su tool_call y su modelo.
+                        idc = (reg.ultimas_llamadas[i_ll]["id"] if reg and i_ll < len(reg.ultimas_llamadas)
+                               else ll.get("id") or f"call_{i_ll + 1}")
+                        res = puente(nombre, args, timeout=max(300, self.timeouts.get(nombre, 300) + 60),   # 7 dic: mínimo 300 s (guardados de 300 MB)
+                                     traza={"origen": "chat", "modelo": self.modelo, "tool_call_id": idc,
+                                            "sesion": reg.dir.name if reg else None})
                         if self.pasos and res.get("estado") == "ok":
                             if nombre.endswith("Candidatos"):
                                 self.ultimo_candidatos = nombre
@@ -1974,6 +2014,8 @@ class Ventana(QMainWindow):
     def motor_actual(self):
         nombre = self.nombre_modelo()
         if self.motor is None or getattr(self.motor, "_nombre", None) != nombre:
+            if self.motor and hasattr(self.motor, "cerrar_sesion"):
+                self.motor.cerrar_sesion()       # otro modelo: la sesión del registro se cierra (5 dic 2026)
             sel = self.modelo.currentText()
             self.motor = (MotorClaude() if sel == CLAUDE else MotorCodex() if sel == CODEX
                           else MotorLocal(sel, api=APIS[sel]) if sel in APIS
@@ -2037,6 +2079,15 @@ class Ventana(QMainWindow):
         self.cancelar = True
         if isinstance(self.motor, MotorClaude):
             self.motor.detener()
+
+    def closeEvent(self, ev):
+        """Cerrar la ventana cierra la sesión del registro (5 dic 2026); el puente sigue abierto."""
+        try:
+            if self.motor and hasattr(self.motor, "cerrar_sesion"):
+                self.motor.cerrar_sesion()
+        except Exception:
+            pass
+        super().closeEvent(ev)
 
     def limpiar(self):
         if self.ocupado:

@@ -4233,6 +4233,11 @@ def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerz
         aviso = ("Matriz avanzada: ajusta mejor las estrellas, pero en nebulosas de emisión desplaza Hα hacia naranja y "
                  "puede dejar el cielo rojizo. Compárala con el balance sin matriz antes de quedártela.")
     r = _con_color(ctx, vista, "white_balance", preset)
+    neg = _wb_sin_recortar_negros(d, p)
+    if neg:
+        r["negros"] = neg
+        if neg.get("despues"):
+            r["despues"] = neg.pop("despues")
     if aviso:
         r["aviso"] = (r.get("aviso") + " " if r.get("aviso") else "") + aviso
     _anotar_color_lineal(ctx, vista)             # referencia del aviso de color de exportarFinal
@@ -4318,6 +4323,47 @@ def _color_candidatos(ctx, d, umbral, filtros, sensor, blanco):
                     "vara es nuestra fotometría: a igualdad, no es prueba de que SASpro lo haga peor. La vista NO ha "
                     "cambiado: aplicarCandidato(id).")
     return _galeria(r, p)
+
+
+def _wb_sin_recortar_negros(d, antes):
+    """El White Balance de SASpro resta el fondo hasta dejar el cielo casi en 0 y recorta a 0 la cola negativa del
+    ruido: LBN 788 (9 dic 2026), B con el cielo a ~2,5σ de 0 y el 0,57 % de los píxeles a 0 (1 % tras la BXT
+    completa). Como el balance es afín por canal (ganancia y resta del fondo), se ajusta a·antes + b en los píxeles
+    sin recortar y se rehace desde la imagen de antes con el mismo pedestal en los tres canales (el cielo sigue
+    neutro), lo justo para que no quede más del 0,01 % a 0. Devuelve None si no hubo recorte."""
+    q = _p(d.image)
+    if q.shape != antes.shape or q.shape[0] != 3:
+        return None
+    ceros = [float((q[i, ::2, ::2] <= 0).mean()) for i in range(3)]
+    if max(ceros) < 1e-3:
+        return None
+    out = np.empty_like(antes)
+    ajuste = []
+    for i in range(3):
+        x = antes[i, ::3, ::3].ravel().astype(np.float64)
+        y = q[i, ::3, ::3].ravel().astype(np.float64)
+        ok = (y > 1e-7) & (y < 0.98) & (x < 0.98)
+        if ok.sum() < 1000:
+            return {"aviso": "No se pudo rehacer el balance sin recortar negros (pocos píxeles válidos).",
+                    "ceros_pct_RGB": [_r(100 * c, 3) for c in ceros]}
+        # lstsq en float64: np.polyfit con millones de píxeles float32 dio una recta falsa en B (a 0,21 en vez de 2,12).
+        (a, b), *_ = np.linalg.lstsq(np.c_[x[ok], np.ones(int(ok.sum()))], y[ok], rcond=None)
+        res = float(np.std(y[ok] - (a * x[ok] + b)))
+        if res > 0.02 * float(np.std(y[ok])) + 1e-7:
+            return {"aviso": "El balance no es afín por canal: se deja como lo dejó SASpro, con negros recortados.",
+                    "ceros_pct_RGB": [_r(100 * c, 3) for c in ceros]}
+        out[i] = a * antes[i] + b
+        ajuste.append((float(a), float(b)))
+    ped = max(0.0, -min(float(np.quantile(out[i, ::2, ::2], 1e-4)) for i in range(3)))
+    out = np.clip(out + ped, 0, 1)
+    d.apply_edit(_a_sas(out, d.image), metadata={},
+                 step_name=f"SetiAstroPilot: White Balance sin recortar negros (pedestal {ped:.6f})")
+    return {"recortados_por_sas_pct_RGB": [_r(100 * c, 3) for c in ceros],
+            "pedestal": _r(ped, 6), "ganancias_RGB": [_r(a, 4) for a, _ in ajuste],
+            "ceros_pct_RGB": [_r(100 * float((out[i, ::2, ::2] <= 0).mean()), 3) for i in range(3)],
+            "nota": "Rehecho desde la imagen de antes con el mismo balance y un pedestal común: sin la cola negativa "
+                    "del ruido recortada (deshacer quita este paso y deja el de SASpro).",
+            "despues": _color(d)}
 
 
 def _pct_estrellas(d):

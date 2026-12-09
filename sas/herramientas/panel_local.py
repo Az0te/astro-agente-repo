@@ -703,6 +703,47 @@ def liberar_para(url_ollama, nombre, args=None, aviso=None, en=False):
         return []
 
 
+PUERTO_STRATA = 8080
+
+
+def es_strata(url_local):
+    """El motor local de la API (RDNA_FAST_URL) es Strata: este PC, puerto 8080 (7 dic 2026)."""
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url_local or "")
+        return u.hostname in ("127.0.0.1", "localhost", "::1") and u.port == PUERTO_STRATA
+    except Exception:
+        return False
+
+
+def liberar_strata(url_local, nombre, args=None, aviso=None, en=False):
+    """Como liberar_para, para Strata (7 dic 2026, pasada M31 con Qwen4): Strata deja ~0,6 GB libres de la RX 7900.
+    Antes de una herramienta de GPU, POST /unload: descarga el modelo sin cerrar el servidor y la petición siguiente
+    lo vuelve a cargar sola (~40 s, y relee el historial). Sólo con Strata en este PC; RDNA-FAST y Ollama, igual que
+    antes. Devuelve True si lo descargó. Nunca lanza."""
+    if not es_strata(url_local) or nombre not in HERRAMIENTAS_GPU or not liberar_vram():
+        return False
+    if nombre == "gradienteCandidatos" and isinstance(args, dict) and args.get("usar_graxpert") is False:
+        return False
+    try:
+        gpu = _gpu()
+        if gpu and gpu.get("total") and gpu["total"] - gpu["vram"] >= vram_herramienta():
+            return False
+        base = url_local.rstrip("/")
+        base = base[:-3] if base.endswith("/v1") else base
+        req = urllib.request.Request(base + "/unload", data=b"{}", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as f:
+            estado = json.loads(f.read().decode("utf-8") or "{}").get("status")
+        if estado != "unloaded":
+            return False
+        if aviso:
+            aviso((f"{nombre} uses the GPU: Strata unloaded its model; it reloads on the next request (~40 s).") if en else
+                  (f"{nombre} usa la GPU: Strata descarga el modelo; se vuelve a cargar en la petición siguiente (~40 s)."))
+        return True
+    except Exception:
+        return False
+
+
 def _pid_en_puerto(puerto):
     """PID del proceso que escucha en localhost:puerto (netstat -ano), o None."""
     try:

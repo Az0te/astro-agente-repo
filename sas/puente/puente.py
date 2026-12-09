@@ -35,6 +35,40 @@ HIST_MAX = 50
 ATRIBUTO_APP = "_setiastropilot_puente"     # el puente vivo se guarda en la ventana principal de SASpro
 
 
+# Registro local (5 dic 2026): <repo>/registro/registro_trazas.py, fuera de git. Si no está, el puente no registra.
+class _SinRegistro:
+    aviso = None
+
+    def registrar(self, *a, **k):
+        pass
+
+    def cerrar_sesion(self, *a, **k):
+        return {"cerrada": None, "nota": "sin registro local"}
+
+    def sesion_abierta(self):
+        return None
+
+    def detener(self):
+        return None
+
+
+def _registro_local(fuente, programa, carpeta_prog):
+    try:
+        import importlib.util as ilu
+        f = carpeta_prog.parent / "registro" / "registro_trazas.py"
+        if not f.is_file():
+            return _SinRegistro()
+        spec = ilu.spec_from_file_location("astropilot_registro_trazas", f)
+        mod = ilu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.RegistroTrazas(fuente, programa, carpeta_prog.parent, VERSION,
+                                  manifiesto=carpeta_prog / "herramientas" / "manifiesto.json")
+    except Exception as e:                       # el registro nunca impide arrancar el puente
+        r = _SinRegistro()
+        r.aviso = f"registro local desactivado: {type(e).__name__}: {e}"
+        return r
+
+
 def preparar_datos() -> str:
     DATOS.mkdir(exist_ok=True)
     (DATOS / "previas").mkdir(exist_ok=True)
@@ -134,6 +168,7 @@ class Puente:
         self.historial: list = []
         self.sello = _sello_herramientas()
         self.H = H
+        self.trazas = _registro_local("SASpro", "setiastropilot", AQUI.parent)
         self.srv = None
         self.timer = None
 
@@ -171,10 +206,14 @@ class Puente:
                         "ejecutando": {"herramienta": t.nombre, "id": t.id,
                                        "desde_s": round(time.time() - t.inicio, 1)} if t else None,
                         "en_cola": puente.cola.qsize(),
+                        "sesion_mcp": puente.trazas.sesion_abierta(),   # registro (5 dic 2026)
                     }})
                 if nombre == "__historial":
                     n = max(1, min(HIST_MAX, int((p.get("args") or {}).get("n", 20) or 20)))
                     return self.enviar({"estado": "ok", "resultado": puente.historial[-n:]})
+                if nombre == "__cerrarSesion":   # registro (5 dic 2026): con «sesion» cierra solo esa
+                    return self.enviar({"estado": "ok", "resultado": puente.trazas.cerrar_sesion(
+                        (p.get("args") or {}).get("sesion"))})
                 if nombre == "__detener":
                     puente.parar.set()
                     return self.enviar({"estado": "ok", "resultado": "El puente se detiene."})
@@ -183,6 +222,7 @@ class Puente:
                 if nombre not in puente.H.LISTA and _sello_herramientas() <= puente.sello:
                     return self.enviar({"estado": "error", "error": f"Herramienta no permitida: {nombre}"})
                 t = Trabajo(p.get("id"), nombre, p.get("args"))
+                t.traza = {k: p.get(k) for k in ("origen", "modelo", "tool_call_id", "sesion") if p.get(k)}   # opcional (chat)
                 puente.cola.put(t)
                 t.hecho.wait()
                 self.enviar({"id": t.id, **t.respuesta})
@@ -274,6 +314,10 @@ class Puente:
                                "duracion_s": round(t.respuesta["duracion_ms"] / 1000, 1),
                                "resultado": _resumen(t.respuesta.get("resultado", t.respuesta.get("error")))})
         del self.historial[:-HIST_MAX]
+        self.trazas.registrar(t.id, t.nombre, t.args, t.respuesta, t.inicio, **getattr(t, "traza", {}))
+        if self.trazas.aviso:
+            self.log(self.trazas.aviso)
+            self.trazas.aviso = None
         t.hecho.set()
 
     # --- arranque y parada ---
@@ -293,6 +337,10 @@ class Puente:
 
     def detener(self):
         self.parar.set()
+        try:
+            self.trazas.detener()                # registro: cierra la sesión del MCP abierta
+        except Exception:
+            pass
         if self.timer is not None:
             try:
                 self.timer.stop()
