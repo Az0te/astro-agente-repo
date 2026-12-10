@@ -145,12 +145,14 @@ def _rect_con_datos(datos):
     return x0, y0, x1, y1
 
 
-def _desfase_residual(a, b, lado=1024):
+def _desfase_residual(a, b, lado=1024, centro=None):
     """Desplazamiento (dx, dy) en px de b respecto a a, medido por correlación de fase de las estrellas (paso alto) en un
-    recorte central: comprueba el alineado sin fiarse sólo de la astrometría."""
+    recorte (central, o centrado en 'centro' = (x, y)): comprueba el alineado sin fiarse sólo de la astrometría."""
     def prep(x):
         h, w = x.shape
-        y0, x0 = max(0, h // 2 - lado // 2), max(0, w // 2 - lado // 2)
+        cx, cy = (w // 2, h // 2) if centro is None else (int(centro[0]), int(centro[1]))
+        y0 = min(max(0, cy - lado // 2), max(0, h - lado))
+        x0 = min(max(0, cx - lado // 2), max(0, w - lado))
         s = x[y0:y0 + lado, x0:x0 + lado].astype(np.float64)
         s = s - M._caja(s.astype(np.float32), 3)
         s = np.clip(s, 0, None)
@@ -251,6 +253,19 @@ def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
             if pico > 8 and max(abs(dx), abs(dy)) > 1.5:
                 raise RuntimeError(f"{f.name}: tras reproyectar, las estrellas siguen desplazadas ({dx:+.0f}, {dy:+.0f}) px "
                                    "respecto a la referencia: su astrometría no es buena. Resuélvela de nuevo antes.")
+            # El centro no basta: con un giro o una escala pequeños (M31, rotador 330°/150°, 10 dic 2026: ~0,6°) la
+            # traslación cuadra en el centro y deja ~30 px en las esquinas. Medir también las cuatro esquinas.
+            hh, ww = forma
+            esquinas = {}
+            for nom, (fx, fy) in {"arriba_izq": (0.12, 0.12), "arriba_der": (0.88, 0.12),
+                                  "abajo_izq": (0.12, 0.88), "abajo_der": (0.88, 0.88)}.items():
+                ex, ey, ep = _desfase_residual(pref.mean(axis=0), p.mean(axis=0), lado=512, centro=(fx * ww, fy * hh))
+                esquinas[nom] = [_r(ex, 1), _r(ey, 1)]
+                if ep > 8 and max(abs(ex), abs(ey)) > 1.5:
+                    raise RuntimeError(f"{f.name}: alineado en el centro pero las estrellas de la esquina {nom} siguen "
+                                       f"desplazadas ({ex:+.0f}, {ey:+.0f}) px: hay giro o cambio de escala. Resuelve la "
+                                       "astrometría de los masters (resolverAstrometria + guardarImagen) y vuelve a alinear.")
+            info[-1]["residuo_esquinas_px"] = esquinas
         m = _mascara_datos(p.mean(axis=0))
         datos = m if datos is None else (datos & m)
         alineados.append((f, p, cab))
