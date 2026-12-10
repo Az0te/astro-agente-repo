@@ -684,7 +684,7 @@ def _aplicar_ganancias(p, gR, gB, cielo_rgb=None):
 def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=None, blanco="G2V",
                            aplicar=True, g_max=14.5, g_min=7.0, min_estrellas=50, max_estrellas=1500,
                            neutralizar_cielo=True):
-    """L12, opcional (fotometría o si el usuario pide SFCC; por defecto calibrarColor): calibración espectrofotométrica
+    """L12, obligatoria (10 dic 2026; si falla o no cumple, calibrarColor como plan B): calibración espectrofotométrica
     sin ventana (el cálculo de SFCC). filtros: None = de la cabecera ('osc', curvas del sensor color, si es OSC o
     NoFilter; si no, 'astrodon_e'), 'astrodon_e', 'astrodon_i', 'osc' o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para ATR2600M/ASI2600); blanco: plantilla
     SED de referencia (G2V o A0V). Devuelve las ganancias [R, G, B] (G = 1), las de «estrella media blanca» (White
