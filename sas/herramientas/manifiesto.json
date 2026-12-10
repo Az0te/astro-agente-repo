@@ -2607,7 +2607,7 @@
    "nivel": "vista",
    "timeout_s": 600,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 color, la de por defecto: White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar). Tras estirar, saturar y realzar queda casi igual que la SFCC (prueba de 30 nov 2026). matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración).",
+   "descripcion": "L12 color, PLAN B: sólo si calibrarColorEspectral (obligatoria) falla o da no_cumple, y se dice en el informe. White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar). matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración).",
    "params": {
     "type": "object",
     "properties": {
@@ -3339,7 +3339,7 @@
    "nivel": "vista",
    "timeout_s": 900,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 OPCIONAL, solo si el usuario pide fotometría o SFCC (por defecto, calibrarColor). Sin ventana (SFCC/SSSC de SASpro solo tienen diálogo): calibración espectrofotométrica de una RGB LINEAL con astrometría. Detecta estrellas aisladas sin saturar, fotometría de apertura, cruza con Gaia DR3 (ESA TAP o VizieR) por la WCS, elige la plantilla Pickles de enana por BP−RP y calcula el flujo esperado con las curvas de filtros y sensor de SASP_data.fits (las mismas del SFCC). Ganancias R/G y B/G robustas (log-MAD 3σ), aplica (p − cielo)·k + cielo de G y neutraliza el cielo. no_cumple con < 50 estrellas o dispersión > 25 %. Necesita Internet.",
+   "descripcion": "L12 color, OBLIGATORIA (si falla o no cumple, calibrarColor como plan B, avisando). Sin ventana (SFCC/SSSC de SASpro solo tienen diálogo): calibración espectrofotométrica de una RGB LINEAL con astrometría. Detecta estrellas aisladas sin saturar, fotometría de apertura, cruza con Gaia DR3 (ESA TAP o VizieR) por la WCS, elige la plantilla Pickles de enana por BP−RP y calcula el flujo esperado con las curvas de filtros y sensor de SASP_data.fits (las mismas del SFCC); sin filtros, los toma de la cabecera: en una OSC, el sensor color por el filtro de FILTER si SASP_data lo tiene (Antlia Triband, ALP-T). Ganancias R/G y B/G robustas (log-MAD 3σ), aplica (p − cielo)·k + cielo de G y neutraliza el cielo. no_cumple con < 50 estrellas o dispersión > 25 %. Necesita Internet.",
    "resumen": "Calibración de color espectrofotométrica con Gaia y curvas reales, sin ventana.",
    "params": {
     "type": "object",

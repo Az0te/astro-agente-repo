@@ -4110,8 +4110,8 @@ def _filtro_estrecho(cab):
 
 
 def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerza_matriz=0.7, forzar=False):
-    """L12 color, por defecto: White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al
-    blanco). En lineal, después del gradiente y antes del ruido. matriz=True: matriz avanzada 3×3 (estrellas mejor
+    """L12 color, plan B (10 dic 2026): sólo si calibrarColorEspectral, la obligatoria, falla o no cumple. White Balance
+    de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco). En lineal, después del gradiente y antes del ruido. matriz=True: matriz avanzada 3×3 (estrellas mejor
     ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja; nunca con banda estrecha/dual band).
     Prueba IC 405 OSC (30 nov 2026): por estrellas ≈ SFCC tras estirar (ΔE 2,6 en la nebulosa)."""
     d = _doc(ctx, vista)
@@ -4140,6 +4140,8 @@ def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerz
     if aviso:
         r["aviso"] = (r.get("aviso") + " " if r.get("aviso") else "") + aviso
     _anotar_color_lineal(ctx, vista)             # referencia del aviso de color de exportarFinal
+    r["plan_b"] = ("Balance por estrellas: la guía pide calibrarColorEspectral (SFCC) y éste sólo si aquélla falla o no "
+                   "cumple; dilo en el informe.")
     r.setdefault("nota", "Color calibrado en lineal. El estirado, enlazado (el mismo para los tres canales): uno por "
                  "canal deshace la calibración.")
     return r

@@ -16,7 +16,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 ## Reglas
 
 1. **Si falla un paso esencial (gradiente, calibración de color, deconvolución, estirado), parar y avisar.** Nada de apaños (curvas en vez de calibración de color, una fórmula en vez de un estirado, una máscara de enfoque en vez de deconvolución).
-2. **El color sale de las estrellas del campo, en lineal**: por defecto, balance de blancos por estrellas (fondo neutro + estrellas al blanco); la calibración fotométrica (SPCC/SFCC), sólo si el usuario pide fotometría. Nunca de multiplicar canales ni de curvas por canal a ojo, y después nunca un estirado por canal (deshace la calibración). Las versiones cálida y fría del paso de color (no lineal 5) son una elección estética del usuario sobre un color ya calibrado: medidas, con el cielo fijo y la versión neutra guardada.
+2. **El color sale de la calibración espectrofotométrica, en lineal y obligatoria** (SPCC en Siril, SFCC en SASpro), con astrometría y las curvas reales de la cadena: sensor y filtro de la cabecera (en una OSC, el sensor color y el filtro que lleve delante, p. ej. un tri band). El balance de blancos por estrellas sólo si la espectrofotométrica no se puede hacer (sin catálogo, sin astrometría o `no_cumple`), diciéndolo en el informe. Nunca de multiplicar canales ni de curvas por canal a ojo, y después nunca un estirado por canal (deshace la calibración). Las versiones cálida y fría del paso de color (no lineal 5) son una elección estética del usuario sobre un color ya calibrado: medidas, con el cielo fijo y la versión neutra guardada.
 3. **Estirar con un método de estirado probado** (GHS por pasadas cortas al fallo, arcsinh, estadístico, hiperbólico en luminancia, por escalas (Siril) o transformación de histograma; la herramienta de estirado compara los que tenga el programa); el estirado propio de estrellas sólo para la capa de estrellas lineal, en el paso de estrellas (no lineal 8), justo antes de recombinar. Nunca fórmulas inventadas. Antes de estirar, quitar la visualización automática de la imagen (las herramientas de estirado lo hacen solas) y saber el tipo de objeto (preguntarlo o sacarlo de la ficha del objeto).
 4. **Comprobar cada paso** con las estadísticas por canal antes y después y con el historial. Un paso que no cambió nada no se ha hecho. Ningún canal puede acabar recortado.
 5. **Copias con nombre de versión** (v1, v2…): nunca trabajar sobre el master ni sobrescribir. Nunca borrar subs ni masters: los descartes van a `_rechazados` y el usuario confirma.
@@ -47,7 +47,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 | L8 Astrometría | Solución astrométrica | resuelta, escala, centro |
 | L9 Gradiente | **Candidatos** de modelo de fondo | `copia_objeto`, `objeto_quitado_pct`, `gradiente_restante` |
 | L11 Deconvolución de corrección | FWHM por canal | FWHM antes y después, ringing, astrometría |
-| L12 Color | Balance por estrellas (fotométrica, si se pide); neutralizar cielo | cielo por canal en sigmas, `dominante_cielo_pct` |
+| L12 Color | Espectrofotométrica obligatoria (SPCC/SFCC con sensor y filtro de la cabecera); balance por estrellas sólo si falla; neutralizar cielo | cielo por canal en sigmas, `dominante_cielo_pct` |
 | L13 Deconvolución completa | **Candidatos** de intensidad | FWHM, ringing, gusanos, detalle |
 | L14 Ruido suave | **Candidatos** de fuerza y método | `ruido_rel`, contraste débil, moteado de color |
 | L15 Estrellas y ruido | Separación; **candidatos** de ruido sobre la starless | reconstrucción, `ruido_rel`, moteado |
@@ -99,7 +99,7 @@ Si algo de la fase lineal hay que rehacer, se vuelve a la versión guardada en e
 | Repetir una llamada que ha fallado igual | Cambiar lo que causó el error |
 | Aplicar un solo método o valor donde hay `…Candidatos` | La herramienta que compara, y su tabla |
 | Estirar con la visualización automática puesta | Quitarla antes (las herramientas de estirado lo hacen) |
-| Calibrar el color sobre imagen estirada, o la fotométrica sin astrometría o con curvas que no son de la cámara (filtros de la rueda en una OSC) | Master lineal; balance por estrellas; la fotométrica con astrometría y las curvas de la cámara |
+| Calibrar el color sobre imagen estirada, o la fotométrica sin astrometría o con curvas que no son de la cámara (filtros de la rueda en una OSC) | Master lineal; espectrofotométrica con astrometría y las curvas de la cámara y del filtro que lleva delante |
 | Estirar por canal una imagen con el color calibrado | Estirado enlazado (la misma curva en los tres canales) |
 | Modelos de fondo con referencia o IA en nebulosas oscuras, IFN o polvo extenso | Plano robusto o muestras manuales (Paso 9 lineal) |
 | Dar por bueno un modelo de gradiente sin mirarlo | Liso, sin objeto, sin anillo; `copia_objeto` |
@@ -130,12 +130,12 @@ Lista completa y criterio de parada: [Anexo F](anexos/F-anti-patrones.md), cuand
 
 | Señal de partida | Combinación | Pasos que cambian |
 |---|---|---|
-| OSC sin filtro | RGB; LRGB si hay L de mono | 7 y 10 sin desmezcla; calibración de color por estrellas (la fotométrica, con las curvas del sensor color) |
+| OSC sin filtro | RGB; LRGB si hay L de mono | 7 y 10 sin desmezcla; calibración espectrofotométrica con las curvas del sensor color (y del filtro, si lleva uno delante) |
 | OSC dual band (Hα/OIII) | HOO o Hα+RGB; SHO sólo con SII real | 7 obligatorio, 10 y paso 2 no lineal |
 | OSC con varios dual band (HaO3, SII/Hβ, SII/OIII) + RGB | Natural (cuatro rayas), SHO, Foraxx o HOO; estrellas del RGB | 5, 7 de cada uno y unir capas de la misma raya; **todos los masters entran** |
 | Nebulosa de emisión con mucha más banda estrecha que RGB (≥ 4 veces el tiempo; p. ej. 20 h frente a 26 min) | **Ruta de paleta**: la nebulosa sale de las capas de banda estrecha (paso 2 no lineal) y el RGB sólo da las estrellas | 10 no inyecta en el RGB; cada capa: gradiente → estrellas fuera → ruido → estirado. Inyectar en un RGB corto deja la nebulosa con el ruido y el color apagado del RGB |
 | Nebulosa de emisión **y reflexión** (polvo azul junto a estrellas brillantes que sólo da el RGB), o RGB que aporta color real | **Hα (y OIII) inyectados en el RGB**, aunque haya más banda estrecha | 10 combina tras el color de la RGB; sin paleta: una paleta pierde el azul de reflexión y lo vuelve dorado o verde (en una prueba, las tres pasadas con paleta salieron doradas o verdes; la de inyección fue la referencia). Paleta sólo si el usuario la pide o si no hay RGB útil |
-| Mono con rueda | LRGB, HOO, SHO | 7 no aplica; calibración de color por estrellas (la fotométrica, con QE y filtros reales); la L se recombina en no lineal (paso 2; en SASpro `lrgbCandidatos`), con los pesos del sensor de tu cámara si hay azules de reflexión o mucho Hα |
+| Mono con rueda | LRGB, HOO, SHO | 7 no aplica; calibración espectrofotométrica con QE y filtros reales; la L se recombina en no lineal (paso 2; en SASpro `lrgbCandidatos`), con los pesos del sensor de tu cámara si hay azules de reflexión o mucho Hα |
 | Mono + OSC | LRGB / LHa-RHaGB / HOO+RGB | 10 con ajuste lineal entre canales y `w ∝ 1/σ²` |
 
 Una paleta es una convención, no el color real: decirlo en el dossier. Galaxias, nebulosas oscuras, planetarias, cúmulos, IFN y cometas: [Anexo D](anexos/D-flujos-por-tipo-objeto.md).
