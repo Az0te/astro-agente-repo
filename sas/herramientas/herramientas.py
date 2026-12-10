@@ -1019,6 +1019,18 @@ def _anotar_estrellas(ctx, antes, d):
             _ESTRELLAS[_clave(x)] = {"nombre": _nombre(x), "de": _nombre(d), "recombinada": False}
 
 
+# 10 dic 2026: M31 con Qwen4 en Strata exportó con un 0,6–0,7 % de píxeles a 0 por canal (fondo bajado de más: el polvo y
+# el halo exterior perdidos). Finales buenos: IC 1396 v19k ≤ 0,014 %, LBN 788 v18n ≤ 0,2 %, HDR v1/v2 0 %.
+NEGROS_MAX_PCT = 0.3
+
+
+def _mensaje_negros(negros, cielo):
+    return (f"Negros recortados: {', '.join(f'{c} {v:.2f} %' for c, v in zip('RGB', negros))} de píxeles a 0 (máx. "
+            f"{NEGROS_MAX_PCT:g} %; cielo {cielo:.3f}). Se pierde el halo exterior y el polvo débil (M31, 7 dic 2026). Sube el "
+            "punto negro: fondoCandidatos con un cielo más alto (0,035–0,05) o deshaz hasta antes del último oscurecimiento y "
+            "estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
+
+
 def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo=None):
     """Entrega: TIFF de 16 bits + JPG calidad 95 como <nombre>_final, sin sobrescribir (_2, _3…). Exige el cielo entre
     0,01 y 0,10 (fondo ajustado) salvo forzar; con un cometa, entre 0,01 y 0,13 (objetivo ~0,10, Rafael 28-nov). Con un
@@ -1037,6 +1049,9 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
     tope = 0.13 if es_cometa else 0.10
     if not forzar and not 0.01 <= cielo <= tope:
         raise RuntimeError(f"Cielo en {cielo:.3f} (fuera de 0,01–{tope:.2f}): ajusta el fondo antes de exportar con fondoCandidatos (cielo oscuro y neutro, 0,015–0,05; sin pasarle cielos) y repasa contraste y saturación. IC 405 (20 nov 2026): Qwen exportó con el cielo gris en Siril y la nebulosa apagada en PixInsight por saltarse ese paso. forzar: true sólo si el usuario quiere ese cielo.")
+    negros = M.negros_interior(_p(d.image)[:, ::2, ::2])
+    if not forzar and max(negros) > NEGROS_MAX_PCT:
+        raise RuntimeError(_mensaje_negros(negros, cielo))
     abiertas = {_clave(x) for x in _docs(ctx)}
     sueltas = [v["nombre"] for k, v in _ESTRELLAS.items() if k in abiertas and not v["recombinada"]]
     if sueltas and not any(v["recombinada"] for v in _ESTRELLAS.values()) and not forzar:
@@ -3692,6 +3707,15 @@ def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0,
         raise ValueError("atenuar entre 0 y 0,8 (0 = todas las estrellas igual).")
     w = _mascara_nebulosa(a) if float(atenuar) > 0 else None
     res = _unir_estrellas(a, b, metodo, k, float(atenuar), w)
+    aporte = 100.0 * float((M.lum(res) - M.lum(a)).mean()) / max(float(M.lum(res).mean()), 1e-9)
+    # 10 dic 2026: M31 con Qwen4 (Ollama 4-dic y Strata 7-dic) recombinó con un 1,8 % de aporte y el final salió casi sin
+    # estrellas; las HDR v1/v2 de Rafael dan un 8,3 y un 7,2 %. Se niega por debajo del 2 % (como no_cumple en IC 1805).
+    if aporte < 2.0 and not forzar:
+        return {"aplicado": False, "aporte_estrellas_pct": _r(aporte, 2),
+                "aviso": f"Las estrellas sólo aportan un {aporte:.2f} % de la luz (< 2 %): el final saldrá casi sin estrellas "
+                         "(M31, 7 dic 2026: 1,8 % frente a 7–8 % en las versiones buenas de Rafael). Estira más la capa de "
+                         "estrellas (estirarEstrellas con p90_objetivo 0,12–0,18 y aplica ese candidato) o sube factor (1,2–1,5) "
+                         "y repite. forzar: true sólo si el usuario pide expresamente estrellas tan discretas."}
     cel = M.cielo(a)["_celdas"]
     f0, f1 = float(np.mean(M.cielo_por_canal(a, cel))), float(np.mean(M.cielo_por_canal(res, cel)))
     rec0, rec1 = M.recortes(a), M.recortes(res)
@@ -3699,7 +3723,7 @@ def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0,
     _ESTRELLAS.setdefault(_clave(e), {"nombre": _nombre(e), "de": None})["recombinada"] = True
     r = {"aplicado": True, "vista": _nombre(d), "estrellas": _nombre(e), "metodo": metodo, "factor": k,
          "atenuar": float(atenuar),
-         "aporte_estrellas_pct": _r(100.0 * float((M.lum(res) - M.lum(a)).mean()) / max(float(M.lum(res).mean()), 1e-9), 2),
+         "aporte_estrellas_pct": _r(aporte, 2),
          "fondo_antes": _r(f0, 5), "fondo_despues": _r(f1, 5), "recortes_antes": rec0, "recortes_despues": rec1,
          "nota": "Con deshacer. Guarda la versión con guardarImagen."}
     if rec1["altos_pct"] - rec0["altos_pct"] > 0.05:

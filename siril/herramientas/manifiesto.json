@@ -1640,7 +1640,7 @@
    "nivel": "vista",
    "timeout_s": 300,
    "paso": "no-lineal/09-recombinacion.md",
-   "descripcion": "Paso 9 no lineal: une la starless cargada con la capa de estrellas de un fichero (la de separarEstrellas) con screen 1−(1−a)(1−k·b) (por defecto) o suma, y pone el resultado en la imagen con deshacer. Si la capa de estrellas es lineal y la starless está estirada no hace nada y avisa; con estirar_estrellas: true estira la capa con arcsinh hasta que el p90 de los píxeles de estrella sea ≈ 0,10. Controles: aporte_estrellas_pct (≥ 0,5 %), que el fondo no baje y recortes nuevos. estirar_estrellas también acepta \"racional\" (curva racional acotada en la luminancia que conserva el color de cada estrella; dureza > 1 = más compactas) y \"comparar\" (arcsinh, racional y racional dureza 1,4 como candidatos, sin aplicar: aplicarCandidato; mide aporte, área de estrellas y color). sinteticas: true pasa antes synthstar de Siril por la capa (estrellas redondas sintéticas en vez de las deformadas por coma o seguimiento; da redondez antes y después).",
+   "descripcion": "Paso 9 no lineal: une la starless cargada con la capa de estrellas de un fichero (la de separarEstrellas) con screen 1−(1−a)(1−k·b) (por defecto) o suma, y pone el resultado en la imagen con deshacer. Si la capa de estrellas es lineal y la starless está estirada no hace nada y avisa; con estirar_estrellas: true estira la capa con arcsinh hasta que el p90 de los píxeles de estrella sea ≈ 0,10. Controles: aporte_estrellas_pct (se niega por debajo del 2 % salvo forzar: true, que sólo pasas si el usuario pide estrellas tan discretas), que el fondo no baje y recortes nuevos. estirar_estrellas también acepta \"racional\" (curva racional acotada en la luminancia que conserva el color de cada estrella; dureza > 1 = más compactas) y \"comparar\" (arcsinh, racional y racional dureza 1,4 como candidatos, sin aplicar: aplicarCandidato; mide aporte, área de estrellas y color). sinteticas: true pasa antes synthstar de Siril por la capa (estrellas redondas sintéticas en vez de las deformadas por coma o seguimiento; da redondez antes y después).",
    "resumen": "Paso 9 NL: starless cargada + fichero de estrellas (screen o suma, factor), con deshacer; avisa si las estrellas son lineales.",
    "params": {
     "type": "object",
@@ -1690,6 +1690,10 @@
      "sinteticas": {
       "type": "boolean",
       "description": "synthstar de Siril sobre la capa de estrellas antes de unir (por defecto false)."
+     },
+     "forzar": {
+      "type": "boolean",
+      "description": "Recombinar aunque las estrellas aporten < 2 % (sólo si el usuario lo pide)."
      }
     },
     "required": [
@@ -1746,7 +1750,7 @@
    "nivel": "disco",
    "timeout_s": 300,
    "paso": "no-lineal/10-recorte-exportacion.md",
-   "descripcion": "Paso 10 no lineal: guarda la imagen cargada como TIFF de 16 bits y JPG (calidad 95) en 'carpeta' con nombres <nombre>_final.tif/.jpg (nombre por defecto: el del fichero cargado). Crea la carpeta y no sobrescribe (añade _2, _3…). Devuelve rutas, tamaños y un control de recortes y de si la imagen sigue lineal.",
+   "descripcion": "Paso 10 no lineal: guarda la imagen cargada como TIFF de 16 bits y JPG (calidad 95) en 'carpeta' con nombres <nombre>_final.tif/.jpg (nombre por defecto: el del fichero cargado). Crea la carpeta y no sobrescribe (añade _2, _3…). Devuelve rutas, tamaños y un control de recortes y de si la imagen sigue lineal. Se niega también si algún canal tiene más del 0,3 % de píxeles a 0 (sin contar el 3 % de cada borde): negros recortados; sube el punto negro (fondoCandidatos con cielo más alto) salvo forzar: true si el usuario pide ese fondo.",
    "resumen": "Paso 10 NL: TIFF 16 bits + JPG 95 como <nombre>_final, sin sobrescribir.",
    "params": {
     "type": "object",

@@ -265,7 +265,7 @@
    "nivel": "disco",
    "timeout_s": 180,
    "paso": "no-lineal/10-recorte-exportacion.md",
-   "descripcion": "NL10 entrega: TIFF de 16 bits y JPG calidad 95 como <nombre>_final, junto al fichero de la vista o en carpeta, sin sobrescribir (_2, _3…). Se niega si la imagen sigue lineal.",
+   "descripcion": "NL10 entrega: TIFF de 16 bits y JPG calidad 95 como <nombre>_final, junto al fichero de la vista o en carpeta, sin sobrescribir (_2, _3…). Se niega si la imagen sigue lineal. Se niega también si algún canal tiene más del 0,3 % de píxeles a 0 (sin contar el 3 % de cada borde): negros recortados; sube el punto negro (fondoCandidatos con cielo más alto) salvo forzar: true si el usuario pide ese fondo.",
    "resumen": "Entrega: TIFF 16 bits + JPG 95 como <nombre>_final.",
    "params": {
     "type": "object",
@@ -2784,7 +2784,7 @@
    "nivel": "vista",
    "timeout_s": 300,
    "paso": "no-lineal/09-recombinacion.md",
-   "descripcion": "NL9: une la starless (vista) con la vista de estrellas por screen (o suma), con deshacer en la starless. Las dos deben estar estiradas: si las estrellas siguen lineales, se niega y pide estirarEstrellas. Se niega también si la 'starless' ya tiene estrellas (> 0,5 % de píxeles de estrella), p. ej. una paleta hecha con capas con estrellas, salvo forzar: true. Informa del aporte de las estrellas, el fondo y los recortes. atenuar (0–0,8) baja las estrellas sobre la nebulosa brillante, como en el vídeo de Seti Astro.",
+   "descripcion": "NL9: une la starless (vista) con la vista de estrellas por screen (o suma), con deshacer en la starless. Las dos deben estar estiradas: si las estrellas siguen lineales, se niega y pide estirarEstrellas. Se niega también si la 'starless' ya tiene estrellas (> 0,5 % de píxeles de estrella), p. ej. una paleta hecha con capas con estrellas, salvo forzar: true. Informa del aporte de las estrellas, el fondo y los recortes. atenuar (0–0,8) baja las estrellas sobre la nebulosa brillante, como en el vídeo de Seti Astro. Se niega si las estrellas aportan menos del 2 % de la luz (aporte_estrellas_pct): estira más las estrellas o sube factor, salvo forzar: true si el usuario pide estrellas tan discretas.",
    "resumen": "NL9: starless + estrellas por screen, con deshacer.",
    "params": {
     "type": "object",
@@ -2810,7 +2810,7 @@
      },
      "forzar": {
       "type": "boolean",
-      "description": "Recombinar aunque la vista ya tenga estrellas."
+      "description": "Recombinar aunque la vista ya tenga estrellas o aunque las estrellas aporten < 2 % (sólo si el usuario lo pide)."
      },
      "atenuar": {
       "type": "number",
