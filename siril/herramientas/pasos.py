@@ -4751,7 +4751,7 @@ def _mascara_nebulosa(a, contraste=2.0):
 
 
 def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_estrellas=None, gamma=1.0, color=1.0,
-                        atenuar=0.0, dureza=1.0, sinteticas=False):
+                        atenuar=0.0, dureza=1.0, sinteticas=False, forzar=False):
     """Paso 9 no lineal: une la starless cargada con la capa de estrellas de 'fichero' (screen o suma), con deshacer.
     atenuar (0–0,8): baja las estrellas que caen sobre nebulosa brillante (máscara de luminosidad de la starless); en
     SetiAstroPilot 0,5 dejó las de la nebulosa a la mitad de las del cielo oscuro sin perder ninguna (IC 1396).
@@ -4874,6 +4874,8 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
         avisos = []
         if aporte < 0.5:
             avisos.append(f"las estrellas aportan solo el {round(aporte, 2)} % (< 0,5 %): ¿capa vacía, lineal o factor bajo?")
+        elif aporte < 2.0:      # 10 dic 2026 (M31): con < 2 % el final sale casi sin estrellas; no se recomienda
+            avisos.append(f"las estrellas aportan solo el {round(aporte, 2)} % (< 2 %): final casi sin estrellas; sube factor")
         if fondo_r < fondo_a - 1e-5:
             avisos.append("el fondo baja tras recombinar: hay un error en otro sitio (no debería pasar)")
         if rec1["altos_pct"] - rec0["altos_pct"] > 0.05:
@@ -4922,6 +4924,15 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
     if det:
         r["estirado_estrellas"] = det
     r.update(medir_rec(res))
+    # 10 dic 2026: M31 con Qwen4 (SAS, 4 y 7 dic) recombinó con un 1,8 % de aporte y el final salió casi sin estrellas; las
+    # HDR v1/v2 de Rafael dan un 8,3 y un 7,2 %. Se niega por debajo del 2 % (como en SetiAstroPilot).
+    if r["aporte_estrellas_pct"] < 2.0 and not forzar:
+        r.update(aplicado=False, aviso=(
+            f"Las estrellas sólo aportan un {r['aporte_estrellas_pct']} % de la luz (< 2 %): el final saldrá casi sin estrellas "
+            "(M31, 7 dic 2026: 1,8 % frente a 7–8 % en las versiones buenas de Rafael). La imagen no ha cambiado. Repite con "
+            "estirar_estrellas: \"comparar\" y aplica el candidato con más aporte, sube factor (1,2–1,5) o estira más la capa. "
+            "forzar: true sólo si el usuario pide expresamente estrellas tan discretas."))
+        return r
     _poner(siril, _a_siril(res, crudo.dtype).reshape(crudo.shape),
            f"SirilAstroPilot: estrellas {metodo} x{k:g}")
     r.update(aplicado=True, nota="Hecho con deshacer. Mira con previa (y un recorte al 100 % en estrellas) y guarda con guardarImagen.")
@@ -5132,6 +5143,20 @@ def _libre(carpeta, base):
         n += 1
 
 
+# 10 dic 2026: M31 con Qwen4 (SAS, Strata) exportó con un 0,6–0,7 % de píxeles a 0 por canal (fondo bajado de más).
+# Finales buenos: IC 1396 v19k ≤ 0,014 %, LBN 788 v18n ≤ 0,2 %, HDR v1/v2 de M31 0 %.
+NEGROS_MAX_PCT = 0.3
+
+
+def _negros_interior(p, margen=0.03):
+    """% de píxeles a 0 por canal sin el 3 % de cada borde (los bordes sin datos de la alineación no cuentan)."""
+    h, w = p.shape[-2:]
+    m = int(margen * min(h, w))
+    q = p[..., m:h - m, m:w - m] if m and h > 2 * m and w > 2 * m else p
+    q = q if q.ndim == 3 else q[None]
+    return [_r(100.0 * float((c <= 0.0).mean()), 3) for c in q]
+
+
 def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=None):
     """Paso 10 no lineal: TIFF 16 bits y JPG en 'carpeta' como <nombre>_final.tif/.jpg, sin sobrescribir. Exige el cielo
     entre 0,01 y 0,10 (fondo ajustado) salvo forzar; con un cometa, entre 0,01 y 0,13 (objetivo ~0,10, Rafael 28-nov).
@@ -5154,6 +5179,13 @@ def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=No
         tope = 0.13 if es_cometa else 0.10
         if not forzar and not 0.01 <= cielo <= tope:
             raise RuntimeError(f"Cielo en {cielo:.3f} (fuera de 0,01–{tope:.2f}): ajusta el fondo antes de exportar con fondoCandidatos (cielo oscuro y neutro, 0,015–0,05; sin pasarle cielos) y repasa contraste y saturación. IC 405 (20 nov 2026): Qwen exportó con el cielo gris en Siril y la nebulosa apagada en PixInsight por saltarse ese paso. forzar: true sólo si el usuario quiere ese cielo.")
+        negros = _negros_interior(p0[:, ::2, ::2])
+        if not forzar and max(negros) > NEGROS_MAX_PCT:
+            raise RuntimeError(
+                f"Negros recortados: {', '.join(f'{c} {v:.2f} %' for c, v in zip('RGB', negros))} de píxeles a 0 (máx. "
+                f"{NEGROS_MAX_PCT:g} %; cielo {cielo:.3f}). Se pierde el halo exterior y el polvo débil (M31, 7 dic 2026). "
+                "Sube el punto negro: fondoCandidatos con un cielo más alto (0,035–0,05) o deshaz hasta antes del último "
+                "oscurecimiento y estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
     dest = H._ruta(carpeta, "carpeta")
     base = str(nombre or Path(info["fichero"] or "imagen").stem)
     if not re.fullmatch(r"[\w .\-]+", base) or base.strip(". ") == "":

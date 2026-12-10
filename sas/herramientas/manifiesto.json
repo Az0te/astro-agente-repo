@@ -265,7 +265,7 @@
    "nivel": "disco",
    "timeout_s": 180,
    "paso": "no-lineal/10-recorte-exportacion.md",
-   "descripcion": "NL10 entrega: TIFF de 16 bits y JPG calidad 95 como <nombre>_final, junto al fichero de la vista o en carpeta, sin sobrescribir (_2, _3…). Se niega si la imagen sigue lineal.",
+   "descripcion": "NL10 entrega: TIFF de 16 bits y JPG calidad 95 como <nombre>_final, junto al fichero de la vista o en carpeta, sin sobrescribir (_2, _3…). Se niega si la imagen sigue lineal. Se niega también si algún canal tiene más del 0,3 % de píxeles a 0 (sin contar el 3 % de cada borde): negros recortados; sube el punto negro (fondoCandidatos con cielo más alto) salvo forzar: true si el usuario pide ese fondo.",
    "resumen": "Entrega: TIFF 16 bits + JPG 95 como <nombre>_final.",
    "params": {
     "type": "object",
@@ -2615,7 +2615,7 @@
    "nivel": "vista",
    "timeout_s": 600,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 color, la de por defecto: White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar). Tras estirar, saturar y realzar queda casi igual que la SFCC (prueba de 30 nov 2026). matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración). comparar: true (necesita la imagen resuelta) compara como candidatos White Balance por estrellas, la espectrofotométrica propia (Gaia XP), SPCC y SSSC de SASpro 2.1.3+, cada uno sobre una copia; juzga con la mitad de estrellas que la propia no usa (residuo de color en %, dispersión, cielo teñido, recortes) y recomienda el de menor residuo. La vista NO cambia (aplicarCandidato). Nunca con banda estrecha.",
+   "descripcion": "L12 color, PLAN B: sólo si calibrarColorEspectral (obligatoria) falla o da no_cumple, y se dice en el informe. White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar). matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración). comparar: true (necesita la imagen resuelta) compara como candidatos White Balance por estrellas, la espectrofotométrica propia (Gaia XP), SPCC y SSSC de SASpro 2.1.3+, cada uno sobre una copia; juzga con la mitad de estrellas que la propia no usa (residuo de color en %, dispersión, cielo teñido, recortes) y recomienda el de menor residuo. La vista NO cambia (aplicarCandidato). Nunca con banda estrecha.",
    "params": {
     "type": "object",
     "properties": {
@@ -2811,7 +2811,7 @@
    "nivel": "vista",
    "timeout_s": 300,
    "paso": "no-lineal/09-recombinacion.md",
-   "descripcion": "NL9: une la starless (vista) con la vista de estrellas por screen (o suma), con deshacer en la starless. Las dos deben estar estiradas: si las estrellas siguen lineales, se niega y pide estirarEstrellas. Se niega también si la 'starless' ya tiene estrellas (> 0,5 % de píxeles de estrella), p. ej. una paleta hecha con capas con estrellas, salvo forzar: true. Informa del aporte de las estrellas, el fondo y los recortes. atenuar (0–0,8) baja las estrellas sobre la nebulosa brillante, como en el vídeo de Seti Astro.",
+   "descripcion": "NL9: une la starless (vista) con la vista de estrellas por screen (o suma), con deshacer en la starless. Las dos deben estar estiradas: si las estrellas siguen lineales, se niega y pide estirarEstrellas. Se niega también si la 'starless' ya tiene estrellas (> 0,5 % de píxeles de estrella), p. ej. una paleta hecha con capas con estrellas, salvo forzar: true. Informa del aporte de las estrellas, el fondo y los recortes. atenuar (0–0,8) baja las estrellas sobre la nebulosa brillante, como en el vídeo de Seti Astro. Se niega si las estrellas aportan menos del 2 % de la luz (aporte_estrellas_pct): estira más las estrellas o sube factor, salvo forzar: true si el usuario pide estrellas tan discretas.",
    "resumen": "NL9: starless + estrellas por screen, con deshacer.",
    "params": {
     "type": "object",
@@ -2837,7 +2837,7 @@
      },
      "forzar": {
       "type": "boolean",
-      "description": "Recombinar aunque la vista ya tenga estrellas."
+      "description": "Recombinar aunque la vista ya tenga estrellas o aunque las estrellas aporten < 2 % (sólo si el usuario lo pide)."
      },
      "atenuar": {
       "type": "number",
@@ -3366,7 +3366,7 @@
    "nivel": "vista",
    "timeout_s": 900,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 OPCIONAL, solo si el usuario pide fotometría o SFCC (por defecto, calibrarColor). Sin ventana (SFCC/SSSC de SASpro solo tienen diálogo): calibración espectrofotométrica de una RGB LINEAL con astrometría. Detecta estrellas aisladas sin saturar, fotometría de apertura, cruza con Gaia DR3 (ESA TAP o VizieR) por la WCS, elige la plantilla Pickles de enana por BP−RP y calcula el flujo esperado con las curvas de filtros y sensor de SASP_data.fits (las mismas del SFCC). Ganancias R/G y B/G robustas (log-MAD 3σ), aplica (p − cielo)·k + cielo de G y neutraliza el cielo. no_cumple con < 50 estrellas o dispersión > 25 %. Necesita Internet.",
+   "descripcion": "L12 color, OBLIGATORIA (si falla o no cumple, calibrarColor como plan B, avisando). Sin ventana (SFCC/SSSC de SASpro solo tienen diálogo): calibración espectrofotométrica de una RGB LINEAL con astrometría. Detecta estrellas aisladas sin saturar, fotometría de apertura, cruza con Gaia DR3 (ESA TAP o VizieR) por la WCS, elige la plantilla Pickles de enana por BP−RP y calcula el flujo esperado con las curvas de filtros y sensor de SASP_data.fits (las mismas del SFCC); sin filtros, los toma de la cabecera: en una OSC, el sensor color por el filtro de FILTER si SASP_data lo tiene (Antlia Triband, ALP-T). Ganancias R/G y B/G robustas (log-MAD 3σ), aplica (p − cielo)·k + cielo de G y neutraliza el cielo. no_cumple con < 50 estrellas o dispersión > 25 %. Necesita Internet.",
    "resumen": "Calibración de color espectrofotométrica con Gaia y curvas reales, sin ventana.",
    "params": {
     "type": "object",

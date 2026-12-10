@@ -46,7 +46,22 @@ CADENAS = {
     "astrodon_e": ("ASTRODON_E-SERIES_R", "ASTRODON_E-SERIES_G", "ASTRODON_E-SERIES_B"),
     "astrodon_i": ("ASTRODON_I-SERIES_R", "ASTRODON_I-SERIES_G", "ASTRODON_I-SERIES_B"),
     "osc": ("SONY_COLOR_SENSOR_R-UVIRCUT", "SONY_COLOR_SENSOR_G-UVIRCUT", "SONY_COLOR_SENSOR_B-UVIRCUT"),
+    "osc_antlia_triband": ("SONY_CMOS_R-UVIRCUT_/_ANTLIA_TRIBAND", "SONY_CMOS_G-UVIRCUT_/_ANTLIA_TRIBAND",
+                           "SONY_CMOS_B-UVIRCUT_/_ANTLIA_TRIBAND"),
+    "osc_antlia_alpt": ("SONY_CMOS_R-UVIRCUT_/_ANTLIA-ALP-T", "SONY_CMOS_G-UVIRCUT_/_ANTLIA-ALP-T",
+                        "SONY_CMOS_B-UVIRCUT_/_ANTLIA-ALP-T"),
 }
+
+
+def _cadena_osc(cab):
+    """OSC con filtro delante: si FILTER nombra uno con curva OSC en SASP_data, esa; si no, la del sensor solo.
+    M31 (10 dic 2026): con la Antlia Triband RGB Ultra II se calibraba con el sensor sin el filtro."""
+    f = str(cab.get("FILTER") or "").upper()
+    if "ANTLIA" in f and "TRIBAND" in f:
+        return "osc_antlia_triband"
+    if "ANTLIA" in f and "ALP" in f:
+        return "osc_antlia_alpt"
+    return "osc"
 
 
 def _es_osc(cab):
@@ -119,6 +134,10 @@ def _cadena(filtros):
             return fil
         raise RuntimeError("filtros: una lista de tres curvas [R, G, B] de listaCurvas(tipo='FILTER').")
     s = filtros.strip()
+    if s.startswith("["):
+        # M31 (10 dic 2026): el puente pasa la lista [R, G, B] como texto JSON
+        import json
+        return _cadena(json.loads(s))
     if s.lower() in CADENAS:
         return CADENAS[s.lower()]
     t = _curvas()
@@ -127,6 +146,12 @@ def _cadena(filtros):
         tri = tuple(f"{base}_{c}" for c in "RGB")
         if all(x in t for x in tri):
             return tri
+    # familias con la letra en medio: SONY_CMOS_R-UVIRCUT_/_ANTLIA_TRIBAND
+    for c0 in ("_R-", "_R_"):
+        if c0 in k:
+            tri = tuple(k.replace(c0, f"_{c}{c0[-1]}", 1) for c in "RGB")
+            if all(x in t for x in tri):
+                return tri
     familias = sorted({x[:-2] for x, v in t.items() if v[0].upper() == "FILTER" and x[-2:] == "_R"
                        and all(f"{x[:-2]}_{c}" in t for c in "GB")})
     raise RuntimeError(f"filtros '{filtros}': no hay curvas R, G y B con ese nombre. Vale un atajo {list(CADENAS)}, "
@@ -536,8 +561,9 @@ def _medir_color(p, cab, wcs, filtros=None, sensor="IMX571", lp=None, blanco="G2
     mitad y juzga con la otra, para que la medida no se dé la razón a sí misma)."""
     aviso_fil = None
     if filtros is None or (isinstance(filtros, str) and not filtros.strip()):
-        filtros = "osc" if _es_osc(cab) else "astrodon_e"
-    elif isinstance(filtros, str) and filtros.strip().lower() != "osc" and cab.get("BAYERPAT"):
+        filtros = _cadena_osc(cab) if _es_osc(cab) else "astrodon_e"
+    elif isinstance(filtros, str) and not filtros.strip().lower().startswith("osc") \
+            and "SONY_CMOS" not in filtros.upper() and cab.get("BAYERPAT"):
         aviso_fil = (f"La cabecera dice cámara a color (BAYERPAT) y has pasado filtros '{filtros}': en una OSC la "
                      "cadena es la del sensor color (filtros 'osc' o sin filtros).")
     fil = _cadena(filtros)

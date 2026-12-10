@@ -419,6 +419,15 @@ def suave(x, r):
     return _caja(_caja(_caja(x, k), k), k)
 
 
+def negros_interior(p, margen=0.03):
+    """% de píxeles a 0 por canal sin el 3 % de cada borde (los bordes sin datos de la alineación no cuentan)."""
+    h, w = p.shape[-2:]
+    m = int(margen * min(h, w))
+    q = p[..., m:h - m, m:w - m] if m and h > 2 * m and w > 2 * m else p
+    q = q if q.ndim == 3 else q[None]
+    return [_r(100.0 * float((c <= 0.0).mean()), 3) for c in q]
+
+
 def recortes(p):
     n = p.size
     return {"altos_pct": _r(100.0 * float((p >= 0.999).sum()) / n, 4), "ceros_pct": _r(100.0 * float((p <= 0.0).sum()) / n, 4)}

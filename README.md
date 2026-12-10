@@ -65,6 +65,7 @@ Los chats de Siril y SASpro siguen la misma guía con el modelo que elijas. El [
 | **Claude Desktop** (Anthropic, app) | **gratis** con cuenta de claude.ai, solo con **Sonnet**, cuota pequeña | la app y los servidores MCP en su configuración (el instalador lo hace) | Siril y SASpro hablando con Claude en la app (no en los chats) | la mejor, mientras dure la cuota |
 | **Claude Code** (Anthropic) | suscripción o API de pago | Claude Code instalado y con sesión | chats y MCP | la mejor (referencia de la guía) |
 | **Codex** (OpenAI) | suscripción de ChatGPT o API | `npm install -g @openai/codex` y `codex login` | chats y MCP | buena |
+| **Local con Strata** (Qwen4-35B-A3B, recomendado) | gratis | gráfica AMD RDNA3 con 16–24 GB, 32–64 GB de RAM y un NVMe | chats (proveedor *RDNA-FAST*) | la mejor de las locales probadas; 128k de contexto en ~11 GB de VRAM |
 | **Local con Ollama** (p. ej. Qwen) | gratis | una gráfica con VRAM suficiente (unos 16–24 GB para Qwen de 27–32B) | chats | buena con los modelos grandes; sin enviar nada fuera del PC |
 | **Gemini** (Google, API) | **gratis** con límites diarios | una clave de Google AI Studio | chats | **menor**: para probar |
 | **OpenRouter / Groq** (API) | nivel gratuito con límites | una clave de su web | chats | **menor**; sin probar a fondo |
@@ -107,6 +108,35 @@ Para quien no tiene suscripción: **Claude Code no tiene plan gratuito** (si esc
 
 1. Instala [Ollama](https://ollama.com) y descarga un modelo, por ejemplo `ollama pull qwen3:32b`.
 2. **Chats de Siril/SASpro**: tus modelos de Ollama salen solos en la lista.
+
+### Modelo local recomendado: Qwen4-35B-A3B con Strata
+
+Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 GB) con 64 GB de RAM y pasadas completas de M31 en SASpro (diciembre de 2026). El modelo es **Qwen4-35B-A3B UD-IQ4_XS** (pesos de Unsloth) servido con **Strata**, un motor para gráficas AMD RDNA3 que mantiene en la tarjeta sólo los expertos más usados.
+
+| Motor | Escribe (tok/s) | Contexto | VRAM | Notas |
+|---|---|---|---|---|
+| **Strata, caché de expertos de 4 GB** (recomendado) | 86–98 | **128k** | **~10,7 GB** | deja media tarjeta libre para SASpro, StarNet o GraXpert |
+| Strata, caché automática | ~115 (hasta 150 a 40k) | 128k | ~21,7 GB | llena la tarjeta: sólo si no procesas a la vez |
+| llama-server ROCm (RDNA-FAST), todo en la tarjeta | 100–118 | 40k (a 64k ya desborda) | ~22 GB | lee el prompt más rápido (~3000 tok/s a 8k) |
+| llama-server con los expertos en RAM | 26–47 | 128k | 12–17 GB | demasiado lento |
+| Ollama (`qwen4` a 32k) | ~87 | 32k | — | el más fácil de instalar |
+
+**Configuración recomendada de Strata** (argumentos del motor):
+
+- `--max-context 131072` y `--expert-cache 2520`: 128k de contexto con 4 GB de expertos en la tarjeta (un *slot* ≈ 1,6 MiB; 5040 = 8 GB, unos 13,6 GB de VRAM y 103–114 tok/s). Escribe un 20 % más lento que con la caché automática, pero gasta la mitad de VRAM.
+- Tabla *engram* (PLE) **Q8_0** con `--ple-gguf <ruta>\Qwen4-35B-A3B-engram-Q8_0.gguf_file` y **`--ple-io direct`**: la tabla se lee del disco en vez de cargarla en RAM. Misma velocidad, **Strata baja de 38 a 18 GB de RAM** y arranca en 25 s en vez de 57. Hace falta un NVMe. `--ple-io mmap` va casi igual, pero la RAM crece con el uso.
+- `--spec 2` (MTP con borrador 2: acierta ~80 %), `--kv int8` y `--prefill 4096`.
+- Si el PC tiene gráfica integrada, comprueba que la config dice `"gpu": 0`: el instalador puede elegir la integrada y el motor no arranca.
+
+**En el chat de Siril o SASpro:** proveedor *RDNA-FAST (local, llama-server)* con la variable de entorno `RDNA_FAST_URL=http://127.0.0.1:8080/v1` (Strata escucha en el puerto 8080 con una API compatible con OpenAI). Deja el modelo vacío: usa el que sirva el servidor.
+
+**Requisitos con esta configuración:** con SASpro trabajando a la vez se midieron 15,4 GB de VRAM como máximo (Strata 10,7 + SASpro 2,1) y unos 35 GB de RAM en total. En una gráfica de 16 GB cabe; con 32 GB de RAM va muy justo y necesita un archivo de paginación grande (16 GB o más).
+
+**Resultado:** M31 de principio a fin en SASpro en 67 min, 93 llamadas, exportado sin negros recortados y con las estrellas bien recombinadas (las guardas de `exportarFinal` y `recombinarEstrellas` hicieron rectificar al modelo dos veces).
+
+**Trampas:**
+- Nunca dos modelos cargados a la vez (descarga el de Ollama antes de arrancar Strata o llama-server): la VRAM se llena y todo va varias veces más lento.
+- Con llama-server, lotes `-b 2048 -ub 2048` leen un 5 % más rápido; con 4096 o más desborda la VRAM y lee a ~400 tok/s.
 
 ### Gemini (gratis, con clave)
 
