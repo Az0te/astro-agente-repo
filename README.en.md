@@ -65,6 +65,7 @@ The Siril and SASpro chats follow the same guide with the model you choose. The 
 | **Claude Desktop** (Anthropic, app) | **free** with a claude.ai account, **Sonnet** only, small quota | the app and the MCP servers in its settings (the installer does it) | Siril and SASpro by talking to Claude in the app (not in the chats) | the best, while the quota lasts |
 | **Claude Code** (Anthropic) | subscription or paid API | Claude Code installed and signed in | chats and MCP | the best (the guide's reference) |
 | **Codex** (OpenAI) | ChatGPT subscription or API | `npm install -g @openai/codex` and `codex login` | chats and MCP | good |
+| **Local with Strata** (Qwen4-35B-A3B, recommended) | free | an AMD RDNA3 card with 16–24 GB, 32–64 GB of RAM and an NVMe drive | chats (*RDNA-FAST* provider) | the best of the local setups tested; 128k context in ~11 GB of VRAM |
 | **Local with Ollama** (e.g. Qwen) | free | a GPU with enough VRAM (about 16–24 GB for a 27–32B Qwen) | chats | good with the large models; nothing leaves your PC |
 | **Gemini** (Google, API) | **free** with daily limits | a Google AI Studio key | chats | **lower**: for trying it out |
 | **OpenRouter / Groq** (API) | free tier with limits | a key from their site | chats | **lower**; not tested in depth |
@@ -107,6 +108,35 @@ For those without a subscription: **Claude Code has no free plan** (typing `clau
 
 1. Install [Ollama](https://ollama.com) and pull a model, e.g. `ollama pull qwen3:32b`.
 2. **Siril/SASpro chats**: your Ollama models show up in the list.
+
+### Recommended local model: Qwen4-35B-A3B with Strata
+
+This is the local setup that has worked best, measured on an AMD RX 7900 XTX (24 GB) with 64 GB of RAM and full M31 runs in SASpro (December 2026). The model is **Qwen4-35B-A3B UD-IQ4_XS** (Unsloth weights) served by **Strata**, an engine for AMD RDNA3 cards that keeps only the most used experts on the card.
+
+| Engine | Writes (tok/s) | Context | VRAM | Notes |
+|---|---|---|---|---|
+| **Strata, 4 GB expert cache** (recommended) | 86–98 | **128k** | **~10.7 GB** | leaves half the card free for SASpro, StarNet or GraXpert |
+| Strata, automatic cache | ~115 (up to 150 at 40k) | 128k | ~21.7 GB | fills the card: only if you are not processing at the same time |
+| llama-server ROCm (RDNA-FAST), all on the card | 100–118 | 40k (spills at 64k) | ~22 GB | reads prompts faster (~3000 tok/s at 8k) |
+| llama-server with the experts in RAM | 26–47 | 128k | 12–17 GB | too slow |
+| Ollama (`qwen4` at 32k) | ~87 | 32k | — | the easiest to install |
+
+**Recommended Strata settings** (engine arguments):
+
+- `--max-context 131072` and `--expert-cache 2520`: 128k context with 4 GB of experts on the card (one slot ≈ 1.6 MiB; 5040 = 8 GB, about 13.6 GB of VRAM and 103–114 tok/s). It writes 20 % slower than with the automatic cache but uses half the VRAM.
+- **Q8_0** engram (PLE) table with `--ple-gguf <path>\Qwen4-35B-A3B-engram-Q8_0.gguf_file` and **`--ple-io direct`**: the table is read from disk instead of being loaded into RAM. Same speed, **Strata drops from 38 to 18 GB of RAM** and starts in 25 s instead of 57. Needs an NVMe drive. `--ple-io mmap` is almost the same, but its RAM grows with use.
+- `--spec 2` (MTP with draft 2: ~80 % accepted), `--kv int8` and `--prefill 4096`.
+- If the PC has integrated graphics, check that the config says `"gpu": 0`: the installer may pick the integrated GPU and the engine then fails to start.
+
+**In the Siril or SASpro chat:** provider *RDNA-FAST (local, llama-server)* with the environment variable `RDNA_FAST_URL=http://127.0.0.1:8080/v1` (Strata listens on port 8080 with an OpenAI-compatible API). Leave the model empty: it uses whatever the server serves.
+
+**Requirements with these settings:** with SASpro working at the same time, peak VRAM was 15.4 GB (Strata 10.7 + SASpro 2.1) and total RAM about 35 GB. It fits on a 16 GB card; with 32 GB of RAM it is very tight and needs a large page file (16 GB or more).
+
+**Result:** M31 from start to finish in SASpro in 67 min, 93 calls, exported with no clipped blacks and well recombined stars (the `exportarFinal` and `recombinarEstrellas` guards made the model correct itself twice).
+
+**Pitfalls:**
+- Never two models loaded at once (unload the Ollama model before starting Strata or llama-server): the VRAM fills up and everything runs several times slower.
+- With llama-server, `-b 2048 -ub 2048` batches read 5 % faster; 4096 or more spills the VRAM and reads at ~400 tok/s.
 
 ### Gemini (free, with a key)
 
