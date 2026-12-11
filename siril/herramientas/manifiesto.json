@@ -1750,7 +1750,7 @@
    "nivel": "disco",
    "timeout_s": 300,
    "paso": "no-lineal/10-recorte-exportacion.md",
-   "descripcion": "Paso 10 no lineal: guarda la imagen cargada como TIFF de 16 bits y JPG (calidad 95) en 'carpeta' con nombres <nombre>_final.tif/.jpg (nombre por defecto: el del fichero cargado). Crea la carpeta y no sobrescribe (añade _2, _3…). Devuelve rutas, tamaños y un control de recortes y de si la imagen sigue lineal. Se niega también si algún canal tiene más del 0,3 % de píxeles a 0 (sin contar el 3 % de cada borde): negros recortados; sube el punto negro (fondoCandidatos con cielo más alto) salvo forzar: true si el usuario pide ese fondo.",
+   "descripcion": "Paso 10 no lineal: guarda la imagen cargada como TIFF de 16 bits y JPG (calidad 95) en 'carpeta' con nombres <nombre>_final.tif/.jpg (nombre por defecto: el del fichero cargado). Crea la carpeta y no sobrescribe (añade _2, _3…). Devuelve rutas, tamaños y un control de recortes y de si la imagen sigue lineal. Se niega también si algún canal tiene más del 0,3 % de píxeles a 0 (sin contar el 3 % de cada borde): negros recortados; sube el punto negro (fondoCandidatos con cielo más alto) salvo forzar: true si el usuario pide ese fondo. Se niega también si la imagen está sin estrellas (< 10 estrellas fuertes por megapíxel; un final con estrellas da más de 150): recombina antes la capa de estrellas o abre la última versión con estrellas; forzar: true sólo si el usuario pide una versión sin estrellas.",
    "resumen": "Paso 10 NL: TIFF 16 bits + JPG 95 como <nombre>_final, sin sobrescribir.",
    "params": {
     "type": "object",

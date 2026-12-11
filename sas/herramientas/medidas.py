@@ -495,12 +495,19 @@ def pct_estrellas(p):
     return float((_caja(est.astype(np.float32), 2) > 0).mean() * 100.0)
 
 
-def estrellas_fuertes_mp(p):
+ESTRELLAS_Z = 20          # umbral de estrellas_fuertes_mp (veces el ruido local), lineal y estirada
+ESTRELLAS_MIN_MP = 10     # por debajo, la imagen está sin estrellas
+
+
+def estrellas_fuertes_mp(p, z_min=ESTRELLAS_Z):
     """Estrellas fuertes por megapíxel de p (ya submuestreada 1 de cada 2): máximos locales 5×5 del paso alto (L − caja₅)
-    más de 80 veces por encima del ruido LOCAL (σ desde |diferencia de vecinos| en 31 px). Para saber si una imagen ya
-    está sin estrellas en lineal, donde pct_estrellas falla: prueba en vivo en Siril (IC 1396, 25 nov 2026) con la
-    starless lineal de StarX, 2,1 % (igual que con estrellas). Así: con estrellas 175–255/MP, starless lineales y
-    estiradas 0. Igual que _estrellas_fuertes_mp de Siril y rdEstrellasFuertesMP de PixInsight."""
+    más de z_min veces por encima del ruido LOCAL (σ desde |diferencia de vecinos| en 31 px). Para saber si una imagen ya
+    está sin estrellas, donde pct_estrellas falla: en lineal (IC 1396, 25 nov 2026: starless de StarX al 2,1 %, igual que
+    con estrellas) y en estirada con grumos (M31, 11 dic 2026: starless tras ruido y nitidez al 1,2–1,35 %, y
+    recombinarEstrellas se negó tres veces; la pasada acabó exportando la starless).
+    11 dic 2026: el umbral era 80 y en estiradas CON estrellas daba 0–1,5/MP (los finales de M31, C9, LBN 788), así que no
+    separaba nada estirado. Con 20 (finales y versiones lineales/estiradas de M31, C9, LBN 788, B33, IC 1805): con
+    estrellas 171–835/MP, sin estrellas 0,1–1,3/MP. Sin estrellas = menos de ESTRELLAS_MIN_MP."""
     L = lum(p).astype(np.float32)
     hp = L - _caja(L, 5)
     d = np.abs(np.diff(hp, axis=1))
@@ -510,7 +517,7 @@ def estrellas_fuertes_mp(p):
     m = np.maximum.reduce([a[:, i:i + hp.shape[1]] for i in range(5)])
     a = np.pad(m, ((2, 2), (0, 0)), mode="edge")
     m = np.maximum.reduce([a[i:i + hp.shape[0]] for i in range(5)])
-    return int(((hp >= m) & (z > 80)).sum()) / (L.size * 4 / 1e6)
+    return int(((hp >= m) & (z > z_min)).sum()) / (L.size * 4 / 1e6)
 
 
 def zona_brillante(L, z):

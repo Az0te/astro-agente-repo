@@ -4236,14 +4236,16 @@ def _estrellas_fuertes_mp(p):
     luminancia submuestreada 1 de cada 2. Vale en lineal y estirada. Prueba en vivo en Siril (IC 1396, 25 nov 2026): el
     % de píxeles de estrella de antes daba 2,1 % en la starless lineal de StarX (igual que con estrellas) y no paraba
     nada. Medido así: con estrellas 175–255/MP (Hα y RGB lineales, capa de estrellas); starless lineales (StarX, tras
-    NXT) y estiradas 0."""
+    NXT) y estiradas 0.
+    11 dic 2026: con 80 las estiradas CON estrellas daban 0–1,5/MP (finales de M31, C9, LBN 788) y se negaba a separarlas;
+    con 20: con estrellas 171–835/MP, sin estrellas 0,1–1,3/MP (como medidas.estrellas_fuertes_mp de SASpro)."""
     q = p[:, ::2, ::2]
     L = _lum(q).astype(np.float32)
     hp = L - _caja(L, 5)
     d = np.abs(np.diff(hp, axis=1))
     d = np.concatenate([d, d[:, -1:]], axis=1)
     z = hp / (_caja(d, 15) * (0.8862 / np.sqrt(2)) + 1e-9)
-    n = int(((hp >= _max5(hp)) & (z > 80)).sum())
+    n = int(((hp >= _max5(hp)) & (z > 20)).sum())
     return n / (L.size * 4 / 1e6)
 
 
@@ -4253,10 +4255,10 @@ def _no_separar_dos_veces(p, forzar):
     if forzar:
         return
     n = _estrellas_fuertes_mp(p)
-    if n < 1:
+    if n < 10:
         raise RuntimeError(
             f"La imagen cargada ya parece sin estrellas ({n:.1f} estrellas fuertes por megapíxel; una con estrellas da "
-            "más de 100). "
+            "más de 150). "
             "Separar otra vez solo saca restos y ruido. Recombina la capa de estrellas que ya tienes (starmask_*.fit de la "
             "separación anterior) con recombinarEstrellas. forzar: true solo si de verdad quedan estrellas enteras.")
 
@@ -5856,6 +5858,18 @@ def _antes_exportar(k):
         raise RuntimeError("Hay una capa de estrellas separada sin recombinar: estírala y únela a la starless con "
                            "recombinarEstrellas antes de exportar; si no, el final sale sin estrellas. forzar: true sólo si el "
                            "usuario pide una versión sin estrellas.")
+    # 11 dic 2026 (M31 en SASpro, guía en inglés): se reabrió la starless guardada y se exportó sin que las marcas de arriba
+    # lo vieran. Se mira la imagen: < 10 estrellas fuertes por megapíxel es una starless.
+    if not k.get("forzar"):
+        try:
+            n = _estrellas_fuertes_mp(H._pixeles(_ACTUAL["siril"]))
+        except Exception:
+            n = None
+        if n is not None and n < 10:
+            raise RuntimeError(f"La imagen cargada está sin estrellas ({n:.1f} estrellas fuertes por megapíxel; un final con "
+                               "estrellas da más de 150): exportarías la starless. Recombina la capa de estrellas con "
+                               "recombinarEstrellas (o abre la última versión guardada con estrellas) y exporta esa. forzar: "
+                               "true sólo si el usuario pide una versión sin estrellas.")
     _control_color(k)
 
 

@@ -1107,6 +1107,14 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
                            "(estirarEstrellas) y únelas a la starless con recombinarEstrellas antes de exportar; si no, el "
                            "final sale sin estrellas (con huecos donde estaban). forzar: true sólo si el usuario pide una "
                            "versión sin estrellas.")
+    # 11 dic 2026 (M31, guía en inglés): la pasada reabrió la starless guardada y la exportó; la guarda de arriba no la
+    # vio porque esa vista ya no estaba enlazada con su capa de estrellas. Se mira la imagen: < 10 estrellas fuertes/MP.
+    nfe = _estrellas_mp(d)
+    if nfe < M.ESTRELLAS_MIN_MP and not forzar:
+        raise RuntimeError(f"'{_nombre(d)}' está sin estrellas ({nfe:.1f} estrellas fuertes por megapíxel; un final con "
+                           "estrellas da más de 150): exportarías la starless. Recombina la capa de estrellas estirada con "
+                           "recombinarEstrellas (o abre la última versión guardada con estrellas) y exporta esa. forzar: true "
+                           "sólo si el usuario pide una versión sin estrellas.")
     try:
         import multicapa as _mc
         _fuentes = [_mc._fuente(ctx, d), _nombre(d)]
@@ -1120,7 +1128,7 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
     base = _seguro(nombre or Path(fich or _nombre(d)).stem) + "_final"
     tif, jpg = _libre(c / f"{base}.tif"), _libre(c / f"{base}.jpg")
     limpia = _meta_sin_starless(_meta(d))
-    if limpia and _pct_estrellas(d) > 0.5:       # con estrellas (una starless da < 0,5): fuera la marca STARLESS de la cabecera que se guarda
+    if limpia and nfe >= M.ESTRELLAS_MIN_MP:     # con estrellas: fuera la marca STARLESS de la cabecera que se guarda
         md = _meta(d)
         for k, v in limpia.items():
             if v is None:
@@ -3779,10 +3787,14 @@ def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0,
         raise ValueError("factor entre 0 y 2 (1 = estrellas tal cual; 0,5–0,6 para estrellas discretas).")
     pct = _pct_estrellas(d)
     # 1 %: una starless con contraste de escala grande daba 0,6 % y se negaba (IC 1396 c7); con estrellas sale > 3 %.
-    if pct > 1.0 and not forzar:
+    # 11 dic 2026 (M31, guía en inglés): la starless tras ruido y nitidez daba 1,2 % por los grumos de la galaxia, se
+    # negó tres veces y la pasada exportó la starless. Ahora hace falta además que haya estrellas fuertes (≥ 10/MP).
+    nfe = _estrellas_mp(d) if pct > 1.0 and not forzar else 0.0
+    if pct > 1.0 and nfe >= M.ESTRELLAS_MIN_MP and not forzar:
         # IC 1396 (14 nov 2026): la paleta salía de capas con estrellas y se recombinaron otra vez: estrellas dobles.
-        return {"aplicado": False, "estrellas_en_vista_pct": _r(pct, 2),
-                "aviso": f"'{_nombre(d)}' ya tiene estrellas ({pct:.1f} % de píxeles de estrella; una starless da < 0,5 %): "
+        return {"aplicado": False, "estrellas_en_vista_pct": _r(pct, 2), "estrellas_fuertes_mp": _r(nfe, 1),
+                "aviso": f"'{_nombre(d)}' ya tiene estrellas ({pct:.1f} % de píxeles de estrella y {nfe:.0f} estrellas fuertes "
+                         "por megapíxel; una starless da < 0,5 % y < 10): "
                          "recombinar las duplicaría. No fuerces: la separación no funcionó (IC 405, 19 nov 2026: forzar dio "
                          "estrellas dobles). Vuelve a la vista antes de separar y repite con separarEstrellas motor: starx; "
                          "forzar: true sólo si sabes que esos picos no son estrellas."}
@@ -3863,7 +3875,7 @@ def estrellasNebulosaCandidatos(ctx, estrellas, vista=None, atenuaciones=(0.0, 0
     if metodo not in ("screen", "suma"):
         raise ValueError("metodo: screen o suma.")
     pct = _pct_estrellas(d)
-    if pct > 1.0 and not forzar:
+    if pct > 1.0 and not forzar and _estrellas_mp(d) >= M.ESTRELLAS_MIN_MP:     # grumos de galaxia: M31, 11 dic 2026
         return {"aviso": f"'{_nombre(d)}' ya tiene estrellas ({pct:.1f} %): recombinar las duplicaría. Si es una starless "
                          "con mucho grumo (nebulosa brillante recortada), forzar=true."}
     if float(np.percentile(M.lum(b).ravel()[::7], 99.5)) < 0.02 and not M.lineal(a[:, ::8, ::8]):
@@ -4397,6 +4409,12 @@ def _pct_estrellas(d):
     return M.pct_estrellas(_p(d.image)[:, ::2, ::2])
 
 
+def _estrellas_mp(d):
+    """Estrellas fuertes por megapíxel (medidas.estrellas_fuertes_mp): con estrellas 171–835, sin estrellas 0,1–1,3, en
+    lineal y estirada. Para decidir si una vista está sin estrellas; el % de píxeles se confunde con los grumos."""
+    return M.estrellas_fuertes_mp(_p(d.image)[:, ::2, ::2])
+
+
 def _gemelas_con_estrellas(ctx, d):
     """Otras vistas abiertas del mismo tamaño y con estrellas. Primero las imágenes completas (master, versiones con
     estrellas) y al final las de sólo estrellas: en M31 el resolvedor Gaia no encontró nada en la capa de estrellas
@@ -4592,11 +4610,12 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
         nfe = M.estrellas_fuertes_mp(_p(d.image)[:, ::2, ::2])
         # IC 63 (26 nov 2026): tras deshacer la separación la marca seguía y se negaba con la imagen ya con estrellas:
         # la marca solo vale si las estrellas fuertes no dicen lo contrario.
-        if (ya and nfe < 100) or nfe < 1:
+        # 11 dic 2026: umbral 20σ (con 80 una estirada con estrellas daba 0–1,5/MP y no se separaba).
+        if (ya and nfe < 50) or nfe < M.ESTRELLAS_MIN_MP:
             capas = [v["nombre"] for v in _ESTRELLAS.values() if not v.get("recombinada")]
             raise RuntimeError(
                 f"'{_nombre(d)}' ya está sin estrellas (" + (f"se separó antes: {', '.join(ya)}; {nfe:.1f} estrellas fuertes por megapíxel" if ya else
-                f"{nfe:.1f} estrellas fuertes por megapíxel; una con estrellas da más de 100") + "). Separar otra vez solo saca "
+                f"{nfe:.1f} estrellas fuertes por megapíxel; una con estrellas da más de 150") + "). Separar otra vez solo saca "
                 "restos y ruido. Recombina la capa de estrellas que ya tienes" +
                 (f" ({', '.join(capas)})" if capas else "") + " con recombinarEstrellas. forzar: true solo si de verdad "
                 "quedan estrellas enteras.")
@@ -4670,7 +4689,7 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
     try:
         pct = _pct_estrellas(d)
         r["estrellas_que_quedan_pct"] = _r(pct, 2)
-        if pct > 0.5:
+        if pct > 0.5 and _estrellas_mp(d) >= M.ESTRELLAS_MIN_MP:
             r["aviso"] = (f"La starless conserva un {_r(pct, 1)} % de píxeles de estrella (una buena da < 0,5 %): deshacer y "
                           "repetir con motor: starx" + (" o lineal: true" if not lineal else "") + ". No recombines "
                           "sobre ella: duplicarías las estrellas.")
