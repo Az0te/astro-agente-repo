@@ -855,6 +855,29 @@ def franjas_borde(p, anchos=(8, 32, 64), interior=(200, 400)):
     return out
 
 
+def bordes_sin_recortar(L, anchos=(8, 64), interior=(200, 400), umbral8=0.5, salto=0.3):
+    """Franjas de borde de un master sin recortar (11 dic 2026, Hα de LBN 788: master de una sola noche, sin
+    alinearMasters, así que la guarda de revisarRecorte no saltó; los bordes a +0,7/+1,2/−2,0 σ entraron en el modelo
+    del gradiente y quedaron bandas). Por lado: mediana de los 8 y de los 64 px del borde menos la de la franja
+    200–400 px, en σ del ruido por píxel. Es borde malo si la de 8 px se aparta ≥ 0,5 σ y ≥ 0,3 σ más que la de 64 px
+    (un gradiente liso las mueve igual). Ese master recortado [80, 20, 6168, 4060] daba ≤ 0,22. Devuelve {lado: σ 8 px}."""
+    L = np.asarray(L, dtype=np.float32)
+    hp = L - _caja(L, 1)
+    vs = {"izquierda": (L, hp), "derecha": (L[:, ::-1], hp[:, ::-1]), "arriba": (L.T, hp.T), "abajo": (L[::-1, :].T, hp[::-1, :].T)}
+    malos = {}
+    for lado, (a, ah) in vs.items():
+        i0, i1 = min(interior[0], a.shape[1] // 3), min(interior[1], a.shape[1] // 2)
+        x = ah[:, i0:i1]
+        s = 1.4826 * float(np.median(np.abs(x - np.median(x))))
+        if s <= 0:
+            continue
+        ref = float(np.median(a[:, i0:i1]))
+        v8, v64 = ((float(np.median(a[:, :n])) - ref) / s for n in anchos)
+        if abs(v8) >= umbral8 and abs(v8 - v64) >= salto:
+            malos[lado] = round(v8, 2)
+    return malos
+
+
 def cuna_cobertura(L, r=16, banda=(300, 600), umbral=0.5, max_px=600, pct=98.0):
     """Cuñas de cobertura parcial en cada borde (zona donde un master tiene menos subs o un canal no llega: la señal cae
     pero no a 0, así que la máscara de datos no la ve). Por cada fila/columna, píxeles desde el borde en que la imagen

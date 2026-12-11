@@ -2198,12 +2198,23 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
     try:
         import multicapa
         rv = multicapa.recorte_revisado(multicapa._fuente(ctx, d))
+        rv_ok = rv
         if rv is False:
             r["AVISO_RECORTE"] = ("¡ANTES DEL GRADIENTE, revisarRecorte! Esta vista viene de masters alineados sin el recorte "
                                   "revisado: las franjas de los bordes con menos subs tuercen el modelo (IC 1396: esquina "
                                   "cian). Haz revisarRecorte(ficheros de los alineados) y usa los *_rec.")
             r["recomendado"] = None
             r["motivo"] = "Sin recomendación hasta revisar el recorte (AVISO_RECORTE). " + str(r.get("motivo") or "")
+        # Y sin alineación (un master de una noche, Hα de LBN 788, 11 dic 2026): si los bordes se apartan, tampoco.
+        if rv_ok is not True and r.get("recomendado") is not None:
+            malos = M.bordes_sin_recortar(M.lum(p))
+            if malos:
+                r["AVISO_RECORTE"] = ("¡ANTES DEL GRADIENTE, recorta los bordes! Franjas de borde que se apartan del interior "
+                                      f"(σ por píxel, 8 px): {malos}. Entran en el modelo y al estirar salen bandas (Hα de LBN 788). "
+                                      "Recorta (revisarRecorte con el master, o recortarVista) y vuelve a comparar.")
+                r["bordes_sin_recortar"] = malos
+                r["recomendado"] = None
+                r["motivo"] = "Sin recomendación hasta recortar los bordes (AVISO_RECORTE). " + str(r.get("motivo") or "")
     except Exception:
         pass
     return _galeria(r, p, "modelo")

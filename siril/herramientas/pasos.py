@@ -844,6 +844,29 @@ def _medir_gradiente(base, pc):
             "escala_pct": _r(100.0 * alfa, 2), "estructura_grande": _r(est, 8), **_medir_esquinas(base, C)}
 
 
+def _bordes_sin_recortar(L, anchos=(8, 64), interior=(200, 400), umbral8=0.5, salto=0.3):
+    """Franjas de borde de un master sin recortar (11 dic 2026, Hα de LBN 788: master de una sola noche, sin
+    alinearMasters, así que la guarda de revisarRecorte no saltó; los bordes a +0,7/+1,2/−2,0 σ entraron en el modelo
+    del gradiente y quedaron bandas). Por lado: mediana de los 8 y de los 64 px del borde menos la de la franja
+    200–400 px, en σ del ruido por píxel. Es borde malo si la de 8 px se aparta ≥ 0,5 σ y ≥ 0,3 σ más que la de 64 px
+    (un gradiente liso las mueve igual). Ese master recortado [80, 20, 6168, 4060] daba ≤ 0,22. Devuelve {lado: σ 8 px}."""
+    L = np.asarray(L, dtype=np.float32)
+    hp = L - _caja(L, 1)
+    vs = {"izquierda": (L, hp), "derecha": (L[:, ::-1], hp[:, ::-1]), "arriba": (L.T, hp.T), "abajo": (L[::-1, :].T, hp[::-1, :].T)}
+    malos = {}
+    for lado, (a, ah) in vs.items():
+        i0, i1 = min(interior[0], a.shape[1] // 3), min(interior[1], a.shape[1] // 2)
+        x = ah[:, i0:i1]
+        s = 1.4826 * float(np.median(np.abs(x - np.median(x))))
+        if s <= 0:
+            continue
+        ref = float(np.median(a[:, i0:i1]))
+        v8, v64 = ((float(np.median(a[:, :n])) - ref) / s for n in anchos)
+        if abs(v8) >= umbral8 and abs(v8 - v64) >= salto:
+            malos[lado] = round(v8, 2)
+    return malos
+
+
 def _medir_esquinas(base, C):
     """esquinas_sigma: las cuatro esquinas menos el centro (σ del ruido fino; sup. izq., sup. dcha., inf. izq., inf.
     dcha.); esquinas_restante: la peor esquina frente a la de la imagen sin tocar (menor = mejor; > 1, peor que antes);
@@ -1424,12 +1447,23 @@ def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True,
     # Rafael (16 nov 2026): revisar bien los recortes antes del gradiente (igual que SetiAstroPilot).
     try:
         import multicapa
-        if multicapa.recorte_revisado(info.get("fichero")) is False:
+        rv_ok = multicapa.recorte_revisado(info.get("fichero"))
+        if rv_ok is False:
             r["AVISO_RECORTE"] = ("¡ANTES DEL GRADIENTE, revisarRecorte! Esta imagen viene de masters alineados sin el recorte "
                                   "revisado: las franjas de los bordes con menos subs tuercen el modelo (IC 1396: esquina "
                                   "cian). Haz revisarRecorte(ficheros de los alineados) y usa los *_rec.")
             r["recomendado"] = None
             r["motivo"] = "Sin recomendación hasta revisar el recorte (AVISO_RECORTE). " + str(r.get("motivo") or "")
+        # Y sin alineación (un master de una noche, Hα de LBN 788, 11 dic 2026): si los bordes se apartan, tampoco.
+        if rv_ok is not True and r.get("recomendado") is not None:
+            malos = _bordes_sin_recortar(_lum(p))
+            if malos:
+                r["AVISO_RECORTE"] = ("¡ANTES DEL GRADIENTE, recorta los bordes! Franjas de borde que se apartan del interior "
+                                      f"(σ por píxel, 8 px): {malos}. Entran en el modelo y al estirar salen bandas (Hα de LBN 788). "
+                                      "Recorta (revisarRecorte con el master, o recortarVista) y vuelve a comparar.")
+                r["bordes_sin_recortar"] = malos
+                r["recomendado"] = None
+                r["motivo"] = "Sin recomendación hasta recortar los bordes (AVISO_RECORTE). " + str(r.get("motivo") or "")
     except Exception:
         pass
     _asegurar_restaurado(siril, crudo, huella, r)
