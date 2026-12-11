@@ -3800,8 +3800,10 @@ def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0,
                          "forzar: true sólo si sabes que esos picos no son estrellas."}
     Lb = M.lum(b)
     # ¿Estrellas lineales? p99,5 de la capa (en una capa de estrellas el ~90 % es 0 y la máscara por MAD no sirve).
-    p995 = float(np.percentile(Lb.ravel()[::7], 99.5))
-    if not M.lineal(a[:, ::8, ::8]) and p995 < 0.02:
+    # Pero con pocas estrellas (Hα 3 nm de LBN 788, 11 dic 2026: 61 % de ceros) el p99,5 de una capa ya estirada a
+    # p90 0,07 se quedaba en 0,015; el p99,9 (0,099) sí lo distingue: una capa lineal no pasa de ~0,02.
+    p995, p999 = (float(v) for v in np.percentile(Lb.ravel()[::7], [99.5, 99.9]))
+    if not M.lineal(a[:, ::8, ::8]) and p995 < 0.02 and p999 < 0.05:
         return {"aplicado": False, "p99_5_estrellas": _r(p995, 4),
                 "aviso": "La vista de estrellas parece lineal (p99,5 < 0,02) y la starless está estirada: estira antes las "
                          "estrellas (estirarEstrellas)."}
