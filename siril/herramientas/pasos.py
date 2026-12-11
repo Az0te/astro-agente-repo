@@ -743,6 +743,28 @@ def _esquinas(Z, valido, obj):
          med(slice(h - k, h), slice(0, k)) - c, med(slice(h - k, h), slice(w - k, w)) - c]
     return e, s
 
+
+def _bordes(Z, valido, obj):
+    """Cuatro bordes enteros frente al centro (11 dic 2026, Hα de LBN 788: el flat dejaba los dos lados un 1 % más
+    claros, el ABE 1 los dejó y al estirar salieron dos bandas verticales; las esquinas no lo veían). Mediana de una
+    franja de 1/16 del lado (sin el 1 % del filo ni las esquinas, sin objeto) menos la del centro, en σ del ruido fino
+    como _esquinas. Devuelve ([izq., dcha., arriba, abajo], σ)."""
+    h, w = Z.shape
+    kx, ky = max(4, w // 16), max(4, h // 16)
+    mx, my = max(1, w // 100), max(1, h // 100)
+    ok = valido & ~obj
+    def med(ys, xs):
+        a, m = Z[ys, xs], ok[ys, xs]
+        return float(np.median(a[m])) if m.sum() >= 8 else float(np.median(a))
+    k = max(4, min(h, w) // 10)
+    c = med(slice(h // 2 - k, h // 2 + k), slice(w // 2 - k, w // 2 + k))
+    hp = (Z - _caja(Z, 2))[ok]
+    s = 1.4826 * float(np.median(np.abs(hp - np.median(hp)))) if hp.size else 0.0
+    fy, fx = slice(ky, h - ky), slice(kx, w - kx)
+    e = [med(fy, slice(mx, mx + kx)) - c, med(fy, slice(w - mx - kx, w - mx)) - c,
+         med(slice(my, my + ky), fx) - c, med(slice(h - my - ky, h - my), fx) - c]
+    return e, s
+
 def _preparar_gradiente(p, b=8):
     L = _binar(_lum(p), b)
     med = float(np.median(L))
@@ -824,14 +846,17 @@ def _medir_gradiente(base, pc):
 
 def _medir_esquinas(base, C):
     """esquinas_sigma: las cuatro esquinas menos el centro (σ del ruido fino; sup. izq., sup. dcha., inf. izq., inf.
-    dcha.); esquinas_restante: la peor esquina frente a la de la imagen sin tocar (menor = mejor; > 1, peor que antes)."""
+    dcha.); esquinas_restante: la peor esquina frente a la de la imagen sin tocar (menor = mejor; > 1, peor que antes);
+    bordes_sigma: los cuatro bordes enteros menos el centro (izq., dcha., arriba, abajo) y peor_borde_sigma, el peor."""
     if "esq0" not in base:
         return {}
     e, s = _esquinas(C, base["valido"], base["obj"])
     e0, s0 = base["esq0"]
     peor0 = max(abs(x) for x in e0)
+    bo = [_r(x / max(s0, 1e-12), 1) for x in _bordes(C, base["valido"], base["obj"])[0]]
     return {"esquinas_sigma": [_r(x / max(s0, 1e-12), 1) for x in e],
-            "esquinas_restante": _r(max(abs(x) for x in e) / peor0, 3) if peor0 > 0 else None}
+            "esquinas_restante": _r(max(abs(x) for x in e) / peor0, 3) if peor0 > 0 else None,
+            "bordes_sigma": bo, "peor_borde_sigma": max(abs(x) for x in bo) if bo else None}
 
 
 def _aplanado_gradiente(c, extenso, umbral=5.0):
@@ -1335,6 +1360,29 @@ def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True,
         mejor = min([x for x in cerca if eat(x) <= e0 + 0.5], key=resid)
     else:
         mejor = min(limpios, key=eat) if limpios else min(c, key=absc) if c else None
+    # Bordes (11 dic 2026, Hα de LBN 788): el ABE 1 dejaba los dos lados a 1,1–1,5 σ del centro, que al estirar salen
+    # como dos bandas verticales; el ABE 2 con exclusión, igual de seguro y con el mismo gradiente, los dejaba a ≤ 1,0.
+    # Si el elegido deja un borde ≥ 1 σ, gana otro seguro con gradiente parecido que lo deje en ≤ 0,75 de eso.
+    def pborde(x): v = x["metricas"].get("peor_borde_sigma"); return v if v is not None else 0.0
+    aviso_bordes = ""
+    if mejor and seguros and pborde(mejor) >= 1.0:
+        alt = [x for x in seguros if resid(x) <= resid(mejor) + (0.15 if extenso else 0.05)
+               and eat(x) <= eat(mejor) + 0.5 and pborde(x) <= 0.75 * pborde(mejor)]
+        if alt:
+            antes, mejor = mejor, min(alt, key=pborde)
+            aviso_bordes = (f" Elegido en vez de {antes['metodo']}, que dejaba un borde a {pborde(antes):g} σ del centro "
+                            f"(banda al estirar).")
+    if mejor and pborde(mejor) >= 1.0:
+        lados = ("izquierdo", "derecho", "de arriba", "de abajo")
+        bo = mejor["metricas"].get("bordes_sigma") or []
+        i = max(range(len(bo)), key=lambda k: abs(bo[k])) if bo else 0
+        otro = min(c, key=pborde) if c else None
+        aviso_bordes += (f" Ojo: deja el borde {lados[i]} a {bo[i] if bo else pborde(mejor):g} σ del centro, que al estirar "
+                         f"se ve como una banda")
+        if otro is not None and otro is not mejor and pborde(otro) < 0.75 * pborde(mejor):
+            aviso_bordes += (f"; el que menos deja es {otro['metodo']} ({pborde(otro):g} σ, se lleva el "
+                             f"{otro['metricas']['objeto_quitado_pct']} % del objeto): compararlos a ojo")
+        aviso_bordes += "."
     r["criterio"] = (f"campo con objeto extenso o polvo: se tolera que el modelo se lleve ≤ {tope:g} % del objeto"
                      if extenso else f"se tolera que el modelo se lleve ≤ {tope:g} % del objeto")
     if mejor:
@@ -1342,7 +1390,7 @@ def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True,
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: deja {round(100 * resid(mejor))} % del gradiente del cielo, se lleva el "
                        f"{mm['objeto_quitado_pct']} % del objeto, corr {mm['copia_objeto']} "
-                       f"({'modelo limpio' if absc(mejor) < 0.15 else 'copia el objeto: revisar' if absc(mejor) > 0.5 else 'intermedio: revisar el modelo'}).")
+                       f"({'modelo limpio' if absc(mejor) < 0.15 else 'copia el objeto: revisar' if absc(mejor) > 0.5 else 'intermedio: revisar el modelo'}).") + aviso_bordes
     else:
         r["motivo"] = "Ningún candidato se pudo medir: ver errores."
     r["objeto_campo_pct"] = _r(base["objeto_campo_pct"], 1)
