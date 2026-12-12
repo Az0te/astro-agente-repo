@@ -23,8 +23,9 @@ scratchpad/
 # Perfil personal (rutas, equipo y preferencias): no se publica
 guia/perfil.md
 
-# Bytecode de Python/
+# Bytecode de Python y caché de numba
 *.pyc
+__pycache__/
 
 guia/herramientas/
 

@@ -546,8 +546,12 @@ def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, av
             rechazados += dz.add(plano, t["M"], canal, peso, t["norm"], rech)
         del plano, a, rech
         _C._eventos()
+    motor = ("numba en paralelo" if all(dz.rapido for _, _, dz in confs) and _DZ._nb is not None else "numpy")
+    for _, _, dz in confs:
+        if dz.aviso and dz.aviso not in avisos:
+            avisos.append(dz.aviso)
     pasos.append(f"Drizzle ({', '.join(f'×{e:g} pixfrac {p:g}' for e, p, _ in confs)}) con los pesos y el rechazo de "
-                 f"{base['metodo']}: {_r((time.time() - t1) / 60, 1)} min, {rechazados} píxeles rechazados")
+                 f"{base['metodo']}, {motor}: {_r((time.time() - t1) / 60, 1)} min, {rechazados} píxeles rechazados")
     for esc, pf, dz in confs:
         out, huecos = dz.resultado()
         del dz
