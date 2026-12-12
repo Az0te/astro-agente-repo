@@ -17,6 +17,7 @@
 # Los ficheros del usuario no se tocan: las tomas calibradas y alineadas van a <salida>/_trabajo_apilado y se borran.
 
 import math
+import os
 import re
 import shutil
 import time
@@ -469,6 +470,124 @@ def _reducir(cubo, tipo, lo, hi, pesos=None):
 METODOS = {"w33": ("w", 3.0, 3.0, "winsorized sigma 3/3"), "mad33": ("mad", 3.0, 3.0, "sigma clip MAD 3/3 (mediana)")}
 
 
+# Integración compilada (numba, incluido en SASpro): las cuatro variantes (winsorized y MAD, con y sin pesos) en una sola
+# pasada por píxel, en todos los núcleos, con la misma aritmética que _reducir (diferencia relativa < 1e-6, mismos
+# rechazos). Mediana y MAD por píxel se calculan una vez y las comparten las dos variantes. Sin numba, _reducir.
+if _DZ._nb is not None:
+    _nb = _DZ._nb
+
+    @_nb.njit(cache=True, inline="always")
+    def _mediana_nb(v, m):
+        s = np.sort(v[:m])
+        if m % 2:
+            return s[m // 2]
+        return np.float32(0.5) * (s[m // 2 - 1] + s[m // 2])
+
+    @_nb.njit(parallel=True, cache=True)
+    def _reducir_nb(cubo, pesos, lim, hacer, out, cuenta):
+        """cubo (n, c, f, w); lim (2, 2) = lo, hi de [winsorized, MAD]; hacer (2,) bool; out (4, c, f, w) = w, w con
+        pesos, mad, mad con pesos; cuenta (tareas, 3) = finitos, aceptados winsorized, aceptados MAD."""
+        n, c, f, w = cubo.shape
+        nt = 64
+        paso = (w + nt - 1) // nt
+        for tarea in _nb.prange(f * nt):
+            y = tarea // nt
+            xa = (tarea % nt) * paso
+            xb = min(w, xa + paso)
+            v = np.empty(n, np.float32)
+            dv = np.empty(n, np.float32)
+            pw = np.empty(n, np.float32)
+            fin = 0
+            acep = np.zeros(2, np.int64)
+            for k in range(c):
+                for x in range(xa, xb):
+                    m = 0
+                    for i in range(n):
+                        a = cubo[i, k, y, x]
+                        if math.isfinite(a):
+                            v[m] = a
+                            pw[m] = pesos[i]
+                            m += 1
+                    fin += m
+                    if m == 0:
+                        for j in range(4):
+                            out[j, k, y, x] = np.nan
+                        continue
+                    med0 = _mediana_nb(v, m)
+                    for i in range(m):
+                        dv[i] = abs(v[i] - med0)
+                    sd0 = np.float32(1.4826) * _mediana_nb(dv, m)
+                    for modo in range(2):
+                        if not hacer[modo]:
+                            continue
+                        med = med0
+                        sd = sd0
+                        if modo == 0:                          # winsorized: 3 vueltas, como _reducir
+                            for _it in range(3):
+                                a0 = med - np.float32(1.5) * sd
+                                a1 = med + np.float32(1.5) * sd
+                                s1 = 0.0
+                                for i in range(m):
+                                    s1 += min(max(v[i], a0), a1)
+                                mu = s1 / m
+                                s2 = 0.0
+                                for i in range(m):
+                                    z = min(max(v[i], a0), a1)
+                                    s2 += (z - mu) * (z - mu)
+                                med = np.float32(mu)
+                                sd = np.float32(1.134 * math.sqrt(s2 / m))
+                        sd = max(sd, np.float32(1e-7))
+                        b0 = med - lim[modo, 0] * sd
+                        b1 = med + lim[modo, 1] * sd
+                        su = 0.0
+                        nu = 0
+                        sp = 0.0
+                        wp = 0.0
+                        for i in range(m):
+                            if v[i] >= b0 and v[i] <= b1:
+                                su += v[i]
+                                nu += 1
+                                sp += v[i] * pw[i]
+                                wp += pw[i]
+                        out[2 * modo, k, y, x] = su / nu if nu > 0 else med
+                        out[2 * modo + 1, k, y, x] = sp / wp if wp > 0 else med
+                        acep[modo] += nu
+            cuenta[tarea, 0] = fin
+            cuenta[tarea, 1] = acep[0]
+            cuenta[tarea, 2] = acep[1]
+else:
+    _reducir_nb = None
+
+
+def _reducir_variantes(cubo, variantes, wts):
+    """{(cod, con_pesos): (salida, rechazo)} de la franja: numba si está y los métodos son uno winsorized y/o uno
+    MAD; si no, _reducir por variante."""
+    tipos = {METODOS[cod][0]: cod for cod, _ in variantes}
+    if _reducir_nb is not None and len(tipos) == len({cod for cod, _ in variantes}):
+        n, c, f, w = cubo.shape
+        lim = np.ones((2, 2), np.float32)
+        hacer = np.zeros(2, np.bool_)
+        for j, t in enumerate(("w", "mad")):
+            if t in tipos:
+                lim[j] = METODOS[tipos[t]][1:3]
+                hacer[j] = True
+        out = np.empty((4, c, f, w), np.float32)
+        cuenta = np.zeros((f * 64, 3), np.int64)
+        _reducir_nb(np.ascontiguousarray(cubo, np.float32), np.ascontiguousarray(wts, np.float32), lim, hacer, out,
+                    cuenta)
+        fin = max(1, int(cuenta[:, 0].sum()))
+        res = {}
+        for cod, conp in variantes:
+            j = 0 if METODOS[cod][0] == "w" else 1
+            res[(cod, conp)] = (out[2 * j + (1 if conp else 0)], 1.0 - float(cuenta[:, 1 + j].sum()) / fin)
+        return res, "numba"
+    res = {}
+    for cod, conp in variantes:
+        tipo, lo, hi, _ = METODOS[cod]
+        res[(cod, conp)] = _reducir(cubo, tipo, lo, hi, wts if conp else None)
+    return res, "numpy"
+
+
 def _cabecera_salida(cab0, g, usadas, extra=None):
     h = {}
     for k in ("TELESCOP", "INSTRUME", "FOCALLEN", "XPIXSZ", "YPIXSZ", "XBINNING", "YBINNING", "GAIN", "OFFSET",
@@ -761,41 +880,58 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
     h, w = Lr.shape
     c = 3 if mosaico else 1
     fallos = []
-    for i, t in enumerate(tomas):
+    t_al = time.time()
+
+    def _alinear_una(i, t):                     # en un hilo: astroalign y warpAffine sueltan el GIL en lo pesado
         src = np.load(t["npy"], mmap_mode="r")
-        dst = trab / f"a_{i:04d}.npy"
         if i == iref and not referencia:
-            a = np.asarray(src, np.float32)
-            t["emparejadas"] = None
-            t["M"] = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-        else:
+            return np.array(src, np.float32, copy=True), np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), None
+        T, (s_, _) = find_transform(np.ascontiguousarray(_C._lum(np.asarray(src))), np.ascontiguousarray(Lr))
+        Mx = np.asarray(T.params, np.float64)[:2]
+        a = np.empty((c, h, w), np.float32)
+        for k in range(c):
+            a[k] = cv2.warpAffine(np.asarray(src[k], np.float32), Mx, (w, h), flags=cv2.INTER_LANCZOS4,
+                                  borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
+        return a, Mx, int(len(s_))
+
+    from concurrent.futures import ThreadPoolExecutor
+    hilos = max(1, min(4, (os.cpu_count() or 2) // 4))
+    ventana = hilos + 2                          # tomas alineadas en memoria a la vez
+    with ThreadPoolExecutor(hilos) as ex:
+        pend = {}
+        sig = 0
+        for i, t in enumerate(tomas):
+            while sig < len(tomas) and sig < i + ventana:
+                pend[sig] = ex.submit(_alinear_una, sig, tomas[sig])
+                sig += 1
+            fut = pend.pop(i)
+            while not fut.done():
+                _C._eventos()
+                time.sleep(0.05)
             try:
-                T, (s, _) = find_transform(np.ascontiguousarray(_C._lum(np.asarray(src))), np.ascontiguousarray(Lr))
-                Mx = np.asarray(T.params, np.float64)[:2]
-                t["emparejadas"] = int(len(s))
-                t["M"] = Mx
+                a, Mx, emp = fut.result()
             except Exception as e:
                 fallos.append(f"{Path(t['ruta']).name}: {str(e)[:100]}")
                 t["fallo"] = True
-                _C._eventos()
                 continue
-            a = np.empty((c, h, w), np.float32)
-            for k in range(c):
-                a[k] = cv2.warpAffine(np.asarray(src[k], np.float32), Mx, (w, h), flags=cv2.INTER_LANCZOS4,
-                                      borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
-            t["giro_grados"] = _r(math.degrees(math.atan2(Mx[1, 0], Mx[0, 0])), 2)
-        np.save(dst, a)
-        del src
-        try:
-            Path(t["npy"]).unlink()
-        except OSError:
-            pass
-        t["npy"] = dst
-        _C._eventos()
+            t["M"] = Mx
+            t["emparejadas"] = emp
+            if emp is not None:
+                t["giro_grados"] = _r(math.degrees(math.atan2(Mx[1, 0], Mx[0, 0])), 2)
+            dst = trab / f"a_{i:04d}.npy"
+            np.save(dst, a)
+            del a
+            try:
+                Path(t["npy"]).unlink()
+            except OSError:
+                pass
+            t["npy"] = dst
+            _C._eventos()
     n_tot = len(tomas)
     tomas = [t for t in tomas if not t.get("fallo")]
     n = len(tomas)
-    pasos.append(f"Alineadas {n} de {n_tot} con astroalign de SASpro contra {ref_txt}")
+    pasos.append(f"Alineadas {n} de {n_tot} con astroalign de SASpro contra {ref_txt} ({hilos} hilos, "
+                 f"{_r((time.time() - t_al) / 60, 1)} min)")
     if fallos:
         avisos.append(f"No se alinearon {len(fallos)}: " + "; ".join(fallos[:10]))
     if n < 3:
@@ -830,6 +966,7 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
     res = {v: np.empty((c, h, w), np.float32) for v in variantes}
     rech = {v: [] for v in variantes}
     filas = _C._filas_por_franja(n, c, w, 1.2e8)
+    t_int = time.time()
     mm = [np.load(t["npy"], mmap_mode="r") for t in tomas]
     wts = np.array([t["peso"] for t in tomas], np.float32)
     for y0 in range(0, h, filas):
@@ -839,14 +976,15 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             b = np.asarray(mm[i][:, y0:y1, :], np.float32)
             for k, (s, m0, m1) in enumerate(t["norm"]):
                 cubo[i, k] = (b[k] - m0) * s + m1
-        for (cod, conp) in variantes:
-            tipo, lo, hi, _ = METODOS[cod]
-            out, rr = _reducir(cubo, tipo, lo, hi, wts if conp else None)
-            res[(cod, conp)][:, y0:y1] = out
-            rech[(cod, conp)].append(rr)
+        red, motor_int = _reducir_variantes(cubo, variantes, wts)
+        for v_ in variantes:
+            out, rr = red[v_]
+            res[v_][:, y0:y1] = out
+            rech[v_].append(rr)
         _C._eventos()
     del mm, cubo
-    pasos.append(f"Integración por franjas de {filas} filas: {len(variantes)} candidatos")
+    pasos.append(f"Integración por franjas de {filas} filas ({motor_int}): {len(variantes)} candidatos, "
+                 f"{_r((time.time() - t_int) / 60, 1)} min")
 
     # --- 6. medidas, recomendación y salida ------------------------------------------------------------------------
     sin_datos = ~np.isfinite(res[variantes[0]][0])
