@@ -1266,6 +1266,11 @@
       "type": "boolean",
       "description": "Probar el hiperbólico en luminancia que conserva el color (por defecto true)."
      },
+     "hiperbolico_cielos": {
+      "type": "array",
+      "items": {"type": "number"},
+      "description": "Cielos objetivo del hiperbólico (por defecto [0.10, 0.12]); más alto = más estirado."
+     },
      "forzar": {
       "type": "boolean",
       "description": "Estirar aunque no se haya aplicado una reducción de ruido lineal en las últimas 6 h (por defecto false: la función para y lo pide). Solo si el usuario no quiere ese paso."

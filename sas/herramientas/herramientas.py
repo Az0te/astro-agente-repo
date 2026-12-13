@@ -2267,7 +2267,7 @@ LOCALES = {"estirado_mtf": _estirado_mtf, "estirado_sas_directo": _estirado_sas_
 
 
 def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=True, hiperbolico=True, senal_max=0.25,
-                      forzar=False, calibrado=None):
+                      forzar=False, calibrado=None, hiperbolico_cielos=None):
     """Paso NL1: estirado estadístico de SASpro (enlazado y por canal, varias medianas), GHS, un estirado MTF propio y el
     hiperbólico en luminancia que conserva el color (cielo 0,10 y 0,12),
     medidos con los criterios de la ficha: cielo, ruido relativo, recortes en negro y en blanco. La vista no cambia.
@@ -2314,7 +2314,12 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         lista.append(("GHS (pivote en el cielo)", "ghs", {"alpha": 6.0, "beta": 1.5, "gamma": 1.0,
                                                           "pivot": min(max(sp, 0.0), 0.5), "lp": 0.0, "hp": 0.0}))
     if hiperbolico:
-        for cl in (0.10, 0.12):
+        # 13-dic (LBN 788): Rafael pidió el hiperbólico "un poco más estirado": cielos a elegir
+        if isinstance(hiperbolico_cielos, str):   # un cliente con el esquema viejo lo manda como texto
+            hiperbolico_cielos = json.loads(hiperbolico_cielos)
+        if isinstance(hiperbolico_cielos, (int, float)):
+            hiperbolico_cielos = [hiperbolico_cielos]
+        for cl in [float(c) for c in (hiperbolico_cielos or (0.10, 0.12))]:
             lista.append((f"hiperbólico en luminancia, color conservado (cielo {cl})", "hiperbolico",
                           {"cielo": cl, "proteccion": 1.5, "color": 1.0}))
         # 27-nov (Lemmon): con rodilla de luces antes de recortar, la coma no queda en una meseta a 1,0
