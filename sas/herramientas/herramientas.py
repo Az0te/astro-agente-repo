@@ -26,6 +26,7 @@ import cielo as _cielo
 import rc as _rc
 import syqon as _syqon
 import hiperbolico as _hip
+import ghs as _ghs
 import orton as _orton
 import polvo as _polvo
 import medidas as M
@@ -2263,11 +2264,18 @@ LOCALES = {"estirado_mtf": _estirado_mtf, "estirado_sas_directo": _estirado_sas_
            "syqon_prism": lambda p, **op: _syqon.ruido(p)["salida"],
            "syqon_parallax": lambda p, **op: _syqon.parallax(p, **op)["salida"],
            # Hiperbólico en luminancia que conserva el color (hiperbolico.py, 22 nov 2026)
-           "hiperbolico": lambda p, **op: _hip.estirar(p, **op)[0]}
+           "hiperbolico": lambda p, **op: _hip.estirar(p, **op)[0],
+           # GHS al fallo por pasadas cortas (ghs.py, port del de Siril; 14 dic 2026, LBN 788)
+           "ghs_fallo": lambda p, **op: _ghs.al_fallo(p, **op)[0]}
+
+
+# Cielo objetivo y límite de ruido del cielo (ruido / cielo) por tipo de objeto, como en Siril (pasos.py, TIPOS)
+TIPOS_ESTIRADO = {"galaxia": (0.07, 0.12), "nebulosa": (0.10, 0.15), "cumulo": (0.10, 0.15),
+                  "nebulosa_oscura": (0.12, 0.20)}
 
 
 def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=True, hiperbolico=True, senal_max=0.25,
-                      forzar=False, calibrado=None, hiperbolico_cielos=None):
+                      forzar=False, calibrado=None, hiperbolico_cielos=None, ghs_fallo=True, tipo=None):
     """Paso NL1: estirado estadístico de SASpro (enlazado y por canal, varias medianas), GHS, un estirado MTF propio y el
     hiperbólico en luminancia que conserva el color (cielo 0,10 y 0,12),
     medidos con los criterios de la ficha: cielo, ruido relativo, recortes en negro y en blanco. La vista no cambia.
@@ -2313,6 +2321,15 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         sp = float(c["cielo"])
         lista.append(("GHS (pivote en el cielo)", "ghs", {"alpha": 6.0, "beta": 1.5, "gamma": 1.0,
                                                           "pivot": min(max(sp, 0.0), 0.5), "lp": 0.0, "hp": 0.0}))
+    if ghs_fallo:
+        # 14 dic 2026 (LBN 788, Rafael: «haces GHS al fallo como en PixInsight?»): el de la ficha, por pasadas cortas
+        # hasta que el ruido del cielo pasa del límite del tipo o recorta (port de _ghs_al_fallo de Siril)
+        cl, rl = TIPOS_ESTIRADO.get(str(tipo or "nebulosa"), TIPOS_ESTIRADO["nebulosa"])
+        lista.append((f"GHS al fallo en luminancia (cielo {cl}, ruido ≤ {rl})", "ghs_fallo",
+                      {"cielo": cl, "ruido": rl, "modo": "luminancia"}))
+        if p.shape[0] == 3:
+            lista.append((f"GHS al fallo enlazado, misma curva en R, G y B (cielo {cl}, ruido ≤ {rl})", "ghs_fallo",
+                          {"cielo": cl, "ruido": rl, "modo": "enlazado"}))
     if hiperbolico:
         # 13-dic (LBN 788): Rafael pidió el hiperbólico "un poco más estirado": cielos a elegir
         if isinstance(hiperbolico_cielos, str):   # un cliente con el esquema viejo lo manda como texto

@@ -1271,6 +1271,15 @@
       "items": {"type": "number"},
       "description": "Cielos objetivo del hiperbólico (por defecto [0.10, 0.12]); más alto = más estirado."
      },
+     "ghs_fallo": {
+      "type": "boolean",
+      "description": "Probar el GHS al fallo por pasadas cortas de la ficha (en luminancia y, en color, enlazado), como en Siril (por defecto true)."
+     },
+     "tipo": {
+      "type": "string",
+      "enum": ["galaxia", "nebulosa", "cumulo", "nebulosa_oscura"],
+      "description": "Tipo de objeto: fija el cielo objetivo y el límite de ruido del GHS al fallo (galaxia 0,07/0,12; nebulosa y cúmulo 0,10/0,15; nebulosa oscura 0,12/0,20). Por defecto nebulosa."
+     },
      "forzar": {
       "type": "boolean",
       "description": "Estirar aunque no se haya aplicado una reducción de ruido lineal en las últimas 6 h (por defecto false: la función para y lo pide). Solo si el usuario no quiere ese paso."
