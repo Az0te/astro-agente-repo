@@ -2,7 +2,7 @@
 
 [← Anexo K](../anexos/K-saspro.md) · [Documentación de SASpro](saspro-documentacion.md) · [Índice](../SKILL.md)
 
-Fichas para explicar al usuario cinco herramientas de SASpro que se usan sobre todo a mano: qué hacen, cuándo, con qué números empezar, cómo acercarse al aspecto de PixInsight (textura suave y contraste fuerte, como el IC 1396 de referencia) y si el agente puede hacerlo solo. `ayudaProceso(proceso=<id>, explicar=true)` devuelve la sección de cada una junto a la página oficial. Valores de las páginas de SASpro 2.2.3 y medidas propias del 14 dic 2026 (recorte de 1400 px de LBN 788, LRGB starless estirada).
+Fichas para explicar al usuario herramientas de SASpro (las cinco primeras se usan sobre todo a mano; después Curves, Saturation / Chroma, Hyperbolic Stretch, SCNR, Halo-B-Gon y Cosmic Clarity): qué hacen, cuándo, con qué números empezar, cómo acercarse al aspecto de PixInsight (textura suave y contraste fuerte, como el IC 1396 de referencia) y si el agente puede hacerlo solo. `ayudaProceso(proceso=<id>, explicar=true)` devuelve la sección de cada una junto a la página oficial. Valores de las páginas de SASpro 2.2.3 y medidas propias del 14 dic 2026 (recorte de 1400 px de LBN 788, LRGB starless estirada).
 
 ## multiscale_decomp
 
@@ -136,3 +136,63 @@ Activa *Show mask overlay* mientras se elige el tono.
 **Aspecto PixInsight.** Es una multiescala de dos capas, así que `multiescala` con más capas lo hace mejor y con un solo paso. El equivalente al radio 5 + denoise de la HF es `multiescala(ganancias=[0.7, 0.85, 1, 1, 1], suavizado=[0.5, 0.3])`.
 
 **¿Automatizable?** No tal cual: la ventana no es un comando y combina pasos a mano. El agente usa `multiescala` (ganancias y suavizado por capa) o `ruidoCandidatos` para lo mismo.
+
+## curves
+
+**Qué es.** Curves Editor: curvas de transferencia por canal (K = brillo con RGB unido, R, G, B, L*, a*, b*, Chroma y Saturation), con histograma antes/después. Eje horizontal = tono de entrada, vertical = salida. Doble clic en la imagen pone un punto en el tono de ese píxel; Ctrl+clic en la rejilla reparte los puntos alrededor de un pivote (S rápida).
+
+**Cuándo.** En no lineal, al final del color: virar el tono (cálido o frío) o dar contraste en los medios tonos sin mover el fondo.
+
+**Valores de partida.** Primero un punto fijo en el nivel del cielo (doble clic en el fondo) para que no se mueva. Virado cálido: canal R, medios tonos +0,015; canal B, −0,015 (1,5 centésimas: se nota). S suave: punto en ¼ 0,02 abajo y en ¾ 0,02 arriba (media 0,04). Chroma o Saturation por encima de la diagonal satura sin cambiar el brillo.
+
+**¿Automatizable?** Sí, con `colorCurvasCandidatos` (propio): versiones cálida, fría, S suave y media, virado partido por luminancia, brillo de medios tonos y croma, todas ancladas en el cielo; el recomendado trae `a_mano` con los puntos.
+
+## satchroma
+
+**Qué es.** Saturation / Chroma Tool: curva sobre la rueda de tonos (0–360°) cuya altura multiplica la saturación (HSV) o el croma (Lab) de ese tono: 1 = igual, 0–3. Modo Chroma (Lab) mueve menos el tono; Global strength 0–3 escala toda la curva; Respect active mask la limita a la máscara.
+
+**Cuándo.** En no lineal, sobre la starless estirada, después del contraste local.
+
+**Valores de partida.** Modo Chroma. Nebulosa: curva plana ×1,3–1,5 a través de una máscara de luminancia (Mask Creation), que satura lo brillante y no el cielo. Por tonos: rojo Hα ×0,9–1, dorado ×1,3, azul ×1,35 (los débiles suben, el rojo no se quema). Si el cielo coge color o salen manchas, baja.
+
+**¿Automatizable?** Sí: `saturacionCandidatos` (saturar propio conservando la luminancia, con máscara de luminancia, por tonos, y SatChroma de SASpro), con `proteger_rojos` para el rojo ya intenso.
+
+## ghs
+
+**Qué es.** Hyperbolic Stretch: seis funciones de estirado con pivote (SP): UHS propia de SASpro (α pendiente en SP, β contraste amplio), GHS de Cranfield y Payne (D cantidad, b concentración, LP/HP protección de sombras y luces, BP punto negro), ArcSinh, logarítmica, exponencial y PIP. Doble clic en la imagen pone el SP en ese brillo.
+
+**Cuándo.** Estirado (NL1) o retoque de contraste después: SP en el pico del cielo o un poco por encima.
+
+**Valores de partida.** GHS: SP en el cielo, D 2–5 en la primera pasada (varias pasadas suaves mejor que una fuerte), b 0–2 (más b concentra el contraste en el SP), LP 0–0,05 para no hundir el fondo, HP 0,9–1 para no quemar núcleos. Parar cuando el ruido del cielo empieza a verse.
+
+**¿Automatizable?** Sí: `estirarCandidatos` compara GHS con pivote en el cielo (`ghs_fracciones`), estadístico, arcsinh y el estirado hiperbólico propio, y mide cielo, ruido y recortes.
+
+## remove_green
+
+**Qué es.** Remove Green (SCNR): lleva un canal hacia un «neutro» hecho con los otros dos (media, máximo o mínimo), de modo que el gris sigue gris y el tono sobrante se va. Verde por defecto; también R, B y C/M/Y.
+
+**Cuándo.** Tras separar estrellas o en banda estrecha con continuo restado, cuando el fondo o la nebulosa tienen dominante verde que no es real (paso NL3).
+
+**Valores de partida.** Verde, Amount 1 (quitar el exceso entero), neutro «Average of other two» (el más suave), Preserve lightness encendido. Amount 0,5–0,8 si hay OIII verde-azulado real (nebulosas planetarias, HOO).
+
+**¿Automatizable?** Sí: `quitarVerde` (SCNR de SASpro) y `neutralizarFondo`.
+
+## halo_b_gon
+
+**Qué es.** Halo-B-Gon: apaga los halos difusos alrededor de estrellas brillantes (refractores acromáticos o semi-apo, rocío) en la imagen sólo de estrellas. Busca anillos concéntricos y los oscurece sin tocar el núcleo.
+
+**Cuándo.** Sobre la capa de estrellas (Remove Stars), antes de volver a sumarlas (Add Stars). No sobre la imagen entera: dispararía en los bordes de la nebulosa.
+
+**Valores de partida.** Nivel 0–3: Low (1) en apo bien corregidos; Medium (2) en acromáticos; High (3) sólo con halos que tiñen el cielo (oscurece también las estrellas medianas). Marca Linear si la capa no está estirada.
+
+**¿Automatizable?** Sí: `halosCandidatos` y `estirarEstrellas` (arcsinh + Halo-B-Gon) lo comparan y miden el halo.
+
+## cosmic_clarity
+
+**Qué es.** Cosmic Clarity: suite de IA propia de SetiAstro (local): Sharpen (estelar y no estelar, con corrección de aberraciones opcional), Denoise (Standard, Walking Noise, Lite; luminancia y color), Both y Super Resolution 2×–4×.
+
+**Cuándo.** Ruido: en lineal tras separar estrellas, o al final suave. Nitidez: en lineal tras la deconvolución o en no lineal al final.
+
+**Valores de partida.** Denoise luminancia y color 0,25–0,5; dos pasadas suaves (0,25 ×2) mejor que una fuerte: en IC 1396 dejó el 57 % del ruido perdiendo el 4,5 % del detalle; fuerte empasta los bordes finos. Sharpen 0,3–0,6 con PSF automática.
+
+**¿Automatizable?** Sí: `ruidoCandidatos` (denoise a varias fuerzas, ×2, sólo en el cielo con máscara) y `nitidezCandidatos` (sharpen a varias cantidades), con medidas de detalle y ruido.

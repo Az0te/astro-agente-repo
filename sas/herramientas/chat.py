@@ -255,7 +255,9 @@ def prompt_sistema(funcs, internet, idioma="es", por_pasos=False):
         "a la izquierda). Sigue la guía común: compara métodos en vez de fijar uno, mide antes de opinar y sé fiel a los",
         "datos. Las herramientas *Candidatos (y estirarEstrellas) comparan y NO cambian la vista: elige con las métricas y",
         "aplica con aplicarCandidato(id); aplica el recomendado (★) salvo una razón concreta que expliques, y mira antes su",
-        "previa (previa con candidato=id, y con rect para un recorte 1:1 si el aviso lo pide). Antes de calibrar el color,",
+        "previa (previa con candidato=id, y con rect para un recorte 1:1 si el aviso lo pide). Si el resultado trae",
+        "a_mano, al contar lo que aplicas di en una o dos frases qué hace esa herramienta de SASpro y dónde está (de a_mano);",
+        "si el usuario quiere saber más, ayudaProceso(proceso, explicar=true). Antes de calibrar el color,",
         "una dominante es del sensor o del cielo, no del objeto. No repitas una llamada que ha fallado con los mismos",
         "argumentos: cambia algo o explica el bloqueo. Orden en SASpro con UN master OSC: analizarMaster → resolverAstrometria",
         "→ gradienteCandidatos → deconvolucionCandidatos (aplica el candidato solo corrección) → resolverAstrometria y calibrarColorEspectral (OBLIGATORIA; calibrarColor sólo si falla, diciéndolo) → deconvolucionCandidatos(correct_only: false) → separarEstrellas → ruidoCandidatos (de la starless, en lineal) →",
@@ -401,6 +403,18 @@ HISTORIAL_MIN = 12000                                   # tokens mínimos de con
 # (127.174 caracteres = 39.933 tokens → 3,18). Con 3,5 se quedaba corto un 10 % y el límite no avisaba.
 CHARS_POR_TOKEN = 3.1
 RESERVA_RESPUESTA = 6000                                # tokens para lo que escribe el modelo (razonamiento incluido)
+
+
+DELANTE = ("vista", "recomendado", "motivo", "a_mano", "aviso", "avisos")
+
+
+def _resumen_delante(r):
+    """Pone delante la conclusión de un resultado (recomendado, motivo, a_mano, avisos). 14 dic 2026, LBN 788 con
+    qwen38-64k: contrasteCandidatos con 11 candidatos pasaba de MAX_RESULTADO y el recorte se llevaba el motivo y el
+    a_mano, que iban al final; el modelo sólo vio el ★ del candidato."""
+    if not isinstance(r, dict) or not any(k in r for k in DELANTE[1:]):
+        return r
+    return {**{k: r[k] for k in DELANTE if k in r}, **{k: v for k, v in r.items() if k not in DELANTE}}
 
 
 def limite_historial(herramientas, num_ctx=NUM_CTX):
@@ -1043,7 +1057,7 @@ class MotorLocal:
                                 self.activos = self.pasos.tras_aplicar(self.activos, self.ultimo_candidatos)
                 except Exception as e:
                     res = {"estado": "error", "error": f"{type(e).__name__}: {e}"}
-                txt = json.dumps(res.get("resultado", res.get("error")), ensure_ascii=False)
+                txt = json.dumps(_resumen_delante(res.get("resultado", res.get("error"))), ensure_ascii=False)
                 gal = _galeria_de(txt)
                 emitir({"tipo": "resultado", "nombre": nombre, "estado": res.get("estado"),
                         "segundos": round(time.time() - t1, 1), "resumen": txt[:300], "jpgs": [] if gal else _jpgs(txt)})

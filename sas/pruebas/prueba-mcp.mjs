@@ -75,7 +75,12 @@ else if (PERMISO) {
   await llamar("estirarCandidatos", { forzar: true });                            // sin el paso de ruido lineal
   await llamar("aplicarCandidato", { id: "estirado_1" });
   await llamar("verCapas", { n: 5 });
-  await llamar("contrasteCandidatos", { metodos: ["ondiculas", "mlt_suave", "mlt_fuerte"] });
+  {
+    const t = await llamar("contrasteCandidatos", { metodos: ["ondiculas", "mlt_suave", "mlt_fuerte"] });
+    const am = t.match(/"a_mano": "([^"]*)"/);                                       // texto «a mano» del recomendado
+    console.log(`a_mano: ${am ? am[1] : "(FALTA)"}`);
+    if (!am && process.env.SETIASTROPILOT_A_MANO !== "0") fallos++;
+  }
   await llamar("multiescala", { ganancias: [0.6, 0.85, 1.25, 1.25, 1.1], suavizado: [0.3, 0.2] });
   await llamar("deshacer");
   await llamar("ruidoCandidatos", { usar_graxpert: false });

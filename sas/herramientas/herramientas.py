@@ -2834,8 +2834,8 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
                         ruido_max=None, tipo=None, grande_factores=None):
     """Contraste local (no lineal, antes de saturar): compara CLAHE, realce de escalas medias por ondículas y máscara
     de enfoque (propios, como en Siril), y Texture Clarity y la descomposición multiescala de SASpro. Mide el contraste
-    local en el objeto, el ruido del cielo, la dominante y los recortes, y recomienda el de más contraste por ruido
-    añadido. La vista no cambia."""
+    local en el objeto (con y sin grano), el ruido del cielo, la dominante y los recortes, y recomienda el de más
+    estructura sin grano por ruido añadido. La vista no cambia."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     if M.lineal(p[:, ::8, ::8]):
@@ -2907,13 +2907,19 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
         if m["dominante_cielo_pct"] - dom0 > 1.0:
             fal.append(f"el cielo gana color: dominante {_r(dom0, 1)} → {m['dominante_cielo_pct']} %")
         x["no_cumple"] = fal
-    ok = [x for x in r["candidatos"] if not x["no_cumple"] and (x["metricas"]["contraste_ganado_pct"] or 0) > 0]
+    # Se elige por estructura sin grano (14 dic 2026, Rafael): contraste_ganado_pct cuenta el grano como contraste y no
+    # recomendaba nunca un realce que además suaviza (mlt_fuerte: −22 % ahí, +35 % de estructura con ruido × 0,64).
+    # El tope de ruido (ruido_max) sigue en no_cumple; bajar el ruido no puntúa extra (max(ruido_rel, 1)).
+    def _estr(x):
+        return x["metricas"].get("estructura_ganada_pct") or 0
+    ok = [x for x in r["candidatos"] if not x["no_cumple"] and _estr(x) > 0]
     if ok:
-        mejor = max(ok, key=lambda x: (x["metricas"]["contraste_ganado_pct"] / 100.0) / max(x["metricas"]["ruido_rel"], 1.0))
+        mejor = max(ok, key=lambda x: (_estr(x) / 100.0) / max(x["metricas"]["ruido_rel"], 1.0))
         mm = mejor["metricas"]
         r["recomendado"] = mejor["id"]
-        r["motivo"] = (f"{mejor['metodo']}: +{mm['contraste_ganado_pct']} % de contraste local en el objeto con el ruido del "
-                       f"cielo × {mm['ruido_rel']} y sin recortes nuevos (el mejor contraste por ruido añadido). Míralo con previa.")
+        r["motivo"] = (f"{mejor['metodo']}: +{mm['estructura_ganada_pct']} % de estructura sin grano en el objeto "
+                       f"(contraste con grano {mm['contraste_ganado_pct']:+} %) con el ruido del cielo × {mm['ruido_rel']} "
+                       "y sin recortes nuevos (la mejor estructura por ruido añadido). Míralo con previa.")
     else:
         r["motivo"] = "Ninguno sube el contraste sin pasarse de ruido o recortar: no aplicar contraste local."
     r["antes"] = {"contraste_objeto": _r(k0, 5), "dominante_cielo_pct": _r(dom0, 2)}
@@ -5107,6 +5113,8 @@ LISTA.update(_comandos.LISTA_COMANDOS)
 import capas as _capas  # noqa: E402
 
 LISTA.update(_capas.LISTA_CAPAS)
+import a_mano as _a_mano   # 14 dic 2026: texto «a mano» en el recomendado (SETIASTROPILOT_A_MANO=0 lo apaga)
+_a_mano.envolver(LISTA)
 
 
 # --- Máscara en las comparaciones (25 nov 2026) ----------------------------------------------------------------------

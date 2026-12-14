@@ -7,7 +7,7 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 <a id="arranque"></a>
 ## Arranque en SASpro (leer con SKILL.md)
 
-**Entorno.** SASpro con el script SetiAstroPilot lanzado (puente dentro de SASpro) y el servidor MCP `setiastropilot`, o el chat de SetiAstroPilot (se abre con el mismo script). Cada herramienta es una entrada del manifiesto (`sas/herramientas/manifiesto.json`). El agente no escribe código: los procesos de SASpro sólo con `procesoSAS` (lista blanca) y sus parámetros con `ayudaProceso`.
+**Entorno.** SASpro con el script SetiAstroPilot lanzado (puente dentro de SASpro) y el servidor MCP `setiastropilot`, o el chat de SetiAstroPilot (se abre con el mismo script). Cada herramienta es una entrada del manifiesto (`sas/herramientas/manifiesto.json`). El agente no escribe código: los procesos de SASpro sólo con `procesoSAS` (lista blanca) y sus parámetros con `ayudaProceso`. **Explicar al usuario:** si un resultado trae `a_mano` (ventana de SASpro, números y qué significa), dilo en una o dos frases al aplicar; para más, `ayudaProceso(proceso, explicar: true)`.
 
 **Varias vistas.** Hay varias imágenes abiertas: `vistas` las lista y casi todas las herramientas llevan `vista` (nombre o uid). Sin `vista` se usa la activa. Tras `separarEstrellas` hay dos: la starless (queda activa) y la de estrellas.
 
@@ -222,5 +222,5 @@ El GHS de `estirarCandidatos` es un candidato con pivote en el cielo; el del esq
 ## Documentación de SASpro y herramientas a mano
 
 - **Índice de las 88 páginas de ayuda** de SASpro, agrupadas por paso, con la herramienta nuestra que hace cada una y los 4 flujos predefinidos del Workflow Assistant: [saspro-documentacion.md](../detalle/saspro-documentacion.md). `ayudaProceso(proceso, explicar: true)` lee la página y nuestra ficha; `listarComandos` da los comandos que hay de verdad en la versión instalada.
-- **Fichas** de Multiscale Decomposition, Texture and Clarity, CLAHE, Selective Color y Frequency Separation (números de partida, aspecto PixInsight, si se automatiza): [saspro-herramientas-manuales.md](../detalle/saspro-herramientas-manuales.md).
+- **Fichas** de Multiscale Decomposition, Texture and Clarity, CLAHE, Selective Color, Frequency Separation, Curves, Saturation / Chroma, Hyperbolic Stretch, SCNR, Halo-B-Gon y Cosmic Clarity (números de partida, aspecto PixInsight, si se automatiza): [saspro-herramientas-manuales.md](../detalle/saspro-herramientas-manuales.md).
 - **Capas de escala:** `verCapas` enseña y mide cada capa (qué es grano, qué filamento); `multiescala` aplica ganancias por capa con las estrellas protegidas. En LBN 788, 0,6/0,85/1,6/1,6/1,3 (`mlt_fuerte` en `contrasteCandidatos`) dio +35 % de estructura sin grano con el ruido × 0,64.
