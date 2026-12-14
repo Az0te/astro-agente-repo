@@ -714,6 +714,56 @@ def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, av
     return info
 
 
+def _escala_fotometrica(tomas, Lr, c, n_max=300, r_ap=8, r_in=12, r_out=16):
+    """Escala multiplicativa de cada toma por fotometría de estrellas, en la rejilla ya alineada.
+
+    14-dic (LBN 788, Hα de tres noches): escalar por el MAD de la toma igualaba el RUIDO y no la señal. En un campo
+    con poca nebulosa el MAD es casi solo ruido, así que una toma de cielo oscuro (ruido 4 ADU frente a 10) se
+    multiplicaba ×2,5: su señal quedaba inflada y su peso 1/σ² volvía a ser el mismo que el de las de casa (todos los
+    pesos ~0,96–0,99). Aquí la escala sale del flujo de las mismas estrellas en todas las tomas (apertura de r_ap px,
+    fondo en el anillo r_in–r_out), frente a la mediana de cada estrella en todas las tomas: así la señal queda igual
+    y el peso 1/σ² mide de verdad lo que aporta cada toma. Devuelve (escalas (n, c), estrellas) o None si no hay
+    bastantes estrellas (entonces se sigue con el MAD)."""
+    from scipy import ndimage as ndi
+    L = np.nan_to_num(np.asarray(Lr, np.float32))
+    h, w = L.shape
+    m0, s0 = _C._mad(L[::4, ::4])
+    sm = ndi.gaussian_filter(L, 1.5)
+    pico = (ndi.maximum_filter(sm, 2 * r_out + 1) == sm) & (sm > m0 + 20 * max(s0, 1e-12))
+    ys, xs = np.nonzero(pico)
+    marg = r_out + 80                                  # lejos de los bordes: el dithering deja NaN tras alinear
+    ok = (ys > marg) & (ys < h - marg) & (xs > marg) & (xs < w - marg)
+    ys, xs = ys[ok], xs[ok]
+    orden = np.argsort(sm[ys, xs])[::-1]
+    orden = orden[len(orden) // 10:][:n_max]          # fuera el 10 % más brillante (saturadas o casi)
+    ys, xs = ys[orden], xs[orden]
+    if len(ys) < 20:
+        return None
+    yy, xx = np.mgrid[-r_out:r_out + 1, -r_out:r_out + 1]
+    rr = np.hypot(yy, xx)
+    ap, an = rr <= r_ap, (rr >= r_in) & (rr <= r_out)
+    F = np.full((len(tomas), c, len(ys)), np.nan)
+    for i, t in enumerate(tomas):
+        a = np.load(t["npy"], mmap_mode="r")
+        for k in range(c):
+            for j, (y, x) in enumerate(zip(ys, xs)):
+                cut = np.asarray(a[k, y - r_out:y + r_out + 1, x - r_out:x + r_out + 1], np.float64)
+                if not np.isfinite(cut).all():
+                    continue
+                F[i, k, j] = (cut[ap] - np.median(cut[an])).sum()
+    with np.errstate(all="ignore"):
+        ref = np.nanmedian(F, axis=0)                  # (c, estrellas)
+        esc = np.ones((len(tomas), c))
+        for i in range(len(tomas)):
+            for k in range(c):
+                q = F[i, k] / ref[k]
+                q = q[np.isfinite(q) & (ref[k] > 0) & (q > 0)]
+                if q.size < 15:
+                    return None
+                esc[i, k] = float(np.median(q))
+    return esc, int(len(ys))
+
+
 def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
                      metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=2.5, max_descartes=0.3,
                      max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto",
@@ -947,8 +997,22 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                    for k in range(c)]
     else:
         est_ref = estad[iref]
-    for t, e in zip(tomas, estad):
-        t["norm"] = [(est_ref[k][1] / max(e[k][1], 1e-9), e[k][0], est_ref[k][0]) for k in range(c)]
+    try:
+        fot = _escala_fotometrica(tomas, Lr, c)
+    except Exception as ex:                      # nunca tumbar el apilado por esto: se sigue con el MAD
+        fot = None
+        avisos.append(f"Escala fotométrica fallida ({ex}); normalizado por MAD")
+    if fot is not None:
+        esc_f, n_est = fot
+        pasos.append(f"Normalización por fotometría de {n_est} estrellas: escalas {_r(float(esc_f.min()), 3)}–"
+                     f"{_r(float(esc_f.max()), 3)} (el MAD igualaba el ruido, no la señal)")
+    else:
+        pasos.append("Normalización por MAD (pocas estrellas para la fotométrica)")
+    for i, (t, e) in enumerate(zip(tomas, estad)):
+        if fot is not None:
+            t["norm"] = [(1.0 / max(float(esc_f[i, k]), 1e-6), e[k][0], est_ref[k][0]) for k in range(c)]
+        else:
+            t["norm"] = [(est_ref[k][1] / max(e[k][1], 1e-9), e[k][0], est_ref[k][0]) for k in range(c)]
         sig = t["m"]["ruido"] * t["norm"][0][0]
         t["peso"] = 1.0 / max(sig, 1e-9) ** 2
     pmax = max(t["peso"] for t in tomas)
