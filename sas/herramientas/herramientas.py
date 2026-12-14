@@ -2837,7 +2837,7 @@ CONTRASTE_SAS = {
 
 def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", "ondiculas", "enfoque", "grande_suave",
                                                   "grande_fuerte", "claridad_suave", "claridad_media", "multiescala"),
-                        ruido_max=None, tipo=None):
+                        ruido_max=None, tipo=None, grande_factores=None):
     """Contraste local (no lineal, antes de saturar): compara CLAHE, realce de escalas medias por ondículas y máscara
     de enfoque (propios, como en Siril), y Texture Clarity y la descomposición multiescala de SASpro. Mide el contraste
     local en el objeto, el ruido del cielo, la dominante y los recortes, y recomienda el de más contraste por ruido
@@ -2891,6 +2891,12 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
             lista.append((nombre, mt, {}, (lambda q, f=f: f(q))))
         elif mt in CONTRASTE_SAS:
             lista.append(CONTRASTE_SAS[mt])
+    if isinstance(grande_factores, str):
+        grande_factores = json.loads(grande_factores)
+    for fg in grande_factores or []:                       # escala grande a otro factor (× 1,5 y × 2 ya en la lista)
+        fg = float(fg)
+        lista.append((f"escala grande 16–256 px × {fg:g}", "grande", {"factor": fg},
+                      (lambda q, a=fg - 1.0, **_: _escala_grande(q, a))))
     r = _comparar(ctx, d, "contraste", lista, medir)
     for x in r["candidatos"]:
         m, fal = x["metricas"], []
