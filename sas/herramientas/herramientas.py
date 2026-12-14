@@ -3789,6 +3789,112 @@ def saturacionCandidatos(ctx, vista=None, cantidades=(0.25, 0.5, 0.75, 1.0, 1.5,
     return _galeria(r, p)
 
 
+
+def _campana_medios(x, c, m):
+    """0 en el cielo c y en 1, 1 en el medio tono m (curva suave anclada en el cielo, NL5 cálida/fría)."""
+    u = np.clip((x - c) / max(1.0 - c, 1e-6), 0, 1)
+    um = min(max((m - c) / max(1.0 - c, 1e-6), 0.05), 0.95)
+    t = u ** (np.log(0.5) / np.log(um))                     # lleva el medio tono m a t = 0,5
+    return np.sin(np.pi * t).astype(np.float32)
+
+
+def _curva_color(p, rojo, azul, s, c, m):
+    """Curvas de rojo y azul de ±rojo/±azul en los medios tonos y curva S de ±s en la luminancia, ancladas en el cielo."""
+    q = p.astype(np.float32).copy()
+    if rojo:
+        q[0] = q[0] + float(rojo) * _campana_medios(p[0], c, m)
+    if azul:
+        q[2] = q[2] + float(azul) * _campana_medios(p[2], c, m)
+    if s:
+        L = M.lum(q)
+        u = np.clip((L - c) / max(1.0 - c, 1e-6), 0, 1)
+        um = min(max((m - c) / max(1.0 - c, 1e-6), 0.05), 0.95)
+        t = u ** (np.log(0.5) / np.log(um))
+        L2 = L - float(s) * np.sin(2 * np.pi * t)            # baja por debajo del medio tono, sube por encima
+        q = q * (np.clip(L2, 0, 1) / np.maximum(L, 1e-6))[None]
+    return np.clip(q, 0, 1).astype(np.float32)
+
+
+def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
+    """NL5 versiones de color (cálida, fría, contraste) que elige el usuario sobre un color ya calibrado: curvas suaves
+    de rojo y azul en los medios tonos y curva S en la luminancia, ancladas en el cielo (el cielo no se mueve). LBN 788,
+    14 dic 2026: Rafael pidió curvas de color; la guía las describía (±0,015 en medios tonos) pero SASpro no las tenía.
+    Mide el cielo por canal, la dominante, el tono del objeto y su giro, la saturación y los recortes. La vista no cambia."""
+    d = _doc(ctx, vista)
+    p = _p(d.image)
+    if p.shape[0] != 3:
+        raise RuntimeError("Las versiones de color necesitan una imagen en color.")
+    if M.lineal(p[:, ::8, ::8]):
+        raise RuntimeError("La imagen parece lineal: las curvas de color van después de estirar.")
+    z = M.zonas_objeto_cielo(p)
+    cel = z["medidas"]["_celdas"]
+    # Ancla un poco por encima del cielo (cielo + 2 σ): con el cielo justo, las celdas oscuras recogían algo de la curva.
+    c = float(z["medidas"]["cielo"]) + 2.0 * float(z["medidas"].get("ruido") or 0.0)
+    L0 = M.lum(p)
+    m = float(medio) if medio else float(np.percentile(L0[::4, ::4], 75))
+    obj = L0 >= np.percentile(L0[::4, ::4], 70)
+    import mascaras as _mc
+
+    def tono(q):
+        # Color medio del objeto en ejes oponentes (rojo-verde, amarillo-azul): el tono sólo tiene sentido si ese
+        # vector no es casi nulo (LBN 788: polvo casi neutro, el ángulo saltaba 100° con ±0,015).
+        qs = q[:, ::4, ::4]
+        o = obj[::4, ::4]
+        a = float(np.mean(qs[0][o] - qs[1][o]))
+        b = float(np.mean(0.5 * (qs[0][o] + qs[1][o]) - qs[2][o]))
+        _, s_ = _mc._tono(qs)
+        return a, b, s_
+
+    a0, b0, _ = tono(p)
+
+    def medir(q):
+        rgb = M.cielo_por_canal(q, cel)
+        dom = 100.0 * (max(rgb) - min(rgb)) / max(float(np.mean(rgb)), 1e-6)
+        a, b, s_ = tono(q)
+        croma, croma0 = float(np.hypot(a, b)), float(np.hypot(a0, b0))
+        giro = None
+        if min(croma, croma0) >= 0.02:
+            giro = abs((np.degrees(np.arctan2(b, a) - np.arctan2(b0, a0)) + 180) % 360 - 180)
+        return {"cielo_rgb": [_r(v, 4) for v in rgb], "dominante_cielo_pct": _r(dom, 2),
+                "objeto_rojo_verde": _r(a, 4), "objeto_amarillo_azul": _r(b, 4),
+                "giro_tono_grados": _r(giro, 1) if giro is not None else None,
+                "sat_media": _r(float(np.mean(s_)), 4),
+                "muy_saturados_pct": _r(100.0 * float(np.mean(s_ > 0.8)), 3), **M.recortes(q)}
+
+    if isinstance(versiones, str):
+        versiones = json.loads(versiones)
+    versiones = versiones or [
+        {"nombre": "cálida suave", "rojo": 0.015, "azul": -0.015},
+        {"nombre": "cálida media", "rojo": 0.025, "azul": -0.025},
+        {"nombre": "cálida suave + S suave", "rojo": 0.015, "azul": -0.015, "s": 0.02},
+        {"nombre": "fría suave", "rojo": -0.015, "azul": 0.015},
+        {"nombre": "S suave (contraste)", "s": 0.02},
+        {"nombre": "S media (contraste)", "s": 0.04},
+    ]
+    lista = []
+    for v in versiones:
+        pr = {"rojo": float(v.get("rojo", 0)), "azul": float(v.get("azul", 0)), "s": float(v.get("s", 0)),
+              "c": c, "m": m}
+        nom = v.get("nombre") or f"R {pr['rojo']:+g}, B {pr['azul']:+g}, S {pr['s']:g}"
+        lista.append((f"{nom} (R {pr['rojo']:+g}, B {pr['azul']:+g}, S ±{pr['s']:g})", "curva_color", pr,
+                      (lambda q, **k: _curva_color(q, **k))))
+    m0 = medir(p)
+    r = _comparar(ctx, d, "colorcurvas", lista, medir)
+    for x in r["candidatos"]:
+        mm, fal = x["metricas"], []
+        if abs(mm["dominante_cielo_pct"] - m0["dominante_cielo_pct"]) > 1.0:
+            fal.append("la dominante del cielo cambia más de 1 punto")
+        if (mm["giro_tono_grados"] or 0) > 10:
+            fal.append(f"el tono del objeto gira {mm['giro_tono_grados']}° (> 10°)")
+        if mm["altos_pct"] - m0["altos_pct"] > 0.01 or mm["ceros_pct"] - m0["ceros_pct"] > 0.05:
+            fal.append("recortes nuevos")
+        x["no_cumple"] = fal
+    r["antes"] = m0
+    r["anclaje"] = {"cielo": _r(c, 4), "medio_tono": _r(m, 4)}
+    r["motivo"] = ("Elección estética: no hay recomendada. Enseña las previas junto a la de partida (versión neutra) y "
+                   "que elija el usuario; la neutra sigue guardada.")
+    return _galeria(r, p)
+
 def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.07, p90_variantes=(0.035, 0.05, 0.10),
                      halos=(1, 2)):
     """NL estrellas: estira la vista de solo estrellas. Compara Star Stretch de SASpro a varios factores, un arcsinh
@@ -4911,6 +5017,7 @@ LISTA = {
     "colorSelectivoCandidatos": colorSelectivoCandidatos,
     "compararFinales": compararFinales,
     "saturacionCandidatos": saturacionCandidatos,
+    "colorCurvasCandidatos": colorCurvasCandidatos,
     "fondoCandidatos": fondoCandidatos,
     "nitidezCandidatos": nitidezCandidatos,
     "deconvolucionCandidatos": deconvolucionCandidatos,

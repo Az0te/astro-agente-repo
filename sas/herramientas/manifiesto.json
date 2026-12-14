@@ -1827,6 +1827,35 @@
    }
   },
   {
+   "nombre": "colorCurvasCandidatos",
+   "fichero": "herramientas.py",
+   "nivel": "lectura",
+   "timeout_s": 900,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "NL5 versiones de color para que elija el usuario (cálida, fría, contraste) sobre un color ya calibrado: curvas suaves de rojo y azul en los medios tonos (por defecto ±0,015 y ±0,025) y curva S en la luminancia (±0,02 y ±0,04), ancladas en el cielo, que no se mueve. Mide el cielo por canal, la dominante, el tono del objeto y su giro (≤ 10°), la saturación y los recortes. No recomienda: enseñar las previas con la de partida. La vista NO cambia (aplicarCandidato).",
+   "resumen": "NL5: versiones cálida/fría/contraste por curvas ancladas en el cielo; no cambia la vista.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "vista": {
+      "type": "string",
+      "description": "Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa."
+     },
+     "versiones": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "Versiones a comparar: [{nombre, rojo, azul, s}], con rojo y azul el desplazamiento en los medios tonos (p. ej. 0.015, −0.015) y s la amplitud de la curva S en la luminancia. Por defecto: cálida suave, cálida media, cálida suave + S suave, fría suave, S suave, S media."
+     },
+     "medio": {
+      "type": "number",
+      "description": "Medio tono donde la curva mueve más (por defecto el p75 de la luminancia)."
+     }
+    }
+   }
+  },
+  {
    "nombre": "colorSelectivoCandidatos",
    "fichero": "herramientas.py",
    "nivel": "lectura",
