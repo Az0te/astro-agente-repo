@@ -1963,7 +1963,7 @@
       "items": {
        "type": "object"
       },
-      "description": "Versiones a comparar: [{nombre, rojo, azul, s, separar, brillo, croma}], con rojo y azul el desplazamiento en los medios tonos (p. ej. 0.015, −0.015), s la amplitud de la curva S en la luminancia, separar un virado partido (sombras más azules y luces más cálidas, cruce en la mediana), brillo una subida de los medios tonos (p. ej. 0.05) y croma una saturación extra (0.4 = ×1,4). Por defecto: cálida suave, cálida media, cálida suave + S suave, fría suave, S suave, S media."
+      "description": "Versiones a comparar: [{nombre, rojo, azul, s, separar, brillo, croma, proteger_rojos}], con rojo y azul el desplazamiento en los medios tonos (p. ej. 0.015, −0.015), s la amplitud de la curva S en la luminancia, separar un virado partido (sombras más azules y luces más cálidas, cruce en la mediana), brillo una subida de los medios tonos (p. ej. 0.05) y croma una saturación extra (0.4 = ×1,4) y proteger_rojos (0–1) que frena el calentamiento y el brillo donde el rojo ya domina o está alto (nudos Hα). Por defecto: cálida suave, cálida media, cálida suave + S suave, fría suave, S suave, S media."
      },
      "medio": {
       "type": "number",

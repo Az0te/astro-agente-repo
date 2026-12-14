@@ -3685,9 +3685,13 @@ def _proteger_rojos(p, q, fuerza, s_desde=0.35, s_hasta=0.65):
     import mascaras as _mc
     h, s_ = _mc._tono(p)
     dist = np.minimum(np.abs(h - 355.0), 360.0 - np.abs(h - 355.0))          # distancia al rojo (355°)
-    wt = np.clip((40.0 - dist) / 15.0, 0, 1)                                 # 1 hasta ±25°, 0 desde ±40°
+    wt = np.clip((55.0 - dist) / 15.0, 0, 1)                                 # 1 hasta ±40°, 0 desde ±55° (incluye
+    #   el rosa-magenta de los nudos, ~310°: con ±25° se escapaba y el nudo central de LBN 788 se quemó, 14 dic)
     ws = np.clip((s_ - s_desde) / max(s_hasta - s_desde, 1e-6), 0, 1)
-    w = (float(fuerza) * wt * ws).astype(np.float32)[None]
+    # Freno también por luces: donde la versión saturada lleva un canal por encima de 0,9 (a 1 en 0,98), aunque el
+    # tono no sea rojo puro (LBN 788: 832 px del nudo a R = 1 tras saturar).
+    wl = np.clip((q.max(axis=0) - 0.9) / 0.08, 0, 1)
+    w = (float(fuerza) * np.maximum(wt * ws, wl)).astype(np.float32)[None]
     return (q + w * (p - q)).astype(np.float32)
 
 
@@ -3806,7 +3810,7 @@ def _campana_medios(x, c, m):
     return np.sin(np.pi * t).astype(np.float32)
 
 
-def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None, brillo=0.0, croma=0.0):
+def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None, brillo=0.0, croma=0.0, proteger_rojos=0.0):
     """Curvas de rojo y azul de ±rojo/±azul en los medios tonos y curva S de ±s en la luminancia, ancladas en el cielo.
     separar: virado partido por luminancia (LBN 788, 14 dic 2026, referencia de Rafael: fondo entre nubes azul R/B 0,77 y
     polvo cálido 1,05): por debajo del cruce, azul +separar y rojo −separar; por encima, al revés; 0 en el cielo y en 1."""
@@ -3817,6 +3821,13 @@ def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None, brillo=0.0, cr
         uc = min(max(((cruce or m) - c) / max(1.0 - c, 1e-6), 0.05), 0.95)
         t = u ** (np.log(0.5) / np.log(uc))
         v = float(separar) * np.sin(2 * np.pi * t).astype(np.float32)
+        if proteger_rojos:
+            # LBN 788, 14 dic: la mitad cálida del virado y el brillo quemaban los nudos Hα ya rojos. Freno donde el
+            # rojo ya domina (R − max(G, B) de 0 a 0,15) o está alto (R de 0,6 a 0,9).
+            dom = np.clip((p[0] - np.maximum(p[1], p[2])) / 0.15, 0, 1)
+            alto = np.clip((p[0] - 0.6) / 0.3, 0, 1)
+            w = 1.0 - float(proteger_rojos) * np.maximum(dom, alto)
+            v = np.where(v > 0, v * w, v)
         q[0] = q[0] - v
         q[2] = q[2] + v
     if rojo:
@@ -3840,7 +3851,14 @@ def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None, brillo=0.0, cr
         L = M.lum(q)
         t = np.clip(L, 0, 1) ** (np.log(0.5) / np.log(min(max(m, 0.05), 0.95)))
         L2 = L + float(brillo) * np.sin(np.pi * t)
-        q = q * (np.clip(L2, 0, 1) / np.maximum(L, 1e-6))[None]
+        k = np.clip(L2, 0, 1) / np.maximum(L, 1e-6)
+        if proteger_rojos:
+            # La subida se apaga en las luces: entera con el canal más alto ≤ 0,6, nada desde 0,95 (con un tope duro
+            # amontonaba el nudo de LBN 788 en 0,90–0,95 y seguía viéndose quemado, 14 dic).
+            mx = q.max(axis=0)
+            f_ = 1.0 - float(proteger_rojos) * (1.0 - np.clip((0.95 - mx) / 0.35, 0, 1))
+            k = np.where(k > 1, 1 + (k - 1) * f_, k)
+        q = q * k[None]
     return np.clip(q, 0, 1).astype(np.float32)
 
 
@@ -3905,10 +3923,12 @@ def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
     for v in versiones:
         pr = {"rojo": float(v.get("rojo", 0)), "azul": float(v.get("azul", 0)), "s": float(v.get("s", 0)),
               "c": c, "m": m, "separar": float(v.get("separar", 0)), "cruce": cruce,
-              "brillo": float(v.get("brillo", 0)), "croma": float(v.get("croma", 0))}
+              "brillo": float(v.get("brillo", 0)), "croma": float(v.get("croma", 0)),
+              "proteger_rojos": float(v.get("proteger_rojos", 0))}
         nom = v.get("nombre") or f"R {pr['rojo']:+g}, B {pr['azul']:+g}, S {pr['s']:g}"
         sep = (f", separar ±{pr['separar']:g}" if pr["separar"] else "") + \
-              (f", brillo +{pr['brillo']:g}" if pr["brillo"] else "") + (f", croma +{pr['croma']:g}" if pr["croma"] else "")
+              (f", brillo +{pr['brillo']:g}" if pr["brillo"] else "") + (f", croma +{pr['croma']:g}" if pr["croma"] else "") + \
+              (f", rojos protegidos {pr['proteger_rojos']:g}" if pr["proteger_rojos"] else "")
         lista.append((f"{nom} (R {pr['rojo']:+g}, B {pr['azul']:+g}, S ±{pr['s']:g}{sep})", "curva_color", pr,
                       (lambda q, **k: _curva_color(q, **k))))
     m0 = medir(p)
