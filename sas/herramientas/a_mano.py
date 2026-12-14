@@ -87,7 +87,7 @@ def contraste(c):
         tes = {"clahe_128": "128 px", "clahe_180": "180 px", "clahe_256": "256 px",
                "clahe_180_sin_croma": "180 px"}.get(pr, "1/8 del lado de la imagen")
         return (f"{ruta('CLAHE')}: clip ≈ 2,5, tesela {tes}, mezcla (Blend) {mezcla} %. Ecualiza el contraste por "
-                "zonas: saca relieve del polvo y los filamentos, pero no quita grano; con más mezcla sube el fondo y el ruido.")
+                "zonas: sube el relieve del polvo y los filamentos; el grano que ya hay se queda igual (no lo limpia). Con más mezcla sube también el fondo.")
     if pr == "texture_clarity":
         partes = []
         if pre.get("clarity_amount"):
