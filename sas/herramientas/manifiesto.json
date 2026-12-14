@@ -1818,6 +1818,10 @@
        "type": "number"
       },
       "description": "Ganancias de saturación SOLO en los tonos azules y cian (p. ej. [1.3, 1.6, 2.0]), para realzar la reflexión sin tocar el rojo (por defecto ninguna)."
+     },
+     "proteger_rojos": {
+      "type": "number",
+      "description": "0–1: frena la saturación propia (con y sin máscara) en los rojos ya intensos (tono 330–20°, saturación > 0,35, entera desde 0,65), p. ej. nudos Hα; 1 = los deja como estaban (por defecto 0)."
      }
     }
    }

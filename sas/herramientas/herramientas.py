@@ -3670,9 +3670,23 @@ def _saturar_tonos(p, k=0.5, fondo=None, tonos=None):
 LOCALES["saturar_tonos"] = _saturar_tonos
 
 
+def _proteger_rojos(p, q, fuerza, s_desde=0.35, s_hasta=0.65):
+    """Frena la saturación en los rojos ya intensos (LBN 788, 14 dic 2026: Rafael pidió que los nudos HH en Hα no se
+    pasaran): mezcla q con la de partida p con peso fuerza · tono rojo (330–20°, rampas de 15°) · rampa de su
+    saturación HSV de s_desde a s_hasta."""
+    import mascaras as _mc
+    h, s_ = _mc._tono(p)
+    dist = np.minimum(np.abs(h - 355.0), 360.0 - np.abs(h - 355.0))          # distancia al rojo (355°)
+    wt = np.clip((40.0 - dist) / 15.0, 0, 1)                                 # 1 hasta ±25°, 0 desde ±40°
+    ws = np.clip((s_ - s_desde) / max(s_hasta - s_desde, 1e-6), 0, 1)
+    w = (float(fuerza) * wt * ws).astype(np.float32)[None]
+    return (q + w * (p - q)).astype(np.float32)
+
+
 def saturacionCandidatos(ctx, vista=None, cantidades=(0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5), proteger_cielo=True,
                          dominante_max=5.0, ceros_max=0.5, satchroma=(0.25, 0.5), sat_max=0.80, tipo=None,
-                         con_mascara=(0.5, 1.0, 1.5, 2.0, 2.5, 3.0), suave=(0.0, 0.25, 0.5), azul=()):
+                         con_mascara=(0.5, 1.0, 1.5, 2.0, 2.5, 3.0), suave=(0.0, 0.25, 0.5), azul=(),
+                         proteger_rojos=0.0):
     """NL5 saturación: satura conservando la luminancia (propio) a varias cantidades, también a través de una máscara
     de luminancia (con_mascara; la recomendada en nebulosas), y con SatChroma de SASpro (croma Lab, ganancia uniforme
     1 + k); mide saturación del objeto y del cielo, dominante del cielo y recortes nuevos, y recomienda la mayor que
@@ -3700,15 +3714,20 @@ def saturacionCandidatos(ctx, vista=None, cantidades=(0.25, 0.5, 0.75, 1.0, 1.5,
                 **M.recortes(q)}
 
     m0 = medir(p)
-    lista = [(f"saturar +{k:g}", "saturar_propio", {"k": float(k), "fondo": fondo},
-              (lambda q, k, fondo: M.saturar(q, k, fondo))) for k in (cantidades or [])]
+    pr = float(proteger_rojos or 0.0)
+    sufr = f", rojos intensos protegidos {pr:g}" if pr > 0 else ""
+
+    def _pr(q, r_):
+        return _proteger_rojos(q, r_, pr) if pr > 0 else r_
+    lista = [(f"saturar +{k:g}{sufr}", "saturar_propio", {"k": float(k), "fondo": fondo},
+              (lambda q, k, fondo: _pr(q, M.saturar(q, k, fondo)))) for k in (cantidades or [])]
     # Nebulosas: también a través de la máscara de luminancia, como en PixInsight (IC 405, 23 nov 2026: sin máscara la
     # saturación paraba antes por el ruido de color del cielo y la nebulosa salía plana; con máscara llegó más lejos y
     # fue la más vistosa). Galaxias: sólo si se pasa con_mascara explícito.
     neb = str(tipo or "nebulosa").lower() != "galaxia"
     masc = list(con_mascara or []) if (neb or tipo is None) else []
-    lista += [(f"saturar +{k:g} con máscara de luminancia", "saturar_mascara", {"k": float(k), "fondo": fondo},
-               (lambda q, k, fondo: M.saturar(q, k, fondo, mascara=True))) for k in masc]
+    lista += [(f"saturar +{k:g} con máscara de luminancia{sufr}", "saturar_mascara", {"k": float(k), "fondo": fondo},
+               (lambda q, k, fondo: _pr(q, M.saturar(q, k, fondo, mascara=True)))) for k in masc]
     # Color suave por tonos (rojo ×0,85, dorado ×1,3, azul ×1,35) a varias cantidades: suave=None para quitarlo.
     lista += [(f"color suave por tonos +{k:g} (rojo ×0,85, dorado ×1,3, azul ×1,35)", "saturar_tonos",
                {"k": float(k), "fondo": fondo}) for k in (suave or [])]
