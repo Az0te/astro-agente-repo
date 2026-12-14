@@ -2276,7 +2276,7 @@ TIPOS_ESTIRADO = {"galaxia": (0.07, 0.12), "nebulosa": (0.10, 0.15), "cumulo": (
 
 def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=True, hiperbolico=True, senal_max=0.25,
                       forzar=False, calibrado=None, hiperbolico_cielos=None, ghs_fallo=True, tipo=None,
-                      ghs_fracciones=None):
+                      ghs_fracciones=None, sigmas_negro=None):
     """Paso NL1: estirado estadístico de SASpro (enlazado y por canal, varias medianas), GHS, un estirado MTF propio y el
     hiperbólico en luminancia que conserva el color (cielo 0,10 y 0,12),
     medidos con los criterios de la ficha: cielo, ruido relativo, recortes en negro y en blanco. La vista no cambia.
@@ -2317,6 +2317,15 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         lista.append((f"estirado estadístico enlazado {m1:g} + compresión de altas luces", "stat_stretch",
                       {"target_median": m1, "linked": True, **extra, "hdr_compress": True, "hdr_amount": 0.15,
                        "hdr_knee": 0.75}))
+    # 14 dic 2026 (vídeo de Seti Astro, Embrión y Calavera): punto negro más alto (σ 3–4 en vez de 5) para dar contraste
+    # al polvo oscuro; el recorte lo vigila la medida de siempre (cero_pct)
+    if isinstance(sigmas_negro, str):
+        sigmas_negro = json.loads(sigmas_negro)
+    if nuevo and sigmas_negro and medianas:
+        for m in medianas:
+            for sg in sigmas_negro:
+                lista.append((f"estirado estadístico enlazado {m} con punto negro a {float(sg):g} σ", "stat_stretch",
+                              {"target_median": float(m), "linked": True, **extra, "blackpoint_sigma": float(sg)}))
     if ghs:
         c = M.cielo(p)
         sp = float(c["cielo"])

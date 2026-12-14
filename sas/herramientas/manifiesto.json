@@ -1275,6 +1275,11 @@
       "type": "boolean",
       "description": "Probar el GHS al fallo por pasadas cortas de la ficha (en luminancia y, en color, enlazado), como en Siril (por defecto true)."
      },
+     "sigmas_negro": {
+      "type": "array",
+      "items": {"type": "number"},
+      "description": "Añade el estadístico enlazado de cada mediana con el punto negro a estas σ (p. ej. [3, 4]; por defecto 5). Más bajo = negro más alto y más contraste en polvo oscuro, recortando más."
+     },
      "ghs_fracciones": {
       "type": "array",
       "items": {"type": "number"},
