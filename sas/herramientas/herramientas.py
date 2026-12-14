@@ -2275,7 +2275,8 @@ TIPOS_ESTIRADO = {"galaxia": (0.07, 0.12), "nebulosa": (0.10, 0.15), "cumulo": (
 
 
 def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=True, hiperbolico=True, senal_max=0.25,
-                      forzar=False, calibrado=None, hiperbolico_cielos=None, ghs_fallo=True, tipo=None):
+                      forzar=False, calibrado=None, hiperbolico_cielos=None, ghs_fallo=True, tipo=None,
+                      ghs_fracciones=None):
     """Paso NL1: estirado estadístico de SASpro (enlazado y por canal, varias medianas), GHS, un estirado MTF propio y el
     hiperbólico en luminancia que conserva el color (cielo 0,10 y 0,12),
     medidos con los criterios de la ficha: cielo, ruido relativo, recortes en negro y en blanco. La vista no cambia.
@@ -2325,9 +2326,17 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         # 14 dic 2026 (LBN 788, Rafael: «haces GHS al fallo como en PixInsight?»): el de la ficha, por pasadas cortas
         # hasta que el ruido del cielo pasa del límite del tipo o recorta (port de _ghs_al_fallo de Siril)
         cl, rl = TIPOS_ESTIRADO.get(str(tipo or "nebulosa"), TIPOS_ESTIRADO["nebulosa"])
-        lista.append((f"GHS al fallo en luminancia (cielo {cl}, ruido ≤ {rl})", "ghs_fallo",
-                      {"cielo": cl, "ruido": rl, "modo": "luminancia"}))
-        if p.shape[0] == 3:
+        # 14 dic 2026 (Rafael: «prueba estirando un poco menos»): el mismo GHS parando antes, a una fracción del límite
+        # de ruido (como el GHS suave 0,6 y medio 0,8 de Siril)
+        if isinstance(ghs_fracciones, str):
+            ghs_fracciones = json.loads(ghs_fracciones)
+        if isinstance(ghs_fracciones, (int, float)):
+            ghs_fracciones = [ghs_fracciones]
+        for fr in [float(x) for x in (ghs_fracciones or (1.0,))]:
+            nom = "GHS al fallo" if fr >= 1.0 else f"GHS parando al {int(round(fr * 100))} % del límite de ruido"
+            lista.append((f"{nom} en luminancia (cielo {cl}, ruido ≤ {rl * fr:.3g})", "ghs_fallo",
+                          {"cielo": cl, "ruido": round(rl * fr, 4), "modo": "luminancia"}))
+        if p.shape[0] == 3 and 1.0 in [float(x) for x in (ghs_fracciones or (1.0,))]:
             lista.append((f"GHS al fallo enlazado, misma curva en R, G y B (cielo {cl}, ruido ≤ {rl})", "ghs_fallo",
                           {"cielo": cl, "ruido": rl, "modo": "enlazado"}))
     if hiperbolico:

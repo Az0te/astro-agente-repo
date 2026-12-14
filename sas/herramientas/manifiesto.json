@@ -1275,6 +1275,11 @@
       "type": "boolean",
       "description": "Probar el GHS al fallo por pasadas cortas de la ficha (en luminancia y, en color, enlazado), como en Siril (por defecto true)."
      },
+     "ghs_fracciones": {
+      "type": "array",
+      "items": {"type": "number"},
+      "description": "Fracciones del límite de ruido a las que para el GHS (por defecto [1] = al fallo; 0,8 y 0,6 estiran menos, como el GHS medio y suave de Siril). El enlazado solo se prueba con 1."
+     },
      "tipo": {
       "type": "string",
       "enum": ["galaxia", "nebulosa", "cumulo", "nebulosa_oscura"],
