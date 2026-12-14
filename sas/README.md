@@ -18,6 +18,10 @@ La diferencia con Siril es que SASpro ejecuta los scripts de usuario **dentro de
 
 Mientras corre una herramienta larga (GraXpert, Cosmic Clarity, StarNet), la interfaz de SASpro está ocupada igual que si se lanzara a mano. Las que tardan más de 45 s devuelven un id de trabajo: el resultado se recoge con `estado(trabajo)`. Las fichas de la guía se ofrecen como recursos MCP (`guia:///...`).
 
+**Arranque automático del puente (14 dic 2026).** Si el MCP no encuentra el puente (falta `puente.json`/`token` o el puerto no contesta), lo arranca él mismo por el canal de instancia única de SASpro 2.0+ (`\\.\pipe\SASpro-v3-<usuario>-shared` en Windows): pide a SASpro que ejecute `sas/puente/arranque_mcp.py`, que llama a `arrancar(ctx, chat=False)` (sin ventana de chat, porque el canal espera a que se cierren las ventanas que abre el script) y espera hasta 10 s a que conteste `__estado`. Mensajes claros si SASpro no está abierto, es anterior a 2.0 (no contesta por el canal: lanza el script a mano), está ocupado con otro script o el script falla. Tras un fallo espera 5 s antes de reintentar.
+
+**Modo «pedir permiso» (apagado por defecto).** Con `SETIASTROPILOT_PEDIR_PERMISO=1` o `{"pedir_permiso": true}` en `~/.setiastropilot/puente_ajustes.json`, cada herramienta de nivel `vista` (las que cambian una imagen) abre en SASpro un cuadro con la herramienta, sus argumentos y el `motivo` que da el modelo, con **Apply** y **Skip** (Skip es el botón por defecto y el de Escape). Con Skip no se ejecuta y el modelo recibe un error que le dice que pregunte o proponga otra cosa. Las de lectura no preguntan. Con el modo encendido las herramientas `vista` ofrecen el parámetro opcional `motivo`.
+
 Relanzar el script detiene el puente anterior y arranca uno nuevo. Si cambia algún fichero de `herramientas/`, el puente lo recarga solo entre dos trabajos.
 
 **Chat dentro de SASpro** (`herramientas/chat.py`, igual que el de Siril). Puedes elegir entre:
@@ -33,9 +37,9 @@ SASpro tiene **varias vistas abiertas**, como PixInsight. Casi todas las herrami
 
 | Nivel | Herramientas |
 |---|---|
-| lectura | `ping`, `vistas`, `imagen`, `cabecera`, `estadisticas` (0–1, rect, bordes), `previa` (JPG con autoestirado STF si es lineal, o de un candidato), `analizarMaster`, `registro`, `ayudaProceso` |
+| lectura | `ping`, `vistas`, `imagen`, `cabecera`, `estadisticas` (0–1, rect, bordes), `previa` (JPG con autoestirado STF si es lineal, o de un candidato), `analizarMaster`, `registro`, `ayudaProceso` (con `explicar: true`, también la página de la documentación de SASpro y nuestra ficha de [guia/detalle/saspro-herramientas-manuales.md](../guia/detalle/saspro-herramientas-manuales.md); avisa si falta la carpeta de documentación), `listarComandos` (el `COMMAND_REGISTRY` vivo de SASpro con parámetros y si está en la lista blanca; `comparar` lo contrasta con `herramientas/comandos_saspro.json`, la referencia de la 2.2.3, y `guardar_referencia` la renueva), `verCapas` (lámina JPG y medidas de cada capa de escala) |
 | disco | `abrirImagen`, `guardarImagen` (no sobrescribe), `exportarFinal` |
-| vista | `deshacer`, `rehacer`, `duplicarVista`, `activarVista`, `cerrarVista`, `procesoSAS` (lista blanca de procesos de SASpro con su preset) |
+| vista | `deshacer`, `rehacer`, `duplicarVista`, `activarVista`, `cerrarVista`, `procesoSAS` (lista blanca de procesos de SASpro con su preset), `multiescala` (ganancias y suavizado por capa de escala, estrellas protegidas; `mlt_suave` y `mlt_fuerte` en `contrasteCandidatos`) |
 
 | internet | `documentarObjeto`, `simbad`, `wikipedia`, `leerWeb` (como en Siril; se niegan con la casilla Internet del chat desmarcada) |
 
@@ -110,7 +114,9 @@ command = "node"
 args = ["C:/ruta/al/repo/sas/mcp/dist/setiastropilot-mcp.mjs"]
 ```
 
-Variables opcionales: `SETIASTROPILOT_PUERTO` (puente, por defecto 48733; hay que ponerla igual en SASpro y en el MCP), `SETIASTROPILOT_ESPERA_S`, `SETIASTROPILOT_COMPACTO=1`, `SETIASTROPILOT_FASE=lineal|no-lineal`, `SETIASTROPILOT_GUIA`, `SETIASTROPILOT_REPO`.
+Variables opcionales: `SETIASTROPILOT_PUERTO` (puente, por defecto 48733; hay que ponerla igual en SASpro y en el MCP), `SETIASTROPILOT_ESPERA_S`, `SETIASTROPILOT_COMPACTO=1`, `SETIASTROPILOT_FASE=lineal|no-lineal`, `SETIASTROPILOT_GUIA`, `SETIASTROPILOT_REPO`, `SETIASTROPILOT_DATOS` (carpeta de datos, por defecto `~/.setiastropilot`).
+
+Arranque automático y permiso: `SETIASTROPILOT_AUTOARRANQUE=0` lo apaga; `SETIASTROPILOT_ARRANQUE_SCRIPT` (otro script de arranque), `SETIASTROPILOT_ARRANQUE_ESPERA_S` (10), `SETIASTROPILOT_CANAL` (ruta exacta del canal; si no, `SASPRO_INSTANCE` y el usuario como SASpro, y en Windows cualquier `SASpro-v3-*`); `SETIASTROPILOT_PEDIR_PERMISO=1` (o `puente_ajustes.json`).
 
 ## Validar en el PC
 
@@ -118,7 +124,7 @@ Variables opcionales: `SETIASTROPILOT_PUERTO` (puente, por defecto 48733; hay qu
 2. Desde la raíz del repo: `node sas/pruebas/prueba-mcp.mjs ping` y luego `node sas/pruebas/prueba-mcp.mjs vistas`. El recorrido completo (`node sas/pruebas/prueba-mcp.mjs` sin argumentos) **cambia la vista activa** (aplica gradiente, estirado y SCNR): úsalo con una copia.
 3. Mientras corre una comparación, comprueba que SASpro termina cada proceso sin abrir diálogos que esperen un clic. Si alguno lo hace, anota cuál.
 
-Sin SASpro (solo para desarrollo): `python sas/pruebas/puente_falso.py` lanza el puente con un SASpro falso (imagen sintética, unos pocos procesos hechos en numpy) y después `node sas/pruebas/prueba-mcp.mjs`. `SAS_FALSO_TAM=1600x1100` cambia el tamaño; `SAS_FALSO_SIN_GRAXPERT=1` simula que falta GraXpert.
+Sin SASpro (solo para desarrollo): `python sas/pruebas/puente_falso.py` lanza el puente con un SASpro falso (imagen sintética, unos pocos procesos hechos en numpy) y después `node sas/pruebas/prueba-mcp.mjs`. `SAS_FALSO_TAM=1600x1100` cambia el tamaño; `SAS_FALSO_SIN_GRAXPERT=1` simula que falta GraXpert. El puente falso usa su propia carpeta (`~/.setiastropilot/prueba_falso`, puerto 48799) y no pisa el `puente.json` del de verdad; `prueba-mcp.mjs` va a esa carpeta y sin arranque automático salvo con `PRUEBA_REAL=1` (contra el SASpro abierto). `PRUEBA_LARGO=1` imprime las respuestas enteras. `SAS_FALSO_PERMISO=apply|skip` enciende el modo pedir permiso y contesta solo; con la misma variable, `prueba-mcp.mjs` comprueba el parámetro `motivo` y el Skip. `node sas/pruebas/canal_falso.mjs` simula el canal de SASpro (`MODO=bien|antiguo|ocupado`) para probar el arranque automático con `SETIASTROPILOT_CANAL=\\.\pipe\SetiAstroPilot-canal-falso`.
 
 ## Pendiente
 

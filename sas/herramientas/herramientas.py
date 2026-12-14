@@ -33,7 +33,7 @@ import medidas as M
 from medidas import _r
 
 VERSION = "0.1.0"
-DATOS = Path.home() / ".setiastropilot"
+DATOS = Path(os.environ.get("SETIASTROPILOT_DATOS") or Path.home() / ".setiastropilot")   # otra en las pruebas
 PREVIAS = DATOS / "previas"
 TRABAJO = DATOS / "trabajo"
 CONFIG = DATOS / "config.json"
@@ -1340,24 +1340,11 @@ def procesoSAS(ctx, proceso, preset=None, vista=None):
     return r
 
 
-def ayudaProceso(ctx, proceso=None):
-    """Lista los procesos permitidos o, con proceso, sus parámetros de preset (tipo, defecto, mín., máx., valores)."""
-    from setiastro.saspro.ops.commands import get_spec, normalize_cid
-    if not proceso:
-        r = {}
-        for cid in sorted(PROCESOS):
-            s = get_spec(cid)
-            if s is not None:
-                r[cid] = {"nombre": s.name, "grupo": s.group, "lineal": s.supports_linear,
-                          "no_lineal": s.supports_nonlinear, "mono": s.supports_mono}
-        return r
-    s = get_spec(normalize_cid(proceso))
-    if s is None or s.id not in PROCESOS:
-        raise ValueError(f"Proceso desconocido o no permitido: {proceso}")
-    return {"id": s.id, "nombre": s.name, "notas": s.notes,
-            "preset": [{"clave": p.key, "tipo": p.type, "defecto": p.default, "min": p.min, "max": p.max,
-                        "valores": p.enum, "descripcion": p.desc} for p in s.presets],
-            "ejemplos": s.examples[:3]}
+def ayudaProceso(ctx, proceso=None, explicar=False, max_car=None):
+    """Lista los procesos permitidos o, con proceso, sus parámetros de preset (tipo, defecto, mín., máx., valores).
+    Con explicar, también la página de la documentación de SASpro y nuestra ficha (en comandos.py, 14 dic 2026)."""
+    import comandos
+    return comandos.ayudaProceso(ctx, proceso, explicar=explicar, max_car=max_car)
 
 
 # --- Comparar candidatos ------------------------------------------------------------------------------------
@@ -2806,6 +2793,12 @@ CONTRASTE = {
     "enfoque": ("máscara de enfoque σ 2, 0,3", _enfoque),
     "grande_suave": ("escala grande 16–256 px × 1,5", lambda q: _escala_grande(q, 0.5)),
     "grande_fuerte": ("escala grande 16–256 px × 2", lambda q: _escala_grande(q, 1.0)),
+    # 14 dic 2026, estilo MLT/MMT de PixInsight (capas.py): capas finas por debajo de 1 (ruido), medias por encima,
+    # estrellas protegidas por máscara. Pirámide gaussiana σ 1: capas de 1–2, 2–4, 4–8, 8–16 y 16–32 px.
+    "mlt_suave": ("estilo MLT: capas 1–5 × 0,6/0,85/1,25/1,25/1,1, estrellas protegidas",
+                  lambda q: _capas.aplicar(q, _capas.MLT_SUAVE)[0]),
+    "mlt_fuerte": ("estilo MLT: capas 1–5 × 0,6/0,85/1,6/1,6/1,3, estrellas protegidas",
+                   lambda q: _capas.aplicar(q, _capas.MLT_FUERTE)[0]),
 }
 
 
@@ -2836,7 +2829,8 @@ CONTRASTE_SAS = {
 
 
 def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", "ondiculas", "enfoque", "grande_suave",
-                                                  "grande_fuerte", "claridad_suave", "claridad_media", "multiescala"),
+                                                  "grande_fuerte", "claridad_suave", "claridad_media", "multiescala",
+                                                  "mlt_suave", "mlt_fuerte"),
                         ruido_max=None, tipo=None, grande_factores=None):
     """Contraste local (no lineal, antes de saturar): compara CLAHE, realce de escalas medias por ondículas y máscara
     de enfoque (propios, como en Siril), y Texture Clarity y la descomposición multiescala de SASpro. Mide el contraste
@@ -2852,6 +2846,10 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
     cel = z["medidas"]["_celdas"]
     obj = z["obj_px"]
     k0 = M.contraste_local(M.lum(p), obj)
+    # Estructura sin grano (14 dic 2026): el mismo contraste sobre la luminancia suavizada 4 px. contraste_ganado_pct
+    # cuenta el ruido como contraste, así que un realce que además quita grano (multiescala, mlt_*) sale negativo ahí
+    # aunque dé más relieve: en LBN 788, mlt_fuerte −23 % de contraste y +35 % de estructura con ruido × 0,64.
+    e0 = M.contraste_local(M.suave(M.lum(p), 4), obj)
     r0 = float(z["medidas"]["ruido"])
     rec0 = M.recortes(p)
 
@@ -2878,7 +2876,9 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
         k1 = M.contraste_local(L, obj)
         c = M.cielo(q)
         t = M.textura(L, obj)
+        e1 = M.contraste_local(M.suave(L, 4), obj)
         return {"contraste_ganado_pct": _r(100 * (k1 / k0 - 1), 1) if k0 and k1 else None,
+                "estructura_ganada_pct": _r(100 * (e1 / e0 - 1), 1) if e0 and e1 else None,
                 "croma_objeto_rel": _r(croma_obj(q) / max(c0, 1e-9), 3) if q.shape[0] == 3 else None,
                 "ruido_rel": _r(float(c["ruido"]) / max(r0, 1e-9), 3), "dominante_cielo_pct": _r(dom(q), 2),
                 "cielo": c["cielo"], "grano": t.get("grano"), "contraste_grande": t.get("contraste_grande"),
@@ -2917,7 +2917,9 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
     else:
         r["motivo"] = "Ninguno sube el contraste sin pasarse de ruido o recortar: no aplicar contraste local."
     r["antes"] = {"contraste_objeto": _r(k0, 5), "dominante_cielo_pct": _r(dom0, 2)}
-    r["leyenda"] = ("contraste_ganado_pct: estructura de escala media (≈ 33 px) en el objeto, después / antes − 1. ruido_rel: "
+    r["leyenda"] = ("contraste_ganado_pct: estructura de escala media (≈ 33 px) en el objeto, después / antes − 1 (el "
+                    "grano cuenta como contraste). estructura_ganada_pct: lo mismo sobre la luminancia suavizada 4 px "
+                    "(relieve sin grano; la medida justa para multiescala y mlt_*, que bajan el grano). ruido_rel: "
                     f"ruido del cielo después / antes (límite {ruido_max}). La vista NO ha cambiado: aplicarCandidato(id).")
     return _galeria(r, p, "diferencia")
 
@@ -5095,6 +5097,16 @@ LISTA.update(_apilado.LISTA_APILADO)
 import color_espectral as _color_esp  # noqa: E402
 
 LISTA.update(_color_esp.LISTA_COLOR)
+
+# Registro de comandos de SASpro en vivo y documentación oficial (14 dic 2026): en comandos.py y documentacion.py.
+import comandos as _comandos  # noqa: E402
+
+LISTA.update(_comandos.LISTA_COMANDOS)
+
+# Capas de escala (14 dic 2026): verCapas (ver qué hay en cada capa) y multiescala (ganancias por capa, estilo MLT).
+import capas as _capas  # noqa: E402
+
+LISTA.update(_capas.LISTA_CAPAS)
 
 
 # --- Máscara en las comparaciones (25 nov 2026) ----------------------------------------------------------------------

@@ -1,4 +1,4 @@
-# Falso de setiastro.saspro.ops.commands para probar SetiAstroPilot sin SASpro (solo get_spec y normalize_cid).
+# Falso de setiastro.saspro.ops.commands para probar SetiAstroPilot sin SASpro (get_spec, normalize_cid, registro).
 from dataclasses import dataclass, field
 
 
@@ -37,11 +37,17 @@ _SPECS = {
     "remove_green": CommandSpec("remove_green", "Remove Green", presets=[PresetSpec("amount", "float", 1.0, 0, 1)]),
     "cosmic_clarity": CommandSpec("cosmic_clarity", "Cosmic Clarity",
                                   presets=[PresetSpec("mode", "enum", "sharpen", enum=["sharpen", "denoise"])]),
+    # Fuera de la lista blanca de procesoSAS (código libre): listarComandos lo marca permitido=false.
+    "function_bundle": CommandSpec("function_bundle", "Function Bundle", group="Automation"),
 }
+
+COMMAND_REGISTRY = _SPECS
+ALIASES = {"stretch": "stat_stretch", "fb": "function_bundle"}
 
 
 def normalize_cid(c):
-    return str(c).strip().lower()
+    c = str(c).strip().lower()
+    return ALIASES.get(c, c)
 
 
 def get_spec(c):

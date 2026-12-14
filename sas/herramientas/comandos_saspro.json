@@ -1,0 +1,1680 @@
+{
+ "version_saspro": "2.2.3",
+ "fecha": "2026-12-14",
+ "comandos": {
+  "abe": {
+   "nombre": "Automatic Background Extraction",
+   "grupo": "Background",
+   "parametros": {
+    "degree": {
+     "tipo": "int",
+     "defecto": 2,
+     "min": 0,
+     "max": 6,
+     "opcional": true
+    },
+    "samples": {
+     "tipo": "int",
+     "defecto": 120,
+     "min": 20,
+     "max": 100000,
+     "opcional": true
+    },
+    "downsample": {
+     "tipo": "int",
+     "defecto": 6,
+     "min": 1,
+     "max": 64,
+     "opcional": true
+    },
+    "patch": {
+     "tipo": "int",
+     "defecto": 15,
+     "min": 5,
+     "max": 151,
+     "opcional": true
+    },
+    "rbf": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "rbf_smooth": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1000.0,
+     "opcional": true
+    },
+    "make_background_doc": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    }
+   }
+  },
+  "aberration_ai": {
+   "nombre": "Aberration AI",
+   "grupo": "Optics",
+   "parametros": {
+    "model": {
+     "tipo": "path",
+     "defecto": "",
+     "opcional": true
+    },
+    "patch": {
+     "tipo": "int",
+     "defecto": 512,
+     "min": 128,
+     "max": 2048,
+     "opcional": true
+    },
+    "overlap": {
+     "tipo": "int",
+     "defecto": 64,
+     "min": 16,
+     "max": 512,
+     "opcional": true
+    },
+    "border_px": {
+     "tipo": "int",
+     "defecto": 10,
+     "min": 0,
+     "max": 64,
+     "opcional": true
+    },
+    "auto_gpu": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "provider": {
+     "tipo": "enum",
+     "defecto": "CPUExecutionProvider",
+     "valores": [
+      "CPUExecutionProvider",
+      "DmlExecutionProvider",
+      "CUDAExecutionProvider",
+      "CoreMLExecutionProvider"
+     ],
+     "opcional": true
+    }
+   }
+  },
+  "background_neutral": {
+   "nombre": "Background Neutralization",
+   "grupo": "Background",
+   "parametros": {
+    "mode": {
+     "tipo": "enum",
+     "defecto": "auto",
+     "valores": [
+      "auto",
+      "rect"
+     ],
+     "opcional": true
+    },
+    "rect_norm": {
+     "tipo": "dict",
+     "defecto": null,
+     "opcional": true
+    }
+   }
+  },
+  "banding_blaster": {
+   "nombre": "Banding Blaster",
+   "grupo": "Repair",
+   "parametros": {
+    "direction": {
+     "tipo": "enum",
+     "defecto": "horizontal",
+     "valores": [
+      "horizontal",
+      "vertical"
+     ],
+     "opcional": true
+    },
+    "amount": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 4.0,
+     "opcional": true
+    },
+    "protect_highlights": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "sigma": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.01,
+     "max": 5.0,
+     "opcional": true
+    }
+   }
+  },
+  "bundle": {
+   "nombre": "Bundle Exec",
+   "grupo": "Bundles",
+   "parametros": {}
+  },
+  "convo": {
+   "nombre": "Convolution / Deconvolution",
+   "grupo": "Blur & Sharpen",
+   "parametros": {
+    "op": {
+     "tipo": "enum",
+     "defecto": "convolution",
+     "valores": [
+      "convolution",
+      "deconvolution",
+      "tv"
+     ],
+     "opcional": true
+    },
+    "strength": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "radius": {
+     "tipo": "float",
+     "defecto": 5.0,
+     "min": 0.1,
+     "max": 200.0,
+     "opcional": true
+    },
+    "kurtosis": {
+     "tipo": "float",
+     "defecto": 2.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "aspect": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "rotation": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 360.0,
+     "opcional": true
+    },
+    "algo": {
+     "tipo": "enum",
+     "defecto": "Richardson-Lucy",
+     "valores": [
+      "Richardson-Lucy",
+      "Wiener",
+      "Larson-Sekanina",
+      "Van Cittert"
+     ],
+     "opcional": true
+    },
+    "psf_radius": {
+     "tipo": "float",
+     "defecto": 3.0,
+     "min": 0.1,
+     "max": 100.0,
+     "opcional": true
+    },
+    "psf_kurtosis": {
+     "tipo": "float",
+     "defecto": 2.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "psf_aspect": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "psf_rotation": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 360.0,
+     "opcional": true
+    },
+    "rl_iter": {
+     "tipo": "int",
+     "defecto": 30,
+     "min": 1,
+     "max": 200,
+     "opcional": true
+    },
+    "rl_reg": {
+     "tipo": "enum",
+     "defecto": "None (Plain R–L)",
+     "valores": [
+      "None (Plain R–L)",
+      "Tikhonov (L2)",
+      "Total Variation (TV)"
+     ],
+     "opcional": true
+    },
+    "rl_dering": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "luminance_only": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "wiener_nsr": {
+     "tipo": "float",
+     "defecto": 0.01,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "wiener_reg": {
+     "tipo": "enum",
+     "defecto": "None (Classical Wiener)",
+     "valores": [
+      "None (Classical Wiener)",
+      "Tikhonov (L2)"
+     ],
+     "opcional": true
+    },
+    "wiener_dering": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "ls_rstep": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 50.0,
+     "opcional": true
+    },
+    "ls_astep": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.1,
+     "max": 360.0,
+     "opcional": true
+    },
+    "ls_operator": {
+     "tipo": "enum",
+     "defecto": "Divide",
+     "valores": [
+      "Divide",
+      "Subtract"
+     ],
+     "opcional": true
+    },
+    "ls_blend": {
+     "tipo": "enum",
+     "defecto": "SoftLight",
+     "valores": [
+      "SoftLight",
+      "Screen"
+     ],
+     "opcional": true
+    },
+    "vc_iter": {
+     "tipo": "int",
+     "defecto": 10,
+     "min": 1,
+     "max": 1000,
+     "opcional": true
+    },
+    "vc_relax": {
+     "tipo": "float",
+     "defecto": 0.2,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "tv_weight": {
+     "tipo": "float",
+     "defecto": 0.1,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "tv_iter": {
+     "tipo": "int",
+     "defecto": 10,
+     "min": 1,
+     "max": 100,
+     "opcional": true
+    },
+    "tv_multichannel": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    }
+   }
+  },
+  "cosmic_clarity": {
+   "nombre": "Cosmic Clarity",
+   "grupo": "AI",
+   "parametros": {
+    "mode": {
+     "tipo": "enum",
+     "defecto": "sharpen",
+     "valores": [
+      "sharpen",
+      "denoise",
+      "both",
+      "superres"
+     ],
+     "opcional": true
+    },
+    "gpu": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "create_new_view": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "sharpening_mode": {
+     "tipo": "enum",
+     "defecto": "Both",
+     "valores": [
+      "Both",
+      "Stellar Only",
+      "Non-Stellar Only"
+     ],
+     "opcional": true
+    },
+    "auto_psf": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "nonstellar_psf": {
+     "tipo": "float",
+     "defecto": 3.0,
+     "min": 1.0,
+     "max": 8.0,
+     "opcional": true
+    },
+    "stellar_amount": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "nonstellar_amount": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "sharpen_channels_separately": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "denoise_luma": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "denoise_color": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "denoise_mode": {
+     "tipo": "enum",
+     "defecto": "full",
+     "valores": [
+      "full",
+      "luminance"
+     ],
+     "opcional": true
+    },
+    "separate_channels": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "scale": {
+     "tipo": "int",
+     "defecto": 2,
+     "min": 2,
+     "max": 4,
+     "opcional": true
+    }
+   }
+  },
+  "curves": {
+   "nombre": "Curves",
+   "grupo": "Stretch",
+   "parametros": {
+    "mode": {
+     "tipo": "enum",
+     "defecto": "K (Brightness)",
+     "valores": [
+      "K (Brightness)",
+      "R",
+      "G",
+      "B",
+      "L*",
+      "a*",
+      "b*",
+      "Chroma",
+      "Saturation"
+     ],
+     "opcional": true
+    },
+    "shape": {
+     "tipo": "enum",
+     "defecto": "linear",
+     "valores": [
+      "linear",
+      "s_mild",
+      "s_med",
+      "s_strong",
+      "lift_shadows",
+      "crush_shadows",
+      "fade_blacks",
+      "rolloff_highlights",
+      "flatten",
+      "custom"
+     ],
+     "opcional": true
+    },
+    "amount": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "points_norm": {
+     "tipo": "dict",
+     "defecto": null,
+     "opcional": true
+    },
+    "points_scene": {
+     "tipo": "dict",
+     "defecto": null,
+     "opcional": true
+    }
+   }
+  },
+  "debayer": {
+   "nombre": "Debayer",
+   "grupo": "Color / CFA",
+   "parametros": {
+    "pattern": {
+     "tipo": "enum",
+     "defecto": "auto",
+     "valores": [
+      "auto",
+      "RGGB",
+      "BGGR",
+      "GRBG",
+      "GBRG"
+     ],
+     "opcional": true
+    },
+    "method": {
+     "tipo": "enum",
+     "defecto": "auto",
+     "valores": [
+      "auto",
+      "edge",
+      "bilinear",
+      "AHD",
+      "DHT"
+     ],
+     "opcional": true
+    }
+   }
+  },
+  "export_fits": {
+   "nombre": "Export FITS",
+   "grupo": "File",
+   "parametros": {
+    "out_dir": {
+     "tipo": "str",
+     "defecto": ""
+    },
+    "overwrite": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    }
+   }
+  },
+  "extract_luminance": {
+   "nombre": "Extract Luminance",
+   "grupo": "Luminance",
+   "parametros": {
+    "mode": {
+     "tipo": "enum",
+     "defecto": "rec709",
+     "valores": [
+      "rec709",
+      "rec601",
+      "rec2020",
+      "max",
+      "snr",
+      "equal",
+      "median"
+     ],
+     "opcional": true
+    }
+   }
+  },
+  "function_bundle": {
+   "nombre": "Function Bundle",
+   "grupo": "Bundles",
+   "parametros": {
+    "bundle_name": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "name": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "steps": {
+     "tipo": "list",
+     "defecto": null,
+     "opcional": true
+    },
+    "inherit_target": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "target": {
+     "tipo": "dict",
+     "defecto": null,
+     "opcional": true
+    }
+   }
+  },
+  "geom_flip_horizontal": {
+   "nombre": "Flip Horizontal",
+   "grupo": "Geometry",
+   "parametros": {}
+  },
+  "geom_flip_vertical": {
+   "nombre": "Flip Vertical",
+   "grupo": "Geometry",
+   "parametros": {}
+  },
+  "geom_invert": {
+   "nombre": "Invert",
+   "grupo": "Geometry",
+   "parametros": {}
+  },
+  "geom_rescale": {
+   "nombre": "Rescale",
+   "grupo": "Geometry",
+   "parametros": {
+    "factor": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.05,
+     "max": 20.0,
+     "opcional": true
+    }
+   }
+  },
+  "geom_rotate_180": {
+   "nombre": "Rotate 180°",
+   "grupo": "Geometry",
+   "parametros": {}
+  },
+  "geom_rotate_clockwise": {
+   "nombre": "Rotate 90° CW",
+   "grupo": "Geometry",
+   "parametros": {}
+  },
+  "geom_rotate_counterclockwise": {
+   "nombre": "Rotate 90° CCW",
+   "grupo": "Geometry",
+   "parametros": {}
+  },
+  "ghs": {
+   "nombre": "Generalized Hyperbolic Stretch",
+   "grupo": "Stretch",
+   "parametros": {
+    "alpha": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.02,
+     "max": 10.0,
+     "opcional": true
+    },
+    "beta": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.02,
+     "max": 10.0,
+     "opcional": true
+    },
+    "gamma": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.01,
+     "max": 5.0,
+     "opcional": true
+    },
+    "pivot": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "lp": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "hp": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "channel": {
+     "tipo": "enum",
+     "defecto": "K (Brightness)",
+     "valores": [
+      "K (Brightness)",
+      "R",
+      "G",
+      "B"
+     ],
+     "opcional": true
+    }
+   }
+  },
+  "graxpert": {
+   "nombre": "GraXpert Gradient / Denoise",
+   "grupo": "Background",
+   "parametros": {
+    "op": {
+     "tipo": "enum",
+     "defecto": "background",
+     "valores": [
+      "background",
+      "denoise"
+     ],
+     "opcional": true
+    },
+    "smoothing": {
+     "tipo": "float",
+     "defecto": 0.1,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "strength": {
+     "tipo": "float",
+     "defecto": 0.5,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "ai_version": {
+     "tipo": "str",
+     "defecto": "",
+     "opcional": true
+    },
+    "batch_size": {
+     "tipo": "int",
+     "defecto": null,
+     "min": 1,
+     "max": 64,
+     "opcional": true
+    },
+    "gpu": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "exe": {
+     "tipo": "str",
+     "defecto": "",
+     "opcional": true
+    }
+   }
+  },
+  "halo_b_gon": {
+   "nombre": "Halo-B-Gon",
+   "grupo": "Stars",
+   "parametros": {
+    "reduction": {
+     "tipo": "int",
+     "defecto": 0,
+     "min": 0,
+     "max": 3,
+     "opcional": true
+    },
+    "linear": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    }
+   }
+  },
+  "linear_fit": {
+   "nombre": "Linear Fit",
+   "grupo": "Calibration",
+   "parametros": {
+    "rgb_mode_idx": {
+     "tipo": "int",
+     "defecto": 0,
+     "min": 0,
+     "max": 4,
+     "opcional": true
+    },
+    "rescale_mode_idx": {
+     "tipo": "int",
+     "defecto": 1,
+     "min": 0,
+     "max": 2,
+     "opcional": true
+    }
+   }
+  },
+  "morphology": {
+   "nombre": "Morphology",
+   "grupo": "Masks & Morphology",
+   "parametros": {
+    "operation": {
+     "tipo": "enum",
+     "defecto": "erosion",
+     "valores": [
+      "erosion",
+      "dilation",
+      "opening",
+      "closing"
+     ],
+     "opcional": true
+    },
+    "kernel": {
+     "tipo": "int",
+     "defecto": 3,
+     "min": 1,
+     "max": 31,
+     "opcional": true
+    },
+    "iterations": {
+     "tipo": "int",
+     "defecto": 1,
+     "min": 1,
+     "max": 10,
+     "opcional": true
+    }
+   }
+  },
+  "nbextract": {
+   "nombre": "Narrowband Channel Extractor (NBExtract)",
+   "grupo": "Narrowband",
+   "parametros": {
+    "preset": {
+     "tipo": "enum",
+     "defecto": "Ha / OIII",
+     "valores": [
+      "Ha / OIII",
+      "SII / OIII",
+      "SII / Hβ",
+      "Custom"
+     ],
+     "opcional": true
+    },
+    "line1_name": {
+     "tipo": "str",
+     "defecto": "Line1",
+     "opcional": true
+    },
+    "line2_name": {
+     "tipo": "str",
+     "defecto": "Line2",
+     "opcional": true
+    },
+    "center1_nm": {
+     "tipo": "float",
+     "defecto": null,
+     "min": 350.0,
+     "max": 1000.0,
+     "opcional": true
+    },
+    "center2_nm": {
+     "tipo": "float",
+     "defecto": null,
+     "min": 350.0,
+     "max": 1000.0,
+     "opcional": true
+    },
+    "bw1_nm": {
+     "tipo": "float",
+     "defecto": null,
+     "min": 0.1,
+     "max": 60.0,
+     "opcional": true
+    },
+    "bw2_nm": {
+     "tipo": "float",
+     "defecto": null,
+     "min": 0.1,
+     "max": 60.0,
+     "opcional": true
+    },
+    "max_cal_stars": {
+     "tipo": "int",
+     "defecto": 300,
+     "min": 6,
+     "max": 2000,
+     "opcional": true
+    },
+    "sep_sigma": {
+     "tipo": "float",
+     "defecto": 5.0,
+     "min": 0.5,
+     "max": 50.0,
+     "opcional": true
+    },
+    "stretch": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "q1": {
+     "tipo": "float",
+     "defecto": null,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "q2": {
+     "tipo": "float",
+     "defecto": null,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "allow_fallback": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    }
+   }
+  },
+  "plate_solve": {
+   "nombre": "Plate Solver",
+   "grupo": "Star",
+   "parametros": {
+    "seed_mode": {
+     "tipo": "enum",
+     "defecto": "auto",
+     "valores": [
+      "auto",
+      "manual",
+      "none"
+     ],
+     "opcional": true
+    },
+    "ra": {
+     "tipo": "str",
+     "defecto": "",
+     "opcional": true
+    },
+    "ra_deg": {
+     "tipo": "float",
+     "defecto": null,
+     "opcional": true
+    },
+    "ra_hours": {
+     "tipo": "float",
+     "defecto": null,
+     "opcional": true
+    },
+    "dec": {
+     "tipo": "str",
+     "defecto": "",
+     "opcional": true
+    },
+    "dec_deg": {
+     "tipo": "float",
+     "defecto": null,
+     "opcional": true
+    },
+    "scale": {
+     "tipo": "float",
+     "defecto": null,
+     "opcional": true
+    },
+    "radius_mode": {
+     "tipo": "enum",
+     "defecto": "auto",
+     "valores": [
+      "auto",
+      "value"
+     ],
+     "opcional": true
+    },
+    "radius_value": {
+     "tipo": "float",
+     "defecto": 5.0,
+     "opcional": true
+    },
+    "fov_mode": {
+     "tipo": "enum",
+     "defecto": "compute",
+     "valores": [
+      "compute",
+      "auto",
+      "value"
+     ],
+     "opcional": true
+    },
+    "fov_value": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "opcional": true
+    },
+    "solver": {
+     "tipo": "enum",
+     "defecto": "both",
+     "valores": [
+      "both",
+      "gaia_only",
+      "astap_only",
+      "astrometry_only"
+     ],
+     "opcional": true
+    }
+   }
+  },
+  "recombine_luminance": {
+   "nombre": "Recombine Luminance",
+   "grupo": "Luminance",
+   "parametros": {
+    "source_title": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "source_doc_ptr": {
+     "tipo": "int",
+     "defecto": null,
+     "opcional": true
+    },
+    "method": {
+     "tipo": "str",
+     "defecto": "rec709",
+     "opcional": true
+    },
+    "weights": {
+     "tipo": "dict",
+     "defecto": null,
+     "opcional": true
+    },
+    "blend": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "soft_knee": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "pedestal": {
+     "tipo": "float",
+     "defecto": 0.05,
+     "min": 0.0,
+     "max": 0.5,
+     "opcional": true
+    },
+    "saturation_boost": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": -1.0,
+     "max": 3.0,
+     "opcional": true
+    },
+    "chrominance_nr_sigma": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 20.0,
+     "opcional": true
+    }
+   }
+  },
+  "remove_green": {
+   "nombre": "Remove Green (SCNR)",
+   "grupo": "Color",
+   "parametros": {
+    "amount": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "mode": {
+     "tipo": "enum",
+     "defecto": "avg",
+     "valores": [
+      "avg",
+      "max",
+      "min"
+     ],
+     "opcional": true
+    },
+    "preserve_lightness": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    }
+   }
+  },
+  "remove_stars": {
+   "nombre": "Remove Stars",
+   "grupo": "Star Tools",
+   "parametros": {
+    "tool": {
+     "tipo": "enum",
+     "defecto": "starnet",
+     "valores": [
+      "starnet",
+      "darkstar"
+     ],
+     "opcional": true
+    },
+    "linear": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "starnet_exe": {
+     "tipo": "path",
+     "defecto": "",
+     "opcional": true
+    },
+    "disable_gpu": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "mode": {
+     "tipo": "enum",
+     "defecto": "unscreen",
+     "valores": [
+      "unscreen",
+      "additive"
+     ],
+     "opcional": true
+    },
+    "show_extracted_stars": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "stride": {
+     "tipo": "int",
+     "defecto": 512,
+     "min": 64,
+     "max": 1024,
+     "opcional": true
+    },
+    "darkstar_exe": {
+     "tipo": "path",
+     "defecto": "",
+     "opcional": true
+    }
+   }
+  },
+  "sfcc": {
+   "nombre": "Spectrophotometric Flux Color Calibration (SPCC)",
+   "grupo": "Color",
+   "parametros": {
+    "white_reference": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "sensor": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "r_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "g_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "b_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "lp_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "lp_filter2": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "neutralize": {
+     "tipo": "bool",
+     "defecto": null,
+     "opcional": true
+    },
+    "auto_sigma": {
+     "tipo": "bool",
+     "defecto": null,
+     "opcional": true
+    },
+    "sep_sigma": {
+     "tipo": "int",
+     "defecto": null,
+     "min": 2,
+     "max": 100,
+     "opcional": true
+    }
+   }
+  },
+  "srgc": {
+   "nombre": "Survey Reference Gradient Correction",
+   "grupo": "Background",
+   "parametros": {
+    "survey": {
+     "tipo": "str",
+     "defecto": "NSNS visual continuum (north) — mono",
+     "opcional": true
+    },
+    "work_long_side": {
+     "tipo": "int",
+     "defecto": 1024,
+     "min": 256,
+     "max": 4096,
+     "opcional": true
+    },
+    "degree": {
+     "tipo": "int",
+     "defecto": 1,
+     "min": 0,
+     "max": 4,
+     "opcional": true
+    },
+    "rbf": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "samples": {
+     "tipo": "int",
+     "defecto": 200,
+     "min": 20,
+     "max": 4000,
+     "opcional": true
+    },
+    "patch": {
+     "tipo": "int",
+     "defecto": 15,
+     "min": 5,
+     "max": 151,
+     "opcional": true
+    },
+    "exclude": {
+     "tipo": "int",
+     "defecto": 50,
+     "min": 0,
+     "max": 95,
+     "opcional": true
+    },
+    "protect_k": {
+     "tipo": "float",
+     "defecto": 3.0,
+     "min": 0.5,
+     "max": 20.0,
+     "opcional": true
+    },
+    "strength": {
+     "tipo": "int",
+     "defecto": 100,
+     "min": 0,
+     "max": 150,
+     "opcional": true
+    }
+   }
+  },
+  "sssc": {
+   "nombre": "Spectrophotometric Standard Star Calibration (SSSC)",
+   "grupo": "Color",
+   "parametros": {
+    "white_reference": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "r_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "g_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "b_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "lp_filter": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "lp_filter2": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "neutralize": {
+     "tipo": "bool",
+     "defecto": null,
+     "opcional": true
+    },
+    "auto_sigma": {
+     "tipo": "bool",
+     "defecto": null,
+     "opcional": true
+    },
+    "sep_sigma": {
+     "tipo": "int",
+     "defecto": null,
+     "min": 2,
+     "max": 100,
+     "opcional": true
+    },
+    "camera_label": {
+     "tipo": "str",
+     "defecto": null,
+     "opcional": true
+    },
+    "n_ctrl": {
+     "tipo": "int",
+     "defecto": null,
+     "min": 4,
+     "max": 24,
+     "opcional": true
+    },
+    "max_stars": {
+     "tipo": "int",
+     "defecto": null,
+     "min": 100,
+     "max": 2000,
+     "opcional": true
+    }
+   }
+  },
+  "star_stretch": {
+   "nombre": "Star Stretch",
+   "grupo": "Stretch",
+   "parametros": {
+    "stretch_factor": {
+     "tipo": "float",
+     "defecto": 5.0,
+     "min": 0.0,
+     "max": 8.0,
+     "opcional": true
+    },
+    "color_boost": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 2.0,
+     "opcional": true
+    },
+    "scnr_green": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    }
+   }
+  },
+  "stat_stretch": {
+   "nombre": "Statistical Stretch",
+   "grupo": "Stretch",
+   "parametros": {
+    "target_median": {
+     "tipo": "float",
+     "defecto": 0.25,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "linked": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "normalize": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "apply_curves": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "curves_boost": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    }
+   }
+  },
+  "syqon_prism": {
+   "nombre": "SyQon Prism",
+   "grupo": "AI",
+   "parametros": {
+    "model_kind": {
+     "tipo": "enum",
+     "defecto": "prism_mini",
+     "valores": [
+      "prism_mini",
+      "prism_deep"
+     ],
+     "opcional": true
+    },
+    "tile_size": {
+     "tipo": "int",
+     "defecto": 512,
+     "min": 128,
+     "max": 2048,
+     "opcional": true
+    },
+    "overlap": {
+     "tipo": "int",
+     "defecto": 64,
+     "min": 0,
+     "max": 1024,
+     "opcional": true
+    },
+    "pad": {
+     "tipo": "int",
+     "defecto": 96,
+     "min": 0,
+     "max": 2048,
+     "opcional": true
+    },
+    "strength": {
+     "tipo": "float",
+     "defecto": 0.85,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "use_mtf": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "mtf_target_median": {
+     "tipo": "float",
+     "defecto": 0.1,
+     "min": 0.01,
+     "max": 0.5,
+     "opcional": true
+    },
+    "use_amp": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    }
+   }
+  },
+  "syqon_starless": {
+   "nombre": "SyQon Starless",
+   "grupo": "Star Tools",
+   "parametros": {
+    "starless_model_kind": {
+     "tipo": "enum",
+     "defecto": "nadir",
+     "valores": [
+      "nadir"
+     ],
+     "opcional": true
+    },
+    "starless_tile_size": {
+     "tipo": "int",
+     "defecto": 512,
+     "min": 128,
+     "max": 2048,
+     "opcional": true
+    },
+    "starless_overlap": {
+     "tipo": "int",
+     "defecto": 64,
+     "min": 0,
+     "max": 1024,
+     "opcional": true
+    },
+    "starless_make_stars": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "starless_pad_edges": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "starless_pad_pixels": {
+     "tipo": "int",
+     "defecto": 128,
+     "min": 0,
+     "max": 2048,
+     "opcional": true
+    },
+    "starless_stars_extract": {
+     "tipo": "enum",
+     "defecto": "subtract",
+     "valores": [
+      "subtract",
+      "unscreen",
+      "additive"
+     ],
+     "opcional": true
+    }
+   }
+  },
+  "wavescale_dark_enhance": {
+   "nombre": "WaveScale Dark Enhance",
+   "grupo": "Contrast",
+   "parametros": {
+    "n_scales": {
+     "tipo": "int",
+     "defecto": 6,
+     "min": 2,
+     "max": 10,
+     "opcional": true
+    },
+    "boost_factor": {
+     "tipo": "float",
+     "defecto": 5.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "mask_gamma": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "iterations": {
+     "tipo": "int",
+     "defecto": 2,
+     "min": 1,
+     "max": 10,
+     "opcional": true
+    },
+    "amount": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    }
+   }
+  },
+  "wavescale_hdr": {
+   "nombre": "WaveScale HDR",
+   "grupo": "Contrast",
+   "parametros": {
+    "n_scales": {
+     "tipo": "int",
+     "defecto": 5,
+     "min": 2,
+     "max": 10,
+     "opcional": true
+    },
+    "compression_factor": {
+     "tipo": "float",
+     "defecto": 1.5,
+     "min": 0.1,
+     "max": 5.0,
+     "opcional": true
+    },
+    "mask_gamma": {
+     "tipo": "float",
+     "defecto": 5.0,
+     "min": 0.1,
+     "max": 10.0,
+     "opcional": true
+    },
+    "amount": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    }
+   }
+  },
+  "white_balance": {
+   "nombre": "White Balance",
+   "grupo": "Color",
+   "parametros": {
+    "mode": {
+     "tipo": "enum",
+     "defecto": "star",
+     "valores": [
+      "star",
+      "auto",
+      "manual"
+     ],
+     "opcional": true
+    },
+    "threshold": {
+     "tipo": "float",
+     "defecto": 50.0,
+     "min": 1.0,
+     "max": 200.0,
+     "opcional": true
+    },
+    "auto_sigma": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "auto_sigma_min_stars": {
+     "tipo": "int",
+     "defecto": 1200,
+     "min": 1,
+     "opcional": true
+    },
+    "use_color_matrix": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
+    },
+    "matrix_strength": {
+     "tipo": "float",
+     "defecto": 0.7,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "r_gain": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.5,
+     "max": 2.0,
+     "opcional": true
+    },
+    "g_gain": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.5,
+     "max": 2.0,
+     "opcional": true
+    },
+    "b_gain": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.5,
+     "max": 2.0,
+     "opcional": true
+    }
+   }
+  }
+ }
+}

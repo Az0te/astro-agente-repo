@@ -29,9 +29,10 @@ if str(CARPETA_H) not in sys.path:
 
 import herramientas as H  # noqa: E402  (después de ajustar sys.path)
 
-DATOS = Path.home() / ".setiastropilot"
+DATOS = Path(os.environ.get("SETIASTROPILOT_DATOS") or Path.home() / ".setiastropilot")   # otra en las pruebas
 PUERTO = int(os.environ.get("SETIASTROPILOT_PUERTO", "48733"))
 HIST_MAX = 50
+AJUSTES = DATOS / "puente_ajustes.json"     # {"pedir_permiso": true} (o SETIASTROPILOT_PEDIR_PERMISO=1)
 ATRIBUTO_APP = "_setiastropilot_puente"     # el puente vivo se guarda en la ventana principal de SASpro
 
 
@@ -147,6 +148,65 @@ def _filtrar_args(fn, args):
     return buenos, [f"parámetro '{k}' ignorado (esta herramienta no lo usa)" for k in ignorados]
 
 
+# --- Modo «pedir permiso» (14 dic 2026) ------------------------------------------------------------------------------
+# Desactivado por defecto. Con SETIASTROPILOT_PEDIR_PERMISO=1 (en el entorno de SASpro) o "pedir_permiso": true en
+# ~/.setiastropilot/puente_ajustes.json, antes de cada herramienta que cambia la imagen (nivel "vista" del manifiesto)
+# SASpro enseña un cuadro con la vista, la herramienta, los argumentos y el motivo, con Apply y Skip (Skip por defecto).
+# Vale para el MCP y para el chat (los dos llegan por aquí). El modelo no puede apagarlo: no hay herramienta para eso.
+
+def pedir_permiso_activo():
+    if os.environ.get("SETIASTROPILOT_PEDIR_PERMISO", "").strip().lower() in ("1", "true", "si", "sí", "yes"):
+        return True
+    try:
+        return bool(json.loads(AJUSTES.read_text(encoding="utf-8")).get("pedir_permiso", False))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+_NIVELES = {"sello": None, "niveles": {}}
+
+
+def niveles_manifiesto():
+    """{herramienta: nivel} del manifiesto; se relee si el fichero cambia."""
+    f = CARPETA_H / "manifiesto.json"
+    try:
+        sello = f.stat().st_mtime
+        if sello != _NIVELES["sello"]:
+            m = json.loads(f.read_text(encoding="utf-8"))
+            _NIVELES.update(sello=sello, niveles={x["nombre"]: x.get("nivel") for x in m.get("funciones", [])})
+    except (OSError, ValueError, KeyError):
+        pass
+    return _NIVELES["niveles"]
+
+
+def texto_permiso(nombre, args, vista, motivo):
+    """Texto plano del cuadro de permiso (sin HTML: QMessageBox lo pinta tal cual)."""
+    a = json.dumps(args or {}, ensure_ascii=False, default=a_json, indent=1)
+    if len(a) > 1200:
+        a = a[:1200] + "…"
+    return (f"SetiAstroPilot va a cambiar la imagen.\n\nVista: {vista or '(la activa)'}\nHerramienta: {nombre}\n"
+            f"Argumentos:\n{a}\n\nMotivo: {motivo or '(el modelo no ha dado motivo)'}\n\n"
+            "Apply la ejecuta; Skip (por defecto) no la ejecuta y se lo dice al modelo.")
+
+
+def preguntar_qt(ctx, titulo, texto):
+    """QMessageBox modal en el hilo de Qt. True = Apply. Skip es el botón por defecto y el de Escape."""
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QMessageBox
+    padre = getattr(ctx, "app", None)
+    caja = QMessageBox(padre)
+    caja.setWindowTitle(titulo)
+    caja.setIcon(QMessageBox.Icon.Question)
+    caja.setTextFormat(Qt.TextFormat.PlainText)
+    caja.setText(texto)
+    aplicar = caja.addButton("Apply", QMessageBox.ButtonRole.AcceptRole)
+    saltar = caja.addButton("Skip", QMessageBox.ButtonRole.RejectRole)
+    caja.setDefaultButton(saltar)
+    caja.setEscapeButton(saltar)
+    caja.exec()
+    return caja.clickedButton() is aplicar
+
+
 def _sello_herramientas():
     try:
         return max(f.stat().st_mtime for f in list(CARPETA_H.glob("*.py")) + [CARPETA_H / "manifiesto.json"]
@@ -171,6 +231,7 @@ class Puente:
         self.trazas = _registro_local("SASpro", "setiastropilot", AQUI.parent)
         self.srv = None
         self.timer = None
+        self.preguntar = preguntar_qt     # el puente falso de las pruebas lo cambia (no hay Qt)
 
     # --- registro en la consola de SASpro ---
     def log(self, msg):
@@ -291,12 +352,20 @@ class Puente:
             fn = self.H.LISTA.get(t.nombre)
             if fn is None:
                 raise ValueError(f"Herramienta no permitida: {t.nombre}")
+            # «motivo» no es un parámetro de ninguna herramienta: lo añade el MCP en modo pedir permiso.
+            motivo = t.args.pop("motivo", None) if isinstance(t.args, dict) else None
             self.log(f"{t.nombre} {json.dumps(t.args, ensure_ascii=False, default=a_json)[:300]}")
-            args, ignorados = _filtrar_args(fn, t.args)
-            r = fn(self.ctx, **args)
-            if ignorados and isinstance(r, dict):
-                r["parametros_ignorados"] = ignorados
-            t.respuesta = {"estado": "ok", "resultado": r}
+            if not self._permitido(t, motivo):
+                t.respuesta = {"estado": "error", "error": (
+                    f"El usuario ha pulsado Skip en SASpro: {t.nombre} NO se ha ejecutado (modo pedir permiso). "
+                    "No la repitas igual: pregunta al usuario o propón otra cosa.")}
+                self.log(f"{t.nombre}: omitida por el usuario (Skip).")
+            else:
+                args, ignorados = _filtrar_args(fn, t.args)
+                r = fn(self.ctx, **args)
+                if ignorados and isinstance(r, dict):
+                    r["parametros_ignorados"] = ignorados
+                t.respuesta = {"estado": "ok", "resultado": r}
         except TypeError as e:
             t.respuesta = {"estado": "error", "error": f"Parámetros no válidos para {t.nombre}: {e}"}
             self.log(f"{t.nombre}: {e}")
@@ -309,6 +378,8 @@ class Puente:
         finally:
             self.actual = None
         t.respuesta.update(herramienta=t.nombre, duracion_ms=int((time.time() - t.inicio) * 1000))
+        if getattr(t, "permiso", None):
+            t.respuesta["permiso"] = t.permiso
         self.historial.append({"hora": time.strftime("%H:%M:%S", time.localtime(t.inicio)), "herramienta": t.nombre,
                                "args": _resumen(t.args, 300), "estado": t.respuesta.get("estado"),
                                "duracion_s": round(t.respuesta["duracion_ms"] / 1000, 1),
@@ -319,6 +390,25 @@ class Puente:
             self.log(self.trazas.aviso)
             self.trazas.aviso = None
         t.hecho.set()
+
+    def _permitido(self, t, motivo):
+        """Modo pedir permiso: True si se puede ejecutar (modo apagado, herramienta que no cambia la imagen o Apply)."""
+        if not pedir_permiso_activo() or niveles_manifiesto().get(t.nombre) != "vista":
+            return True
+        vista = (t.args or {}).get("vista") if isinstance(t.args, dict) else None
+        if not vista:
+            try:
+                d = self.H._activo(self.ctx)
+                vista = self.H._nombre(self.H._base(d)) if d is not None else None
+            except Exception:
+                vista = None
+        try:
+            ok = bool(self.preguntar(self.ctx, "SetiAstroPilot: ¿aplicar?", texto_permiso(t.nombre, t.args, vista, motivo)))
+        except Exception as e:                       # sin cuadro no se ejecuta nada: es un modo de seguridad
+            self.log(f"No he podido enseñar el cuadro de permiso ({type(e).__name__}: {e}): {t.nombre} no se ejecuta.")
+            return False
+        t.permiso = "apply" if ok else "skip"       # va en la respuesta (registrar() no admite claves nuevas)
+        return ok
 
     # --- arranque y parada ---
     def arrancar(self, temporizador=True):
@@ -333,7 +423,8 @@ class Puente:
             self.timer.setInterval(50)
             self.timer.timeout.connect(self._tic)
             self.timer.start()
-        self.log(f"{VERSION} escuchando en 127.0.0.1:{PUERTO}. Herramientas: {len(self.H.LISTA)}.")
+        self.log(f"{VERSION} escuchando en 127.0.0.1:{PUERTO}. Herramientas: {len(self.H.LISTA)}."
+                 + (" Modo pedir permiso: activado." if pedir_permiso_activo() else ""))
 
     def detener(self):
         self.parar.set()
@@ -372,8 +463,9 @@ class Puente:
         srv.server_close()
 
 
-def arrancar(ctx):
-    """Lo llama el lanzador desde el menú Scripts de SASpro. Vuelve enseguida: el puente sigue vivo con SASpro."""
+def arrancar(ctx, chat=True):
+    """Lo llama el lanzador desde el menú Scripts de SASpro. Vuelve enseguida: el puente sigue vivo con SASpro.
+    chat=False (arranque automático desde el MCP, arranque_mcp.py): sin la ventana del chat."""
     app = ctx.app
     viejo = getattr(app, ATRIBUTO_APP, None)
     if viejo is not None:
@@ -390,7 +482,8 @@ def arrancar(ctx):
         ctx.log(f"[SetiAstroPilot] El puerto {PUERTO} está ocupado ({e}). ¿Hay otro SASpro con el puente abierto?")
         raise RuntimeError(f"SetiAstroPilot: el puerto {PUERTO} está ocupado ({e}).")
     setattr(app, ATRIBUTO_APP, p)
-    abrir_chat(ctx)
+    if chat:
+        abrir_chat(ctx)
     return p
 
 

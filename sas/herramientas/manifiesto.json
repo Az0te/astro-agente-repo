@@ -421,13 +421,60 @@
    "nombre": "ayudaProceso",
    "fichero": "herramientas.py",
    "nivel": "lectura",
-   "timeout_s": 15,
-   "descripcion": "Sin proceso: lista los procesos permitidos (nombre, grupo, si sirven en lineal/no lineal/mono). Con proceso: sus claves de preset con tipo, valor por defecto, mínimo, máximo y valores admitidos.",
+   "timeout_s": 20,
+   "descripcion": "Sin proceso: lista los procesos permitidos (nombre, grupo, si sirven en lineal/no lineal/mono). Con proceso: sus claves de preset con tipo, valor por defecto, mínimo, máximo y valores admitidos, y si procesoSAS lo admite (permitido). Con explicar=true añade la página de la documentación oficial instalada con SASpro (título, resumen, secciones y texto recortado) y nuestra ficha didáctica si la hay (qué es, en qué estado se usa, valores de partida, qué vigilar); con explicar vale también para herramientas que no son comandos (multiscale_decomp, texture_clarity, clahe, selective_color, frequency_separation…). Sólo lee.",
    "params": {
     "type": "object",
     "properties": {
      "proceso": {
-      "type": "string"
+      "type": "string",
+      "description": "Id del comando (abe, stat_stretch…) o de la página de la documentación (multiscale_decomp, clahe…)."
+     },
+     "explicar": {
+      "type": "boolean",
+      "description": "Añade la documentación oficial resumida y nuestra ficha. Por defecto false."
+     },
+     "max_car": {
+      "type": "number",
+      "description": "Caracteres máximos del texto de la documentación (3000 por defecto)."
+     }
+    }
+   },
+   "resumen": "Procesos permitidos o parámetros de uno; explicar=true añade la documentación de SASpro y nuestra ficha."
+  },
+  {
+   "nombre": "listarComandos",
+   "fichero": "comandos.py",
+   "nivel": "lectura",
+   "timeout_s": 20,
+   "descripcion": "Todos los comandos del registro de la SASpro abierta (COMMAND_REGISTRY), no sólo los de procesoSAS: id, nombre, grupo, en qué sirve (mono, rgb, lineal, no lineal) y permitido (si procesoSAS lo admite). detalle=true da los parámetros (tipo, defecto, mín., máx., valores), si tiene modo sin ventana y alias. Filtros: grupo, buscar (texto en id/nombre/notas), solo_permitidos. comparar=true lo coteja con la foto guardada (comandos_saspro.json): comandos nuevos y quitados, parámetros nuevos, quitados o cambiados, procesos de la lista blanca que esta SASpro ya no tiene y comandos citados en el manifiesto que no existen; úsalo tras actualizar SASpro. guardar_referencia=true guarda la foto actual (escribe sólo comandos_saspro.json en el repo). No ejecuta ningún comando.",
+   "resumen": "Todos los comandos de SASpro con sus parámetros y si procesoSAS los admite; comparar=true ve cambios de versión.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "grupo": {
+      "type": "string",
+      "description": "Sólo los de este grupo (texto contenido, sin mayúsculas)."
+     },
+     "buscar": {
+      "type": "string",
+      "description": "Texto a buscar en id, nombre o notas."
+     },
+     "solo_permitidos": {
+      "type": "boolean",
+      "description": "Sólo los que admite procesoSAS."
+     },
+     "detalle": {
+      "type": "boolean",
+      "description": "Con los parámetros de cada comando."
+     },
+     "comparar": {
+      "type": "boolean",
+      "description": "Cotejar con la referencia guardada (cambios entre versiones de SASpro)."
+     },
+     "guardar_referencia": {
+      "type": "boolean",
+      "description": "Guardar la foto actual como referencia."
      }
     }
    }
@@ -1447,7 +1494,7 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/05-boost.md",
-   "descripcion": "Contraste local (no lineal, después del núcleo y antes de saturar): compara CLAHE (25 % y 50 % del detalle de escalas medias, sin levantar el fondo; y con zona fija de 128, 180 o 256 px + croma repuesto: clahe_128, clahe_180, clahe_256, clahe_180_sin_croma), realce por ondículas de las escalas 2–4, máscara de enfoque y escala grande (propios), y Texture Clarity (claridad 0,25 y 0,5) y la descomposición multiescala de SASpro; mide el contraste local en el objeto, el ruido del cielo (≤ ×1,25; ×1,10 en galaxias), la dominante y los recortes, y recomienda el de más contraste por ruido añadido. La vista NO cambia (aplicarCandidato). Acepta mascara (vista o {tipo, …}) para comparar el efecto solo donde la máscara es blanca.",
+   "descripcion": "Contraste local (no lineal, después del núcleo y antes de saturar): compara CLAHE (25 % y 50 % del detalle de escalas medias, sin levantar el fondo; y con zona fija de 128, 180 o 256 px + croma repuesto: clahe_128, clahe_180, clahe_256, clahe_180_sin_croma), realce por ondículas de las escalas 2–4, máscara de enfoque y escala grande (propios), Texture Clarity (claridad 0,25 y 0,5), la descomposición multiescala de SASpro (capas 2–4 × 1,2–1,25) y dos al estilo MLT/MMT de PixInsight con estrellas protegidas (mlt_suave: capas 1–5 × 0,6/0,85/1,25/1,25/1,1; mlt_fuerte: × 0,6/0,85/1,6/1,6/1,3; textura suave con contraste); mide el contraste local en el objeto (y estructura_ganada_pct, el mismo sin grano: la medida justa para los mlt_, que bajan el grano y por eso pierden en contraste_ganado_pct), el ruido del cielo (≤ ×1,25; ×1,10 en galaxias), la dominante y los recortes, y recomienda el de más contraste por ruido añadido. La vista NO cambia (aplicarCandidato). Acepta mascara (vista o {tipo, …}) para comparar el efecto solo donde la máscara es blanca.",
    "resumen": "Contraste local: compara CLAHE, ondículas, enfoque, Texture Clarity y multiescala; no cambia la vista.",
    "params": {
     "type": "object",
@@ -1507,6 +1554,76 @@
        "type": "number"
       },
       "description": "Factores extra del realce de escala grande 16–256 px (p. ej. [1.25, 1.8]); 1,5 y 2 ya son grande_suave y grande_fuerte."
+     }
+    }
+   }
+  },
+  {
+   "nombre": "verCapas",
+   "fichero": "capas.py",
+   "nivel": "lectura",
+   "timeout_s": 300,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "Descompone la luminancia en n capas de detalle (pirámide gaussiana de SASpro, σ base 1: capa 1 ≈ 1–2 px, 2 ≈ 2–4 px, 3 ≈ 4–8 px, 4 ≈ 8–16 px, 5 ≈ 16–32 px; con sigma=2 el doble) y el residuo, y mide cada capa: tamaño de estructura, energía, energía en el objeto y en el cielo, ruido estimado, parte de la energía en estrellas y qué contiene (ruido, estrellas, filamentos, estructuras medias, nebulosa grande). Devuelve una lámina JPG (recorte central al 100 % de cada capa, el residuo y el original). Sirve para explicar al usuario qué es «la capa 3» y para elegir las ganancias de multiescala. No cambia la vista.",
+   "resumen": "Lámina y medidas de cada capa de escala (qué es ruido, estrellas, filamentos); no cambia la vista.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "vista": {
+      "type": "string",
+      "description": "Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa."
+     },
+     "n": {
+      "type": "number",
+      "description": "Capas de detalle (1–8, 5 por defecto)."
+     },
+     "sigma": {
+      "type": "number",
+      "description": "σ base de la pirámide en px (1 por defecto)."
+     },
+     "lado": {
+      "type": "number",
+      "description": "Lado del recorte de cada tesela (420 px por defecto)."
+     }
+    }
+   }
+  },
+  {
+   "nombre": "multiescala",
+   "fichero": "capas.py",
+   "nivel": "vista",
+   "timeout_s": 600,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "Realce por capas de escala (no lineal, sobre la imagen estirada, mejor la starless), con un paso de deshacer: capa k × ganancias[k] (1 = igual; < 1 suaviza, p. ej. 0,6 en la capa 1 baja el grano; > 1 realza, p. ej. 1,25 en las capas 3–4 da relieve a filamentos y nudos). suavizado[k] 0–1 recorta antes los coeficientes por debajo de suavizado·3σ del ruido de esa capa (quita grano sin difuminar bordes; 0,3–0,5 en las capas 1–2). proteger_estrellas (por defecto sí) deja las estrellas como estaban (máscara crecida 2 px y difuminada) para no crear anillos. Por defecto el estilo MLT suave de PixInsight: [0,6, 0,85, 1,25, 1,25, 1,1]; en LBN 788 (starless estirada) [0,6, 0,85, 1,6, 1,6, 1,3] dio +35 % de estructura sin grano con el ruido × 0,64 (la suave +12 %). Mejor compararlo antes en contrasteCandidatos (mlt_suave, mlt_fuerte). Devuelve contraste ganado en el objeto, estructura ganada sin grano, ruido del cielo después/antes y recortes.",
+   "resumen": "Ganancias por capa de escala (estilo MLT) con estrellas protegidas; cambia la vista (deshacer).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "vista": {
+      "type": "string",
+      "description": "Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa."
+     },
+     "ganancias": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Una por capa, de la más fina a la más gruesa (0–3). Por defecto [0.6, 0.85, 1.25, 1.25, 1.1]."
+     },
+     "suavizado": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "description": "Una por capa, 0–1 (0 = nada). Por defecto todo 0."
+     },
+     "proteger_estrellas": {
+      "type": "boolean",
+      "description": "Estrellas sin tocar (por defecto true)."
+     },
+     "sigma": {
+      "type": "number",
+      "description": "σ base de la pirámide en px (1 por defecto)."
      }
     }
    }

@@ -17045,7 +17045,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { dirname, join, resolve, relative, sep } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 var VERSION = "0.1.0";
 var AQUI = dirname(fileURLToPath(import.meta.url));
@@ -17057,6 +17057,17 @@ var DATOS = process.env.SETIASTROPILOT_DATOS ?? join(homedir(), ".setiastropilot
 var ESPERA_MAX_S = Number(process.env.SETIASTROPILOT_ESPERA_S ?? 45);
 var COMPACTO = /^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_COMPACTO ?? "");
 var FASE = (process.env.SETIASTROPILOT_FASE ?? "").trim().toLowerCase();
+var AUTOARRANQUE = !/^(0|false|no)$/i.test(process.env.SETIASTROPILOT_AUTOARRANQUE ?? "");
+var SCRIPT_ARRANQUE = process.env.SETIASTROPILOT_ARRANQUE_SCRIPT ?? join(SAS_DIR, "puente", "arranque_mcp.py");
+var ARRANQUE_ESPERA_S = Number(process.env.SETIASTROPILOT_ARRANQUE_ESPERA_S ?? 10);
+function pedirPermiso() {
+  if (/^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_PEDIR_PERMISO ?? "")) return true;
+  try {
+    return Boolean(JSON.parse(readFileSync(join(DATOS, "puente_ajustes.json"), "utf-8")).pedir_permiso);
+  } catch {
+    return false;
+  }
+}
 function leerManifiesto() {
   const m = JSON.parse(readFileSync(MANIFIESTO, "utf-8"));
   return m.funciones.filter((f) => f.nivel !== "libre");
@@ -17070,6 +17081,7 @@ function conexion() {
   const pj = join(DATOS, "puente.json");
   if (!existsSync(pj))
     throw new Error("El puente de SASpro no est\xE1 abierto. En SASpro: Flujos de trabajo > Scripts > AstroPilot > SetiAstroPilot (puente MCP) y repite.");
+  if (!existsSync(join(DATOS, "token"))) throw new Error(`Falta ${join(DATOS, "token")}: vuelve a lanzar el puente en SASpro.`);
   const { puerto } = JSON.parse(readFileSync(pj, "utf-8"));
   const token = readFileSync(join(DATOS, "token"), "utf-8").trim();
   return { puerto: Number(puerto), token };
@@ -17080,7 +17092,7 @@ function pedir(herramienta, args, id = randomUUID()) {
     try {
       c = conexion();
     } catch (e) {
-      return res({ id, estado: "error", error: e.message });
+      return res({ id, estado: "error", error: e.message, sinPuente: true });
     }
     const s = createConnection({ host: "127.0.0.1", port: c.puerto });
     let buf = "";
@@ -17105,9 +17117,136 @@ function pedir(herramienta, args, id = randomUUID()) {
         }
       }
     });
-    s.on("error", (e) => fin({ id, estado: "error", error: e.code === "ECONNREFUSED" ? `No hay puente escuchando en el puerto ${c.puerto}. \xBFSe cerr\xF3 SASpro? \xC1brelo y vuelve a lanzar el script SetiAstroPilot.` : `Error de conexi\xF3n con el puente: ${e.message}` }));
+    s.on("error", (e) => fin(e.code === "ECONNREFUSED" ? {
+      id,
+      estado: "error",
+      sinPuente: true,
+      error: `No hay puente escuchando en el puerto ${c.puerto}. \xBFSe cerr\xF3 SASpro? \xC1brelo y vuelve a lanzar el script SetiAstroPilot.`
+    } : { id, estado: "error", error: `Error de conexi\xF3n con el puente: ${e.message}` }));
     s.on("close", () => fin({ id, estado: "error", error: "El puente cerr\xF3 la conexi\xF3n sin responder." }));
   });
+}
+var limpio = (x) => [...x].filter((ch) => /[\p{L}\p{N}_-]/u.test(ch)).join("");
+function nombreCanal() {
+  let u = process.env.LOGNAME || process.env.USER || process.env.LNAME || process.env.USERNAME || "";
+  if (!u) {
+    try {
+      u = userInfo().username;
+    } catch {
+      u = "";
+    }
+  }
+  const grupo = limpio((process.env.SASPRO_INSTANCE ?? "").trim()) || "shared";
+  return `SASpro-v3-${limpio(u) || "user"}-${grupo}`;
+}
+function rutasCanal() {
+  if (process.env.SETIASTROPILOT_CANAL) return [process.env.SETIASTROPILOT_CANAL];
+  const nombre = nombreCanal();
+  if (process.platform !== "win32") return [join(tmpdir(), nombre)];
+  const rutas = [`\\\\.\\pipe\\${nombre}`];
+  try {
+    for (const n of readdirSync("\\\\.\\pipe\\"))
+      if (/^SASpro-v3-/.test(n) && n !== nombre) rutas.push(`\\\\.\\pipe\\${n}`);
+  } catch {
+  }
+  return rutas;
+}
+function ejecutarEnSASpro(script) {
+  const intentar = (ruta, limite) => new Promise((res) => {
+    const s = createConnection({ path: ruta });
+    let buf = "", salida = "", error2 = "", oido = false, hecho = false;
+    const fin = (r) => {
+      if (!hecho) {
+        hecho = true;
+        clearTimeout(reloj);
+        s.destroy();
+        res(r);
+      }
+    };
+    const reloj = setTimeout(() => fin({ codigo: null, salida, error: error2, motivo: oido ? "tiempo" : "sin_respuesta" }), 2e4);
+    s.setEncoding("utf-8");
+    s.on("connect", () => s.write(JSON.stringify({ v: 2, kind: "run_script", path: resolve(script), cwd: process.cwd(), pid: process.pid }) + "\n"));
+    s.on("data", (d) => {
+      buf += d;
+      let n;
+      while ((n = buf.indexOf("\n")) >= 0) {
+        const linea = buf.slice(0, n).trim();
+        buf = buf.slice(n + 1);
+        if (!linea) continue;
+        let m;
+        try {
+          m = JSON.parse(linea);
+        } catch {
+          continue;
+        }
+        oido = true;
+        if ("out" in m) salida += String(m.out);
+        else if ("err" in m) error2 += String(m.err);
+        else if ("exit" in m) return fin({ codigo: Number(m.exit), salida, error: error2 });
+      }
+    });
+    s.on("error", (e) => {
+      if ((e.code === "EBUSY" || e.code === "EAGAIN") && Date.now() < limite)
+        return setTimeout(() => {
+          hecho = true;
+          clearTimeout(reloj);
+          s.destroy();
+          intentar(ruta, limite).then(res);
+        }, 100);
+      fin({ codigo: null, salida, error: error2, motivo: e.code === "ENOENT" || e.code === "ECONNREFUSED" ? "no_abierto" : `${e.code ?? e.message}` });
+    });
+    s.on("close", () => fin({ codigo: null, salida, error: error2, motivo: oido ? "cerrado" : "antiguo" }));
+  });
+  return (async () => {
+    let ultimo = { codigo: null, salida: "", error: "", motivo: "no_abierto" };
+    for (const ruta of rutasCanal()) {
+      ultimo = await intentar(ruta, Date.now() + 3e3);
+      if (ultimo.motivo !== "no_abierto") return ultimo;
+    }
+    return ultimo;
+  })();
+}
+var dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+var arrancando = null;
+var ultimoFallo = 0;
+function asegurarPuente() {
+  if (!arrancando) arrancando = (async () => {
+    try {
+      if (!existsSync(SCRIPT_ARRANQUE)) return `no encuentro ${SCRIPT_ARRANQUE}`;
+      const e = await ejecutarEnSASpro(SCRIPT_ARRANQUE);
+      if (e.codigo !== 0) {
+        if (e.motivo === "no_abierto" || e.codigo === 3) return "SASpro no est\xE1 abierto. \xC1brelo (con una imagen cargada) y repite";
+        if (e.motivo === "antiguo") return "el SASpro abierto no acepta scripts desde fuera (hace falta SASpro 2.0 o posterior). Lanza el puente a mano: Scripts > AstroPilot > SetiAstroPilot (puente MCP)";
+        if (e.codigo === 4) return "SASpro est\xE1 ejecutando otro script lanzado desde fuera; espera a que termine y repite";
+        return `SASpro no ha podido arrancar el puente (c\xF3digo ${e.codigo ?? e.motivo}): ${(e.error || e.salida).trim().slice(-600)}`;
+      }
+      const limite = Date.now() + ARRANQUE_ESPERA_S * 1e3;
+      while (Date.now() < limite) {
+        const r = await pedir("__estado", {});
+        if (r.estado === "ok") return null;
+        await dormir(300);
+      }
+      return `SASpro ha ejecutado el arranque pero el puente no contesta tras ${ARRANQUE_ESPERA_S} s`;
+    } finally {
+      setTimeout(() => {
+        arrancando = null;
+      }, 0);
+    }
+  })().then((err) => {
+    if (err) ultimoFallo = Date.now();
+    return err;
+  });
+  return arrancando;
+}
+async function pedirConArranque(herramienta, args, id = randomUUID()) {
+  const r = await pedir(herramienta, args, id);
+  if (!r.sinPuente || !AUTOARRANQUE) return r;
+  if (Date.now() - ultimoFallo < 5e3 && !arrancando)
+    return { ...r, error: `${r.error} (El arranque autom\xE1tico acaba de fallar; mira el mensaje anterior.)` };
+  console.error("setiastropilot-mcp: el puente no contesta; se lo pido a SASpro (arranque autom\xE1tico)\u2026");
+  const err = await asegurarPuente();
+  if (err) return { id, estado: "error", herramienta, error: `El puente de SASpro no est\xE1 abierto y el arranque autom\xE1tico no ha funcionado: ${err}.` };
+  return pedir(herramienta, args, id);
 }
 var trabajos = /* @__PURE__ */ new Map();
 var esperarHasta = (p, s) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), s * 1e3))]);
@@ -17132,7 +17271,7 @@ async function estado(args) {
       lineas.push(`Trabajo ${args.trabajo} (${t.herramienta}) sin terminar tras ${Math.round((Date.now() - t.lanzado) / 1e3)} s.`);
     }
   }
-  const e = await pedir("__estado", {});
+  const e = await pedirConArranque("__estado", {});
   if (e.estado === "ok") {
     const x = e.resultado;
     lineas.push(`Puente de SASpro: abierto (versi\xF3n ${x.version})`);
@@ -17144,7 +17283,7 @@ async function estado(args) {
 }
 async function llamar(f, args) {
   const id = randomUUID();
-  const promesa = pedir(f.nombre, args, id);
+  const promesa = pedirConArranque(f.nombre, args, id);
   const r = await esperarHasta(promesa, Math.min(f.timeout_s, ESPERA_MAX_S));
   if (r) return formatear(r);
   const t = { herramienta: f.nombre, lanzado: Date.now(), promesa };
@@ -17169,6 +17308,13 @@ function fichasGuia() {
   }
   return r.sort();
 }
+function conMotivo(params) {
+  const p = params;
+  return { ...params, properties: { ...p.properties ?? {}, motivo: {
+    type: "string",
+    description: "Modo pedir permiso: por qu\xE9 aplicas esto ahora (1\u20132 frases). Sale en el cuadro Apply/Skip de SASpro."
+  } } };
+}
 async function main() {
   const server = new Server({ name: "setiastropilot", version: VERSION }, { capabilities: { tools: {}, resources: {} } });
   const herramientaEstado = {
@@ -17179,13 +17325,16 @@ async function main() {
       esperar_s: { type: "number", description: `Segundos m\xE1ximos de espera (0\u2013${ESPERA_MAX_S}). 0 = solo mirar.` }
     } }
   };
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [herramientaEstado, ...herramientasVisibles().map((f) => ({
-      name: f.nombre,
-      description: `${COMPACTO && f.resumen ? f.resumen : f.descripcion}${f.paso ? ` (ficha: guia/${f.paso})` : ""} [nivel: ${f.nivel}]`,
-      inputSchema: f.params
-    }))]
-  }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const permiso = pedirPermiso();
+    return {
+      tools: [herramientaEstado, ...herramientasVisibles().map((f) => ({
+        name: f.nombre,
+        description: `${COMPACTO && f.resumen ? f.resumen : f.descripcion}${f.paso ? ` (ficha: guia/${f.paso})` : ""} [nivel: ${f.nivel}]` + (permiso && f.nivel === "vista" ? " [pide permiso en SASpro: explica en \xABmotivo\xBB por qu\xE9 la aplicas]" : ""),
+        inputSchema: permiso && f.nivel === "vista" ? conMotivo(f.params) : f.params
+      }))]
+    };
+  });
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const { name, arguments: args } = req.params;
     try {
@@ -17207,7 +17356,7 @@ async function main() {
     return { contents: [{ uri: req.params.uri, mimeType: "text/markdown", text: readFileSync(ruta, "utf-8") }] };
   });
   await server.connect(new StdioServerTransport());
-  console.error(`setiastropilot-mcp ${VERSION} listo. Gu\xEDa: ${GUIA}. Manifiesto: ${MANIFIESTO}. Datos: ${DATOS}`);
+  console.error(`setiastropilot-mcp ${VERSION} listo. Gu\xEDa: ${GUIA}. Manifiesto: ${MANIFIESTO}. Datos: ${DATOS}. Arranque autom\xE1tico del puente: ${AUTOARRANQUE ? "s\xED" : "no"}.`);
 }
 main().catch((e) => {
   console.error("setiastropilot-mcp no ha podido arrancar:", e);
