@@ -3714,6 +3714,12 @@ def reducirRuidoCandidatos(siril, mods=None, da3d=None, perdida_max=10.0, ia=Non
                     "(la que más baja el ruido sin perder más del 2 % de detalle ni recortar, en las dos fases). IA nxt: NoiseX por el CLI de RC Astro. "
                     "mod 0,5 y 0,7 son la mezcla del denoise completo con la original (lo mismo que hace -mod). "
                     "La imagen NO ha cambiado: aplicarCandidato(id).")
+    # Recomendación de Rafael (14 dic 2026, LBN 788): antes de estirar, la starless lineal con ~15–20 % del ruido de partida
+    # (NoiseX 0,7 y encima otra pasada de 0,5). Sugerencia: no cambia el recomendado; la segunda pasada se compara aparte.
+    if lineal:
+        r["sugerencia"] = ("Recomendación de Rafael antes de estirar: dejar la starless con ~15–20 % del ruido de partida "
+                           "(NoiseX 0,7 y, sobre el resultado, otra comparación con ia ['0.5']). Enseñar recorte 1:1 "
+                           "antes/después y que elija; en RGB, vigilar el moteado de color.")
     _asegurar_restaurado(siril, crudo, huella, r)
     _galeria(r, info, p, "diferencia")
     return r

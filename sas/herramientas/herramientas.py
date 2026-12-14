@@ -2556,6 +2556,13 @@ def ruidoCandidatos(ctx, vista=None, fuerzas=None, usar_graxpert=False, usar_nxt
             r["motivo"] = (f"{mejor['metodo']}: deja el {round(100 * mejor['metricas']['ruido_vs_antes'])} % del ruido "
                            "(pasada moderada; el detalle no se pudo medir: compruébalo en un recorte 1:1).")
     r["antes"] = {"ruido_rel": c0["ruido_rel"], "fase": "lineal" if lineal else "no lineal"}
+    # Recomendación de Rafael (14 dic 2026, LBN 788): antes de estirar, la starless lineal con ~15–20 % del ruido de partida
+    # (NoiseX 0,7 y encima otra pasada de NoiseX 0,5). Es una sugerencia, no cambia el recomendado: el control de fondo
+    # muerto mide cada pasada frente a su entrada, así que la segunda pasada se compara aparte y la elige el usuario.
+    if lineal:
+        r["sugerencia"] = ("Recomendación de Rafael antes de estirar: dejar la starless con ~15–20 % del ruido de partida "
+                           "(NoiseX 0,7 y, sobre el resultado, otra comparación con nxt_fuerzas [0.5]). Enseñar recorte 1:1 "
+                           "antes/después y que elija; en RGB, vigilar el moteado de color.")
     return _galeria(r, p, "diferencia")
 
 
