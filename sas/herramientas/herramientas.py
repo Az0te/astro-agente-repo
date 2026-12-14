@@ -3798,9 +3798,19 @@ def _campana_medios(x, c, m):
     return np.sin(np.pi * t).astype(np.float32)
 
 
-def _curva_color(p, rojo, azul, s, c, m):
-    """Curvas de rojo y azul de ±rojo/±azul en los medios tonos y curva S de ±s en la luminancia, ancladas en el cielo."""
+def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None):
+    """Curvas de rojo y azul de ±rojo/±azul en los medios tonos y curva S de ±s en la luminancia, ancladas en el cielo.
+    separar: virado partido por luminancia (LBN 788, 14 dic 2026, referencia de Rafael: fondo entre nubes azul R/B 0,77 y
+    polvo cálido 1,05): por debajo del cruce, azul +separar y rojo −separar; por encima, al revés; 0 en el cielo y en 1."""
     q = p.astype(np.float32).copy()
+    if separar:
+        L = M.lum(p)
+        u = np.clip((L - c) / max(1.0 - c, 1e-6), 0, 1)
+        uc = min(max(((cruce or m) - c) / max(1.0 - c, 1e-6), 0.05), 0.95)
+        t = u ** (np.log(0.5) / np.log(uc))
+        v = float(separar) * np.sin(2 * np.pi * t).astype(np.float32)
+        q[0] = q[0] - v
+        q[2] = q[2] + v
     if rojo:
         q[0] = q[0] + float(rojo) * _campana_medios(p[0], c, m)
     if azul:
@@ -3832,6 +3842,7 @@ def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
     c = float(z["medidas"]["cielo"]) + 2.0 * float(z["medidas"].get("ruido") or 0.0)
     L0 = M.lum(p)
     m = float(medio) if medio else float(np.percentile(L0[::4, ::4], 75))
+    cruce = float(np.percentile(L0[::4, ::4], 50))
     obj = L0 >= np.percentile(L0[::4, ::4], 70)
     import mascaras as _mc
 
@@ -3874,9 +3885,10 @@ def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
     lista = []
     for v in versiones:
         pr = {"rojo": float(v.get("rojo", 0)), "azul": float(v.get("azul", 0)), "s": float(v.get("s", 0)),
-              "c": c, "m": m}
+              "c": c, "m": m, "separar": float(v.get("separar", 0)), "cruce": cruce}
         nom = v.get("nombre") or f"R {pr['rojo']:+g}, B {pr['azul']:+g}, S {pr['s']:g}"
-        lista.append((f"{nom} (R {pr['rojo']:+g}, B {pr['azul']:+g}, S ±{pr['s']:g})", "curva_color", pr,
+        sep = f", separar ±{pr['separar']:g}" if pr["separar"] else ""
+        lista.append((f"{nom} (R {pr['rojo']:+g}, B {pr['azul']:+g}, S ±{pr['s']:g}{sep})", "curva_color", pr,
                       (lambda q, **k: _curva_color(q, **k))))
     m0 = medir(p)
     r = _comparar(ctx, d, "colorcurvas", lista, medir)
@@ -3890,7 +3902,7 @@ def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
             fal.append("recortes nuevos")
         x["no_cumple"] = fal
     r["antes"] = m0
-    r["anclaje"] = {"cielo": _r(c, 4), "medio_tono": _r(m, 4)}
+    r["anclaje"] = {"cielo": _r(c, 4), "medio_tono": _r(m, 4), "cruce_separar": _r(cruce, 4)}
     r["motivo"] = ("Elección estética: no hay recomendada. Enseña las previas junto a la de partida (versión neutra) y "
                    "que elija el usuario; la neutra sigue guardada.")
     return _galeria(r, p)
