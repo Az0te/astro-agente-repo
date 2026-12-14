@@ -1846,7 +1846,7 @@
       "items": {
        "type": "object"
       },
-      "description": "Versiones a comparar: [{nombre, rojo, azul, s, separar}], con rojo y azul el desplazamiento en los medios tonos (p. ej. 0.015, −0.015), s la amplitud de la curva S en la luminancia y separar un virado partido (sombras más azules y luces más cálidas, cruce en la mediana). Por defecto: cálida suave, cálida media, cálida suave + S suave, fría suave, S suave, S media."
+      "description": "Versiones a comparar: [{nombre, rojo, azul, s, separar, brillo, croma}], con rojo y azul el desplazamiento en los medios tonos (p. ej. 0.015, −0.015), s la amplitud de la curva S en la luminancia, separar un virado partido (sombras más azules y luces más cálidas, cruce en la mediana), brillo una subida de los medios tonos (p. ej. 0.05) y croma una saturación extra (0.4 = ×1,4). Por defecto: cálida suave, cálida media, cálida suave + S suave, fría suave, S suave, S media."
      },
      "medio": {
       "type": "number",

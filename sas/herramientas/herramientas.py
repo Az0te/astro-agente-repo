@@ -3798,7 +3798,7 @@ def _campana_medios(x, c, m):
     return np.sin(np.pi * t).astype(np.float32)
 
 
-def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None):
+def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None, brillo=0.0, croma=0.0):
     """Curvas de rojo y azul de ±rojo/±azul en los medios tonos y curva S de ±s en la luminancia, ancladas en el cielo.
     separar: virado partido por luminancia (LBN 788, 14 dic 2026, referencia de Rafael: fondo entre nubes azul R/B 0,77 y
     polvo cálido 1,05): por debajo del cruce, azul +separar y rojo −separar; por encima, al revés; 0 en el cielo y en 1."""
@@ -3821,6 +3821,17 @@ def _curva_color(p, rojo, azul, s, c, m, separar=0.0, cruce=None):
         um = min(max((m - c) / max(1.0 - c, 1e-6), 0.05), 0.95)
         t = u ** (np.log(0.5) / np.log(um))
         L2 = L - float(s) * np.sin(2 * np.pi * t)            # baja por debajo del medio tono, sube por encima
+        q = q * (np.clip(L2, 0, 1) / np.maximum(L, 1e-6))[None]
+    if croma:
+        # Saturación por cromaticidad respecto a la luminancia (+croma = ×(1+croma)), sin mover la luminancia.
+        L = M.lum(q)[None]
+        q = L + (q - L) * (1.0 + float(croma))
+    if brillo:
+        # Medios tonos más claros (LBN 788: la referencia de Rafael es más clara; la guía pone el cielo de una nebulosa
+        # oscura en 0,12): campana sobre la luminancia con 0 en negro y en blanco y el máximo en el medio tono.
+        L = M.lum(q)
+        t = np.clip(L, 0, 1) ** (np.log(0.5) / np.log(min(max(m, 0.05), 0.95)))
+        L2 = L + float(brillo) * np.sin(np.pi * t)
         q = q * (np.clip(L2, 0, 1) / np.maximum(L, 1e-6))[None]
     return np.clip(q, 0, 1).astype(np.float32)
 
@@ -3885,9 +3896,11 @@ def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
     lista = []
     for v in versiones:
         pr = {"rojo": float(v.get("rojo", 0)), "azul": float(v.get("azul", 0)), "s": float(v.get("s", 0)),
-              "c": c, "m": m, "separar": float(v.get("separar", 0)), "cruce": cruce}
+              "c": c, "m": m, "separar": float(v.get("separar", 0)), "cruce": cruce,
+              "brillo": float(v.get("brillo", 0)), "croma": float(v.get("croma", 0))}
         nom = v.get("nombre") or f"R {pr['rojo']:+g}, B {pr['azul']:+g}, S {pr['s']:g}"
-        sep = f", separar ±{pr['separar']:g}" if pr["separar"] else ""
+        sep = (f", separar ±{pr['separar']:g}" if pr["separar"] else "") + \
+              (f", brillo +{pr['brillo']:g}" if pr["brillo"] else "") + (f", croma +{pr['croma']:g}" if pr["croma"] else "")
         lista.append((f"{nom} (R {pr['rojo']:+g}, B {pr['azul']:+g}, S ±{pr['s']:g}{sep})", "curva_color", pr,
                       (lambda q, **k: _curva_color(q, **k))))
     m0 = medir(p)
