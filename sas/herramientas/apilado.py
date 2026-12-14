@@ -47,6 +47,73 @@ CARPETAS_TIPO = (("darkflat", ("darkflat", "flatdark", "darkflats", "flatdarks")
 
 # --- Cabeceras ------------------------------------------------------------------------------------------------
 
+
+# --- Anti-cuelgues -------------------------------------------------------------------------------------------------
+# SASpro 2.2.3 se quedó dos veces parado (0 % de CPU, sin error) al empezar el alineado del SEGUNDO apilado de la
+# misma sesión (M31, 13-dic), con el alineado en 4 hilos (astroalign + warpAffine) tras la integración y el drizzle
+# numba en paralelo del primero. La primera pasada de cada sesión iba siempre bien. Por eso:
+#  - el alineado va por defecto en el hilo principal, sin pool (HILOS_ALINEADO = 1);
+#  - con pool (HILOS_ALINEADO > 1), espera máxima por toma (MAX_ESPERA_TOMA_S) y cierre sin esperar en un finally;
+#  - registro con hora de cada fase en <salida>/registro_apilado_<grupo>.txt;
+#  - vigilante (faulthandler): si en VIGILANTE_S no hay ni un latido, vuelca la pila de TODOS los hilos al registro
+#    (lo mismo que un py-spy dump, sin instalar nada) para ver dónde se ha parado.
+HILOS_ALINEADO = 1          # 0 = automático (hasta 4 hilos)
+MAX_ESPERA_TOMA_S = 600
+VIGILANTE_S = 900
+
+
+class _Bitacora:
+    activa = None
+
+    def __init__(self, ruta):
+        import faulthandler
+        self._fh = faulthandler
+        self.ruta = Path(ruta)
+        self.f = open(self.ruta, "a", encoding="utf-8", buffering=1)
+        self.t0 = time.time()
+        _Bitacora.activa = self
+        self.fase("inicio")
+
+    def fase(self, txt):
+        self.f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  +{(time.time() - self.t0) / 60:6.1f} min  {txt}\n")
+        self.f.flush()
+        self.latido()
+
+    def latido(self):
+        try:
+            self._fh.dump_traceback_later(VIGILANTE_S, repeat=True, file=self.f)
+        except Exception:
+            pass
+
+    @classmethod
+    def cerrar_activa(cls, txt="fin"):
+        b, cls.activa = cls.activa, None
+        if b is None:
+            return
+        try:
+            b._fh.cancel_dump_traceback_later()
+            b.fase(txt)
+            b._fh.cancel_dump_traceback_later()
+            b.f.close()
+        except Exception:
+            pass
+
+
+def _ev():
+    """Eventos de Qt (cometas._eventos) y latido del vigilante."""
+    _C._eventos()
+    if _Bitacora.activa is not None:
+        _Bitacora.activa.latido()
+
+
+class _Pasos(list):
+    """Lista de pasos que además los apunta con hora en el registro."""
+    def append(self, x):
+        super().append(x)
+        if _Bitacora.activa is not None:
+            _Bitacora.activa.fase(str(x)[:300])
+
+
 def _num(v):
     try:
         return float(str(v).strip().strip("'"))
@@ -295,9 +362,9 @@ def _master_flat_bruto(ctx, noche, filtro, salida_raiz):
         a = _leer(ctx, x["ruta"])[0][0]
         if mdf is not None:
             a = a - mdf
-        a /= max(float(np.median(a[::4, ::4])), 1e-9)
+        a /= max(float(np.median(a[::3, ::3])), 1e-9)    # ::3 pasa por los cuatro fotositos del Bayer
         cubo.append(a)
-        _C._eventos()
+        _ev()
     cubo = np.stack(cubo)
     out, _ = _C._reducir_cubo(cubo, "w33")
     ruta = Path(salida_raiz) / f"Master Flat {filtro} {texp:.2f}s {noche['noche']}.fits"
@@ -317,7 +384,13 @@ def _mapa_defectos(dark, flat_n):
         n_cal = int(cal.sum())
         malos |= cal
     if flat_n is not None:
-        fri = flat_n[0] < 0.3
+        # fríos respecto a su propio fotosito del Bayer (en mono los cuatro valen lo mismo): un flat OSC tiene
+        # cada canal a un nivel y comparar todos con la mediana global marcaba un canal entero.
+        fri = np.zeros(flat_n.shape[-2:], bool)
+        for a in (0, 1):
+            for b in (0, 1):
+                v = flat_n[0, a::2, b::2]
+                fri[a::2, b::2] = v < 0.3 * float(np.median(v[::4, ::4]))
         n_fri = int(fri.sum())
         malos |= fri
     return malos, n_cal, n_fri
@@ -664,7 +737,7 @@ def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, av
         for _, _, dz in confs:
             rechazados += dz.add(plano, t["M"], canal, peso, t["norm"], rech)
         del plano, a, rech
-        _C._eventos()
+        _ev()
     motor = ("numba en paralelo" if all(dz.rapido for _, _, dz in confs) and _DZ._nb is not None else "numpy")
     for _, _, dz in confs:
         if dz.aviso and dz.aviso not in avisos:
@@ -710,7 +783,7 @@ def _drizzle(tomas, base, res, candidatos, drizzle, mosaico, patron, h, w, c, av
         if max(huecos) > 0.5:
             avisos.append(f"{nombre}: {max(huecos):g} % de huecos en algún canal (pocas tomas o poco dithering); "
                           "rellenados con el apilado normal y fuera de la recomendación")
-        _C._eventos()
+        _ev()
     return info
 
 
@@ -751,6 +824,7 @@ def _escala_fotometrica(tomas, Lr, c, n_max=300, r_ap=8, r_in=12, r_out=16):
                 if not np.isfinite(cut).all():
                     continue
                 F[i, k, j] = (cut[ap] - np.median(cut[an])).sum()
+        _ev()
     with np.errstate(all="ignore"):
         ref = np.nanmedian(F, axis=0)                  # (c, estrellas)
         esc = np.ones((len(tomas), c))
@@ -764,7 +838,7 @@ def _escala_fotometrica(tomas, Lr, c, n_max=300, r_ap=8, r_in=12, r_out=16):
     return esc, int(len(ys))
 
 
-def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
+def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
                      metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=2.5, max_descartes=0.3,
                      max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto",
                      exposicion=None):
@@ -798,7 +872,7 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             raise ValueError("Hay varios grupos para ese filtro (exposición, gain o tamaño distintos): "
                              + "; ".join(g["nombre"] for g in grupos)
                              + ". Apila uno por llamada (con 'exposicion' si sólo cambia la exposición).")
-    avisos, pasos = [], []
+    avisos, pasos = [], _Pasos()
     salida = Path(salida)
     salida.mkdir(parents=True, exist_ok=True)
 
@@ -815,13 +889,13 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                     rn["light_menos_dark_adu"] = _r(float(np.median((p - dark)[0, ::8, ::8])) * 65535, 1)
                 if n["flat"]:
                     f = _leer(ctx, n["flat"])[0]
-                    m = float(np.median(f[0, ::4, ::4]))
+                    m = float(np.median(f[0, ::3, ::3]))
                     fn = f[0] / m
                     hgt, wid = fn.shape
                     rn["flat_mediana"] = _r(m, 4)
                     rn["flat_esquina_centro"] = _r(float(np.median(fn[50:400, 50:400])), 3)
                     rn["flat_min"] = _r(float(np.min(fn)), 3)
-                _C._eventos()
+                _ev()
             seg = sum(len(n["lights"]) for n in g["noches"]) * 22
             r["tiempo_estimado_min"] = _r(seg / 60, 0)
             r["disco_trabajo_gb"] = _r(g["n"] * g["clave"][4][0] * g["clave"][4][1] * 4 * ((3 if g["clave"][5] else 1)
@@ -845,6 +919,8 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
     if trab.exists():
         shutil.rmtree(trab, ignore_errors=True)
     trab.mkdir(parents=True, exist_ok=True)
+    _Bitacora(salida / f"registro_apilado_{etiqueta}.txt").fase(
+        f"grupo {g['nombre']}: {sum(len(n['lights']) for n in g['noches'])} lights, referencia {referencia}")
 
     dark = _leer(ctx, g["dark"])[0]
     pasos.append(f"Master dark: {Path(g['dark']).name}")
@@ -861,7 +937,9 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             ruta_flat, txt = _master_flat_bruto(ctx, n, g["filtro"], n["raiz"])
             pasos.append(txt)
         f = _leer(ctx, ruta_flat)[0]
-        flat_n = f / max(float(np.median(f[:, ::4, ::4])), 1e-9)
+        # ::3 y no ::4: en un flat OSC sin debayer ::4 solo lee el fotosito (0,0) (el rojo) y, con un canal mucho más
+        # fuerte que otro, el débil quedaba por debajo de 0,3 y salía entero como píxeles fríos (M31 11-13, 13-dic).
+        flat_n = f / max(float(np.median(f[:, ::3, ::3])), 1e-9)
         flat_n = np.maximum(flat_n, 0.05).astype(np.float32)
         malos, n_cal, n_fri = _mapa_defectos(dark, flat_n)
         calibracion.append({"noche": n["noche"], "flat": Path(ruta_flat).name, "calientes_del_dark": n_cal,
@@ -885,7 +963,7 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                 np.save(t_["plano"], plano)
             tomas.append(t_)
             del plano
-            _C._eventos()
+            _ev()
         del flat_n, f
     pasos.append(f"Calibradas y medidas {len(tomas)} tomas ({_r((time.time() - t0) / 60, 1)} min)")
 
@@ -944,20 +1022,43 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                                   borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
         return a, Mx, int(len(s_))
 
-    from concurrent.futures import ThreadPoolExecutor
-    hilos = max(1, min(4, (os.cpu_count() or 2) // 4))
+    from concurrent.futures import ThreadPoolExecutor, Future
+    # HILOS_ALINEADO = 1: en el hilo principal, sin pool. Con 4 hilos SASpro 2.2.3 se quedó colgado dos veces al
+    # empezar el alineado (M31, 13-dic: 0 % de CPU, en el segundo apilado de la misma sesión, tras la integración
+    # numba en paralelo del primero); la primera pasada de cada sesión iba bien.
+    hilos = HILOS_ALINEADO if HILOS_ALINEADO else max(1, min(4, (os.cpu_count() or 2) // 4))
     ventana = hilos + 2                          # tomas alineadas en memoria a la vez
-    with ThreadPoolExecutor(hilos) as ex:
+
+    class _EnLinea:                              # mismo uso que el pool, pero ejecuta en el sitio
+        def submit(self, fn, *a):
+            f = Future()
+            try:
+                f.set_result(fn(*a))
+            except Exception as e:
+                f.set_exception(e)
+            return f
+
+        def shutdown(self, **k):
+            pass
+
+    ex = ThreadPoolExecutor(hilos) if hilos > 1 else _EnLinea()   # uno nuevo por trabajo
+    pasos.append(f"Alineado: empieza ({hilos} hilo{'s' if hilos > 1 else ''}, {len(tomas)} tomas)")
+    try:
         pend = {}
         sig = 0
         for i, t in enumerate(tomas):
-            while sig < len(tomas) and sig < i + ventana:
+            while sig < len(tomas) and sig < i + (ventana if hilos > 1 else 1):
                 pend[sig] = ex.submit(_alinear_una, sig, tomas[sig])
                 sig += 1
+                _ev()
             fut = pend.pop(i)
+            t_w = time.time()
             while not fut.done():
-                _C._eventos()
+                _ev()
                 time.sleep(0.05)
+                if time.time() - t_w > MAX_ESPERA_TOMA_S:
+                    raise TimeoutError(f"El alineado de {Path(t['ruta']).name} lleva más de {MAX_ESPERA_TOMA_S} s "
+                                       f"en un hilo: bloqueado. Pon HILOS_ALINEADO = 1 en apilado.py.")
             try:
                 a, Mx, emp = fut.result()
             except Exception as e:
@@ -976,7 +1077,9 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             except OSError:
                 pass
             t["npy"] = dst
-            _C._eventos()
+            _ev()
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)   # si algo se cuelga o falla, no esperar a los hilos
     n_tot = len(tomas)
     tomas = [t for t in tomas if not t.get("fallo")]
     n = len(tomas)
@@ -1045,7 +1148,7 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             out, rr = red[v_]
             res[v_][:, y0:y1] = out
             rech[v_].append(rr)
-        _C._eventos()
+        _ev()
     del mm, cubo
     pasos.append(f"Integración por franjas de {filas} filas ({motor_int}): {len(variantes)} candidatos, "
                  f"{_r((time.time() - t_int) / 60, 1)} min")
@@ -1067,7 +1170,7 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
                            "estrellas": m["estrellas"],
                            "calientes_por_mp": _r(calientes, 2), "rechazo_pct": _r(100 * float(np.mean(rech[v])), 2),
                            "negativos_pct": _r(100 * neg, 3)})
-        _C._eventos()
+        _ev()
     elegido = _recomendar(candidatos)
     info_drz = None
     if con_drizzle:
@@ -1152,4 +1255,28 @@ def apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referenc
             "duracion_min": _r((time.time() - t0) / 60, 1)}
 
 
+import functools as _functools
+
+
+@_functools.wraps(_apilarCandidatos)
+def apilarCandidatos(*a, **k):
+    ok = False
+    try:
+        r = _apilarCandidatos(*a, **k)
+        ok = True
+        return r
+    except BaseException:
+        if _Bitacora.activa is not None:                  # la traza completa al registro (el puente solo da el tipo)
+            import traceback
+            tb = traceback.format_exc()
+            if len(tb) > 20000:                           # RecursionError: principio y final
+                tb = tb[:8000] + "\n[...]\n" + tb[-8000:]
+            _Bitacora.activa.f.write(tb)
+        raise
+    finally:
+        _Bitacora.cerrar_activa("fin" if ok else "fin con error")
+apilarCandidatos.__name__ = "apilarCandidatos"
+
+
 LISTA_APILADO = {"inventarioSubs": inventarioSubs, "apilarCandidatos": apilarCandidatos}
+
