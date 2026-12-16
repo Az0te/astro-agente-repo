@@ -2954,7 +2954,7 @@
    "nivel": "vista",
    "timeout_s": 1800,
    "paso": "lineal/15-starx.md",
-   "descripcion": "L15 estrellas: separa con StarXTerminator de RC Astro (por defecto, si está instalado: ver ping) o con StarNet, DarkStar o SyQon (syqon = el de SASpro; syqon_cli = SyQon Axiom Mini de SyQon Studio por syqon-cli, SOLO sobre imagen estirada: en lineal sale rota y se niega). No pases motor salvo que StarX falle: StarNet en lineal dejó estrellas en la starless de IC 405. La starless queda en la vista y las estrellas en una vista nueva (vistas_nuevas).",
+   "descripcion": "L15 estrellas: separa con StarXTerminator de RC Astro (por defecto, si está instalado: ver ping) o con StarNet, DarkStar (con los modelos de Cosmic Clarity 5 si hay licencia; sin StarX es el de auto) o SyQon (syqon = el de SASpro, solo con su modelo instalado; syqon_cli = SyQon Axiom Mini de SyQon Studio por syqon-cli, SOLO sobre imagen estirada: en lineal sale rota y se niega). No pases motor salvo que StarX falle: StarNet en lineal dejó estrellas en la starless de IC 405. La starless queda en la vista y las estrellas en una vista nueva (vistas_nuevas).",
    "params": {
     "type": "object",
     "properties": {
@@ -2969,10 +2969,11 @@
        "starx",
        "starnet",
        "darkstar",
+       "darkstar_ai5",
        "syqon",
        "syqon_cli"
       ],
-      "description": "auto (por defecto): StarX si está RC Astro, si no StarNet. syqon_cli: SyQon Axiom Mini (SyQon Studio), solo con la imagen estirada."
+      "description": "auto (por defecto): StarX si está RC Astro; si no, DarkStar AI5 si hay licencia de Cosmic Clarity 5; si no, StarNet. darkstar: AI5 si hay licencia, si no AI4 (en lineal sube el fondo). darkstar_ai5: AI5 o error. syqon_cli: SyQon Axiom Mini (SyQon Studio), solo con la imagen estirada."
      },
      "unscreen": {
       "type": "boolean",
@@ -2989,6 +2990,10 @@
      "patron": {
       "type": "boolean",
       "description": "Solo con starx: quita antes la malla de 2 px que crece con las estrellas brillantes (capas de dual band). Por defecto true: sin esto StarX deja anillos con malla en las brillantes."
+     },
+     "ai5": {
+      "type": "boolean",
+      "description": "Solo con darkstar: false = modelos AI4 aunque haya licencia de Cosmic Clarity 5. Por defecto AI5 si se puede."
      }
     }
    }

@@ -358,12 +358,36 @@ def scnr(r):
             "lightness marcado. Baja el verde sólo donde pasa de la media de rojo y azul; lo gris sigue gris.")
 
 
+def separar(r):
+    """separarEstrellas no tiene candidatos: el texto sale del motor usado (16 dic 2026)."""
+    pr = str(r.get("proceso") or "")
+    menu = ruta("Remove Stars", "Eliminar estrellas")
+    if pr == "remove_stars" and r.get("darkstar"):
+        ai5 = str(r["darkstar"]).startswith("AI5")
+        return (f"{menu}: motor DarkStar, modo Unscreen, {'marcada la casilla de Cosmic Clarity 5 (AI5)' if ai5 else 'modelos AI4'}"
+                ", mostrar estrellas extraídas. Deja la starless en la imagen y abre la de sólo estrellas."
+                + (" AI5 deja el fondo y la nebulosa como estaban; AI4 en lineal sube el fondo." if ai5 else ""))
+    if pr == "remove_stars":
+        return (f"{menu}: motor StarNet, con «estirar temporalmente» marcado si la imagen es lineal. Deja algo más de "
+                "halo en las estrellas brillantes que StarX o DarkStar AI5.")
+    if pr == "rc_sxt":
+        return ("StarXTerminator (RC Astro) sobre la imagen: genera estrellas aparte"
+                + (", modo unscreen" if "pantalla" in str(r.get("estrellas")) else "") + ". Si es una capa de banda "
+                "estrecha con malla de 2 px, quitar antes esa malla o quedan anillos.")
+    if pr.startswith("syqon_cli"):
+        return ("SyQon Studio > Axiom Mini sobre la imagen estirada (no lineal). Suaviza también el fondo: el detalle "
+                "fino baja un 10–35 %.")
+    if pr == "syqon_starless":
+        return f"{menu}: motor SyQon Starless (necesita el modelo instalado en SASpro)."
+    return None
+
+
 POR_HERRAMIENTA = {"contrasteCandidatos": contraste, "saturacionCandidatos": saturacion,
                    "colorSelectivoCandidatos": color_tono, "colorCurvasCandidatos": curvas,
                    "gradienteCandidatos": gradiente, "ruidoCandidatos": ruido, "nitidezCandidatos": nitidez,
                    "deconvolucionCandidatos": nitidez, "estirarCandidatos": estirado, "estirarEstrellas": estrellas,
                    "halosCandidatos": estrellas, "reducirEstrellasCandidatos": estrellas}
-SIN_CANDIDATOS = {"quitarVerde": scnr}
+SIN_CANDIDATOS = {"quitarVerde": scnr, "separarEstrellas": separar}
 
 
 def anadir(nombre, r):

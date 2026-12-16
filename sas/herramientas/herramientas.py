@@ -1211,11 +1211,103 @@ def _correr(ctx, doc, proceso, preset=None):
     if cid not in PROCESOS:
         raise ValueError(f"Proceso no permitido: {proceso}. Permitidos: {', '.join(sorted(PROCESOS))}.")
     _comprobar_ia(cid, preset)
+    preset = dict(preset or {})
+    seg_aviso = float(preset.pop("guardia_segundos", 3.0))
+    if preset.pop("comprobar_modelo", True) is not False:
+        _comprobar_modelo_syqon_sas(cid, preset)
     if cid in ("sfcc", "sssc"):
         return _espectral_sas(ctx, doc, cid, preset)
     if cid in INTERNOS and not _hay_comando(cid):
-        return INTERNOS[cid](doc, dict(preset or {}))
-    return ctx.run_command(cid, dict(preset or {}), target_doc=doc)
+        return INTERNOS[cid](doc, preset)
+    with _GuardiaAvisos(seg_aviso) as g:
+        res = ctx.run_command(cid, preset, target_doc=doc)
+    if g.cerrados:
+        texto = " | ".join(g.cerrados)
+        falta = re.search(r"no est[áa] instalad|not installed|licen|modelo|model", texto, re.I)
+        raise _syqon.ErrorSyQon(f"{cid}: SASpro abrió un aviso y lo cerré a los {g.segundos:g} s para no bloquear la cola: "
+                                f"«{texto}»", codigo=4 if falta else None)
+    return res
+
+
+def _comprobar_modelo_syqon_sas(cid, preset):
+    """SyQon Starless de SASpro sin el modelo instalado abre un aviso modal («El modelo de SyQon 'nadir' no está
+    instalado...») y el puente se queda esperando con la cola parada (16 dic 2026, 10 min). Se mira la carpeta de
+    modelos antes, sin abrir nada; código 4 = se omite como candidato."""
+    if cid != "syqon_starless":
+        return
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "SASpro" / "runtime"
+    carpetas = sorted(base.glob("*/models/syqon_starless"))
+    if not carpetas:
+        return                                      # otra instalación: no se puede comprobar; queda la guardia
+    variante = str(preset.get("starless_model_kind") or "nadir")
+    ficheros = [f for c in carpetas for f in c.rglob("*") if f.is_file() and f.stat().st_size > 1_000_000]
+    if not ficheros:
+        raise _syqon.ErrorSyQon(
+            f"SyQon Starless de SASpro: el modelo '{variante}' no está instalado (carpeta {carpetas[-1]} vacía). En SASpro: "
+            "Eliminar estrellas > SyQon Starless > esa variante > Instalar modelo descargado. Mientras, usa motor starx, "
+            "starnet, darkstar o syqon_cli (SyQon Studio, solo estirada).", codigo=4)
+
+
+def _clave_qt(w):
+    """Dirección del objeto de Qt: PyQt puede dar un envoltorio de Python nuevo en cada topLevelWidgets() y id() cambia
+    (la guardia no veía pasar el tiempo sobre el aviso de SyQon, 16 dic 2026)."""
+    try:
+        from PyQt6 import sip
+        return sip.unwrapinstance(w)
+    except Exception:
+        return id(w)
+
+
+class _GuardiaAvisos:
+    """Cierra los avisos modales de SASpro (QMessageBox de advertencia o error) que aparezcan durante un proceso y lleven
+    más de 'segundos' abiertos, y guarda su texto: un aviso así para el hilo de Qt y con él la cola del puente. Los de
+    información y las preguntas (como el Apply/Skip del chat) no se tocan."""
+
+    def __init__(self, segundos=3.0):
+        self.segundos = float(segundos)
+        self.cerrados = []
+        self._t = None
+
+    def __enter__(self):
+        try:
+            from PyQt6.QtCore import QTimer
+            from PyQt6.QtWidgets import QApplication
+        except Exception:
+            return self
+        self._app = QApplication
+        self._antes = {_clave_qt(w) for w in QApplication.topLevelWidgets() if w.isVisible()}
+        self._vistos = {}
+        self._t = QTimer()
+        self._t.timeout.connect(self._mirar)
+        self._t.start(500)
+        return self
+
+    def _mirar(self):
+        try:
+            from PyQt6.QtWidgets import QMessageBox
+            malos = (QMessageBox.Icon.Warning, QMessageBox.Icon.Critical)
+            for w in self._app.topLevelWidgets():
+                if not (isinstance(w, QMessageBox) and w.isVisible() and _clave_qt(w) not in self._antes and w.icon() in malos):
+                    continue
+                t0 = self._vistos.setdefault(_clave_qt(w), time.monotonic())
+                if time.monotonic() - t0 >= self.segundos:
+                    texto = (w.windowTitle() + ": " if w.windowTitle() else "") + w.text()
+                    if texto not in self.cerrados:
+                        self.cerrados.append(texto)
+                    # Su botón (OK) como si se pulsara; si sigue abierta en la vuelta siguiente, se insiste.
+                    b = w.escapeButton() or w.defaultButton() or (w.buttons() or [None])[0]
+                    if b is not None:
+                        b.click()
+                    else:
+                        w.done(0)
+        except Exception:
+            pass
+
+    def __exit__(self, *a):
+        if self._t is not None:
+            self._t.stop()
+            self._t.deleteLater()
+        return False
 
 
 def _espectral_sas(ctx, doc, cid, preset):
@@ -5002,11 +5094,12 @@ def _consejo_astrometria(cab, esc, esc_dada, preset, solucionador):
     return " ".join(c)
 
 
-def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False, forzar=False, patron=True):
+def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False, forzar=False, patron=True, ai5=None):
     """L15: separa estrellas con StarNet o DarkStar (remove_stars), SyQon (syqon_starless) o StarXTerminator de RC Astro
     (motor starx). Crea la vista de estrellas aparte y deja la starless en la vista. No separa una imagen que ya está
     sin estrellas (salvo forzar). Con StarX, patron (por defecto) quita antes la malla de 2 px que crece con las
-    estrellas brillantes; sin eso StarX deja anillos con malla en su sitio."""
+    estrellas brillantes; sin eso StarX deja anillos con malla en su sitio. DarkStar usa los modelos de Cosmic Clarity 5
+    si hay licencia (ai5: null = si se puede; false = AI4; motor darkstar_ai5 = AI5 o error)."""
     d = _doc(ctx, vista)
     if not forzar:
         # IC 1396 (25 nov 2026): se volvió a pasar StarX sobre la paleta ya sin estrellas; la capa nueva traía solo
@@ -5028,8 +5121,16 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
     if lineal is None:
         lineal = M.lineal(_p(d.image)[:, ::8, ::8])
     antes = {id(x) for x in _docs(ctx)}
+    ai5_ok, ai5_motivo = (False, "") if ai5 is False else _ai5_listo("darkstar")
     if motor == "auto":                      # StarX si está RC Astro: StarNet en lineal dejó un 3,9 % de estrellas en la
-        motor = "starx" if _rc.hay("sxt") else "starnet"   # starless de IC 405 (19 nov 2026) y se recombinaron duplicadas
+        # starless de IC 405 (19 nov 2026) y se recombinaron duplicadas. Sin StarX, DarkStar con Cosmic Clarity 5 antes que
+        # StarNet (banco del 16 dic 2026, LBN 788 / M31 / IC 1805, lineal y estirada): restos p90 1,5–3,2 % frente a 3,4–6,4 %
+        # y halos 0,03–0,15σ frente a 0,11–0,35σ, con la nebulosa y el detalle fino intactos (×1,00).
+        motor = "starx" if _rc.hay("sxt") else ("darkstar" if ai5_ok else "starnet")
+    if motor == "darkstar_ai5":
+        if not ai5_ok:
+            raise RuntimeError(ai5_motivo or "Cosmic Clarity 5 no disponible para DarkStar.")
+        motor, ai5 = "darkstar", True
     if motor in ("syqon_cli", "axiom"):
         # SyQon Axiom Mini por syqon-cli (SyQon Studio, 22 nov 2026), no el syqon_starless interno de SASpro. Solo sobre
         # imagen ESTIRADA: en lineal la starless salía plana (auto) o con rejilla magenta (identity).
@@ -5082,12 +5183,21 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
         r["vistas_nuevas"] = [_nombre(x) for x in _docs(ctx) if id(x) not in antes]
         r["vista_activa"] = _reactivar(ctx, d)
         return r
-    if motor in ("starnet", "darkstar"):
+    if motor == "starnet":
         r = procesoSAS(ctx, "remove_stars", {"tool": motor, "linear": bool(lineal)}, vista)
+    elif motor == "darkstar":
+        # DarkStar AI4 en lineal subía el fondo 0,2–0,4σ y cambiaba la nebulosa 7–15 veces más que AI5 (detalle fino
+        # ×0,77–0,96); AI5 deja ambos como estaban (16 dic 2026). AI5 si hay licencia y no se pide ai5: false.
+        usa5 = ai5_ok and ai5 is not False
+        r = procesoSAS(ctx, "remove_stars", {"tool": "darkstar", "mode": "unscreen", "ai5": bool(usa5)}, vista)
+        r["darkstar"] = "AI5 (Cosmic Clarity 5)" if usa5 else "AI4"
+        if not usa5 and ai5 is not False and ai5_motivo:
+            r["nota_ai5"] = ai5_motivo + " Se usó DarkStar AI4: en lineal sube el fondo; mejor starx o starnet."
     elif motor == "syqon":
         r = procesoSAS(ctx, "syqon_starless", {"starless_make_stars": True}, vista)
     else:
-        raise ValueError("motor: starnet, darkstar, syqon (el de SASpro), syqon_cli (SyQon Studio, solo estirada) o starx.")
+        raise ValueError("motor: starnet, darkstar (AI5 si hay licencia), darkstar_ai5, syqon (el de SASpro, si tiene el modelo), "
+                         "syqon_cli (SyQon Studio, solo estirada) o starx.")
     r["vistas_nuevas"] = [_nombre(x) for x in _docs(ctx) if id(x) not in antes]
     _anotar_estrellas(ctx, antes, d)
     # SASpro deja activa la vista nueva de estrellas: sin esto, las llamadas siguientes sin 'vista' irían a ella.

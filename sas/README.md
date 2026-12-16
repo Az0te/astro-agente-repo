@@ -52,7 +52,7 @@ SASpro tiene **varias vistas abiertas**, como PixInsight. Casi todas las herrami
 | L9 Gradiente | `gradienteCandidatos` → `aplicarCandidato` | ABE polinomio 1 y 2, ABE con RBF, GraXpert IA |
 | L12 Color | `calibrarColorEspectral`, `listaCurvas`, `neutralizarFondo`, `calibrarColor` | color espectrofotométrico propio (Gaia DR3 local: espectros XP de `gaia_library` de SASpro y catálogo `siril_cat_healpix8_astro.dat` de Siril; si no, ESA/VizieR) con las curvas de SASP_data; Background Neutralization, White Balance (estrellas); devuelven cielo por canal y dominante antes y después |
 | L11 / L13 Deconvolución | `deconvolucionCandidatos` → `aplicarCandidato` | BlurXTerminator (RC Astro): solo corrección y nonstellar por tipo de campo; FWHM, ringing, gusanos ≤ 1,3 |
-| L15 Estrellas | `separarEstrellas` | StarNet o DarkStar (remove_stars), SyQon, StarXTerminator (`motor: starx`); deja activa la starless (SASpro activaba la de estrellas) |
+| L15 Estrellas | `separarEstrellas` | StarXTerminator (`motor: starx`, por defecto si está), DarkStar con Cosmic Clarity 5 si hay licencia (si no, StarNet), SyQon (solo con su modelo instalado; si no, se omite sin ventana); deja activa la starless (SASpro activaba la de estrellas) |
 | L16 Continuo | `medirContinuo`, `restarContinuo` | k por fotometría de estrellas (capas con estrellas); resta en las starless, negativos ≤ 0,5 % y emisión ≥ 80 % |
 | NL Halos | `halosCandidatos` → `aplicarCandidato` | Halo-B-Gon (comando en 1.24.5; antes, su función interna) |
 | NL4 Máscaras | `crearMascara`, `aplicarConMascara`, `pixelMath` | máscara de luminancia, cielo, estrellas, color o estructura difusa de SASpro; aplicar un candidato u otra vista a través de ella (efecto, fuga, bordes); PixelMath de SASpro (`img` o `$T`) |
