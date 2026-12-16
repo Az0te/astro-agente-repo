@@ -2973,7 +2973,7 @@
        "syqon",
        "syqon_cli"
       ],
-      "description": "auto (por defecto): StarX si está RC Astro; si no, DarkStar AI5 si hay licencia de Cosmic Clarity 5; si no, StarNet. darkstar: AI5 si hay licencia, si no AI4 (en lineal sube el fondo). darkstar_ai5: AI5 o error. syqon_cli: SyQon Axiom Mini (SyQon Studio), solo con la imagen estirada."
+      "description": "auto (por defecto): StarX si está RC Astro; si no, DarkStar AI5 si hay licencia de Cosmic Clarity 5; si no, StarNet. darkstar: AI5 si hay licencia, si no AI4 (en lineal sube el fondo). darkstar_ai5: AI5 o error. syqon: SyQon Starless de SASpro (nadir, de pago), solo si su modelo está instalado (ping: syqon_saspro); si no, se usa el de auto sin avisos. syqon_cli: SyQon Axiom Mini (SyQon Studio), solo con la imagen estirada."
      },
      "unscreen": {
       "type": "boolean",

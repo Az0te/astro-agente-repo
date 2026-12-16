@@ -491,7 +491,7 @@ def ping(ctx):
     s = _syqon.estado()
     sq = {"version": s.get("version"), "gratis": [m for m in _syqon.GRATIS if m in s["modelos"]]} if s.get("disponible") else None
     return {"herramientas": VERSION, "saspro": v_sas, "vistas_abiertas": len(_docs(ctx)), "vista_activa": act,
-            "rc_astro": rc, "syqon": sq}
+            "rc_astro": rc, "syqon": sq, "syqon_saspro": _syqon_sas_instalado()}
 
 
 def vistas(ctx):
@@ -1229,6 +1229,16 @@ def _correr(ctx, doc, proceso, preset=None):
     return res
 
 
+def _syqon_sas_instalado():
+    """True si SyQon Starless de SASpro tiene algún modelo instalado (nadir es de pago: 16 dic 2026 Rafael no lo tiene),
+    False si la carpeta está vacía, None si no se puede saber. Solo mira la carpeta, no abre nada."""
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "SASpro" / "runtime"
+    carpetas = sorted(base.glob("*/models/syqon_starless"))
+    if not carpetas:
+        return None
+    return any(f.is_file() and f.stat().st_size > 1_000_000 for c in carpetas for f in c.rglob("*"))
+
+
 def _comprobar_modelo_syqon_sas(cid, preset):
     """SyQon Starless de SASpro sin el modelo instalado abre un aviso modal («El modelo de SyQon 'nadir' no está
     instalado...») y el puente se queda esperando con la cola parada (16 dic 2026, 10 min). Se mira la carpeta de
@@ -1240,8 +1250,7 @@ def _comprobar_modelo_syqon_sas(cid, preset):
     if not carpetas:
         return                                      # otra instalación: no se puede comprobar; queda la guardia
     variante = str(preset.get("starless_model_kind") or "nadir")
-    ficheros = [f for c in carpetas for f in c.rglob("*") if f.is_file() and f.stat().st_size > 1_000_000]
-    if not ficheros:
+    if _syqon_sas_instalado() is False:
         raise _syqon.ErrorSyQon(
             f"SyQon Starless de SASpro: el modelo '{variante}' no está instalado (carpeta {carpetas[-1]} vacía). En SASpro: "
             "Eliminar estrellas > SyQon Starless > esa variante > Instalar modelo descargado. Mientras, usa motor starx, "
@@ -5127,6 +5136,11 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
         # StarNet (banco del 16 dic 2026, LBN 788 / M31 / IC 1805, lineal y estirada): restos p90 1,5–3,2 % frente a 3,4–6,4 %
         # y halos 0,03–0,15σ frente a 0,11–0,35σ, con la nebulosa y el detalle fino intactos (×1,00).
         motor = "starx" if _rc.hay("sxt") else ("darkstar" if ai5_ok else "starnet")
+    nota_motor = None
+    if motor == "syqon" and _syqon_sas_instalado() is False:
+        # SyQon Starless de SASpro (nadir, de pago) solo si está instalado; si no, el motor por defecto sin avisos (16 dic 2026)
+        motor = "starx" if _rc.hay("sxt") else ("darkstar" if ai5_ok else "starnet")
+        nota_motor = f"SyQon Starless de SASpro no está instalado (de pago): se usó {motor}."
     if motor == "darkstar_ai5":
         if not ai5_ok:
             raise RuntimeError(ai5_motivo or "Cosmic Clarity 5 no disponible para DarkStar.")
@@ -5182,6 +5196,8 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
              "estrellas": "pantalla (unscreen)" if unscreen else ("entrada sin malla − sin estrellas" if patron else "original − sin estrellas")}
         r["vistas_nuevas"] = [_nombre(x) for x in _docs(ctx) if id(x) not in antes]
         r["vista_activa"] = _reactivar(ctx, d)
+        if nota_motor:
+            r["nota_motor"] = nota_motor
         return r
     if motor == "starnet":
         r = procesoSAS(ctx, "remove_stars", {"tool": motor, "linear": bool(lineal)}, vista)
@@ -5199,6 +5215,8 @@ def separarEstrellas(ctx, vista=None, motor="auto", lineal=None, unscreen=False,
         raise ValueError("motor: starnet, darkstar (AI5 si hay licencia), darkstar_ai5, syqon (el de SASpro, si tiene el modelo), "
                          "syqon_cli (SyQon Studio, solo estirada) o starx.")
     r["vistas_nuevas"] = [_nombre(x) for x in _docs(ctx) if id(x) not in antes]
+    if nota_motor:
+        r["nota_motor"] = nota_motor
     _anotar_estrellas(ctx, antes, d)
     # SASpro deja activa la vista nueva de estrellas: sin esto, las llamadas siguientes sin 'vista' irían a ella.
     r["vista_activa"] = _reactivar(ctx, d)
