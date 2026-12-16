@@ -2067,7 +2067,11 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
         # SRGC coloca la referencia del survey con la astrometría: con la semilla de la captura (sin CRPIX ni
         # rotación) la pondría mal. Se resuelve antes (sólo cambia los metadatos, 3–4 s); si no se puede, se omite.
         resuelta, motivo_wcs = _estado_wcs(d)
-        if not resuelta:
+        if not resuelta and srgc is None and _sas_al_menos(2, 3, 0):
+            # 16 dic 2026: en SASpro 2.3.0 la resolución sin ventana tumbó el programa (ver _solver_sin_ventanita). Hasta
+            # comprobarla, sólo se resuelve aquí si se pide SRGC expresamente (srgc=true).
+            motivo_wcs += "; en SASpro 2.3 no se resuelve sola: srgc=true o resolverAstrometria antes"
+        elif not resuelta:
             try:
                 resolverAstrometria(ctx, vista=getattr(d, "uid", None) or _nombre(d))
                 resuelta, motivo_wcs = _estado_wcs(d)
@@ -4722,6 +4726,33 @@ def _copiar_wcs(origen, destino):
             pass
 
 
+class _solver_sin_ventanita:
+    """16 dic 2026 (SASpro 2.3.0.post2): un plate_solve sin ventana sobre un recorte de 600 px tumbó SASpro. La ventanita
+    de estado del solucionador (plate_solver._SolveStatusPopup.update_text) llama a processEvents, que atiende la
+    siguiente línea de estado del hilo del solucionador, que vuelve a llamar a update_text… hasta desbordar la pila
+    (saspro_crash.log: update_text → _on_status → _set_status_ui → _status_popup_open, en bucle). Mientras resolvemos,
+    se apaga esa ventanita con el interruptor que trae SASpro para los guiones (set_status_popup_enabled, también en la
+    2.2.3): el texto va al registro en vez de a la ventana. Se deja como estaba al terminar."""
+
+    def __enter__(self):
+        self.ps = None
+        try:
+            from setiastro.saspro import plate_solver as ps
+            self.ps, self.antes = ps, bool(getattr(ps, "SUPPRESS_STATUS_POPUP", False))
+            ps.set_status_popup_enabled(False)
+        except Exception:
+            self.ps = None
+        return self
+
+    def __exit__(self, *exc):
+        if self.ps is not None:
+            try:
+                self.ps.set_status_popup_enabled(not self.antes)
+            except Exception:
+                pass
+        return False
+
+
 def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucionador="gaia_only", ciega=False,
                         focal=None):
     """L8: plate solve de SASpro. Por defecto con su índice Gaia local (gaia_only): ASTAP y astrometry.net sólo si se
@@ -4789,7 +4820,8 @@ def resolverAstrometria(ctx, vista=None, ra=None, dec=None, escala=None, solucio
         if esc:
             preset["scale"] = float(esc)
         try:
-            r = procesoSAS(ctx, "plate_solve", preset, getattr(objetivo, "uid", None) or _nombre(objetivo))
+            with _solver_sin_ventanita():
+                r = procesoSAS(ctx, "plate_solve", preset, getattr(objetivo, "uid", None) or _nombre(objetivo))
             break
         except Exception as e:
             fallos.append(f"'{_nombre(objetivo)}' (estrellas {_pct_estrellas(objetivo):.2f} %, semilla "

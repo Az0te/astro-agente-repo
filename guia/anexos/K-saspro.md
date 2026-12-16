@@ -221,6 +221,6 @@ El GHS de `estirarCandidatos` es un candidato con pivote en el cielo; el del esq
 
 ## Documentación de SASpro y herramientas a mano
 
-- **Índice de las 88 páginas de ayuda** de SASpro, agrupadas por paso, con la herramienta nuestra que hace cada una y los 4 flujos predefinidos del Workflow Assistant: [saspro-documentacion.md](../detalle/saspro-documentacion.md). `ayudaProceso(proceso, explicar: true)` lee la página y nuestra ficha; `listarComandos` da los comandos que hay de verdad en la versión instalada.
+- **Índice de las 89 páginas de ayuda** de SASpro, agrupadas por paso, con la herramienta nuestra que hace cada una y los 4 flujos predefinidos del Workflow Assistant: [saspro-documentacion.md](../detalle/saspro-documentacion.md). `ayudaProceso(proceso, explicar: true)` lee la página y nuestra ficha; `listarComandos` da los comandos que hay de verdad en la versión instalada.
 - **Fichas** de Multiscale Decomposition, Texture and Clarity, CLAHE, Selective Color, Frequency Separation, Curves, Saturation / Chroma, Hyperbolic Stretch, SCNR, Halo-B-Gon y Cosmic Clarity (números de partida, aspecto PixInsight, si se automatiza): [saspro-herramientas-manuales.md](../detalle/saspro-herramientas-manuales.md).
 - **Capas de escala:** `verCapas` enseña y mide cada capa (qué es grano, qué filamento); `multiescala` aplica ganancias por capa con las estrellas protegidas. En LBN 788, 0,6/0,85/1,6/1,6/1,3 (`mlt_fuerte` en `contrasteCandidatos`) dio +35 % de estructura sin grano con el ruido × 0,64.

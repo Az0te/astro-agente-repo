@@ -2,7 +2,7 @@
 
 [← Anexo K](../anexos/K-saspro.md) · [Índice](../SKILL.md)
 
-Las 88 páginas de ayuda que trae SASpro 2.2.3 (carpeta `_internal/setiastro/saspro/docs` de la instalación), agrupadas por paso. Para leer una: `ayudaProceso(proceso=<id>, explicar=true)` (resumen, secciones y texto; con nuestra ficha si la hay en [saspro-herramientas-manuales.md](saspro-herramientas-manuales.md)). Tras los dos puntos, la herramienta de SetiAstroPilot que lo hace o lo compara; «procesoSAS» = comando de SASpro que se puede lanzar tal cual; «—» = sólo a mano en SASpro (14 dic 2026).
+Las 89 páginas de ayuda que trae SASpro 2.3.0 (carpeta `_internal/setiastro/saspro/docs` de la instalación), agrupadas por paso. Para leer una: `ayudaProceso(proceso=<id>, explicar=true)` (resumen, secciones y texto; con nuestra ficha si la hay en [saspro-herramientas-manuales.md](saspro-herramientas-manuales.md)). Tras los dos puntos, la herramienta de SetiAstroPilot que lo hace o lo compara; «procesoSAS» = comando de SASpro que se puede lanzar tal cual; «—» = sólo a mano en SASpro (14 dic 2026; 2.3.0 el 16 dic: Image Compare nueva y cambios en Cosmic Clarity, Remove Stars y Blemish Blaster).
 
 **Apilado y preparación de subs.**
 
@@ -51,7 +51,7 @@ Las 88 páginas de ayuda que trae SASpro 2.2.3 (carpeta `_internal/setiastro/sas
 
 **Ruido, deconvolución, nitidez y detalle por escalas.**
 
-- `cosmic_clarity` Cosmic Clarity: `ruidoCandidatos`, `nitidezCandidatos`, procesoSAS
+- `cosmic_clarity` Cosmic Clarity: `ruidoCandidatos`, `nitidezCandidatos`, procesoSAS. Desde 2.3.0 elige modelos AI4 (gratis, los que usamos) o AI5 (Cosmic Clarity 5, de pago: Denoise por frecuencias, bandas y walking noise, Super Resolution, Dust and Donut Remover)
 - `cosmic_clarity_satellite` Cosmic Clarity — Satellite Removal: —
 - `convo` Convolution / Deconvolution: `deconvolucionCandidatos`, procesoSAS
 - `aberration_ai` R.A.'s Aberration Correction (AI): procesoSAS
@@ -61,7 +61,7 @@ Las 88 páginas de ayuda que trae SASpro 2.2.3 (carpeta `_internal/setiastro/sas
 
 **Estrellas.**
 
-- `remove_stars` Remove Stars: `separarEstrellas`, procesoSAS
+- `remove_stars` Remove Stars: `separarEstrellas`, procesoSAS. Desde 2.3.0, Dark Star con los modelos AI5 (de pago)
 - `add_stars` Add Stars: `recombinarEstrellas`
 - `star_stretch` Star Stretch: `estirarEstrellas`, procesoSAS
 - `halo_b_gon` Halo-B-Gon: `halosCandidatos`, procesoSAS
@@ -104,7 +104,7 @@ Las 88 páginas de ayuda que trae SASpro 2.2.3 (carpeta `_internal/setiastro/sas
 - `mask_creation` Mask Creation: `crearMascara`, `ajustarMascara`
 - `layers` Layers Dock: —
 - `clone_stamp` Clone Stamp: —
-- `blemish_blaster` Blemish Blaster: —
+- `blemish_blaster` Blemish Blaster: —. Desde 2.3.0, Halo Blaster: mide un halo o un reflejo fantasma y lo resta
 - `crop` Crop Tool: `recortarVista`
 - `fx` FX Module: —
 - `signature_insert` Signature / Insert: —
@@ -116,6 +116,7 @@ Las 88 páginas de ayuda que trae SASpro 2.2.3 (carpeta `_internal/setiastro/sas
 - `view_bundles` View Bundles: —
 - `image_view` The Image View: —
 - `image_peeker` Image Peeker: —
+- `image_compare` Image Compare: — (2.3.0: cortinilla entre dos imágenes abiertas; nosotros comparamos con `compararFinales`)
 
 **Planetaria, Luna y Sol.**
 
