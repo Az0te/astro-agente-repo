@@ -1550,7 +1550,9 @@ def _galeria(r, base_p, modo=None, lado=800, original=True):
             ps_orig = ps = _params_estirado(b)
             if modo == "modelo" and cands:
                 ref = next((c for c in cands if c.get("id") == r.get("recomendado")), cands[0])
-                ps = _params_estirado(_reducir(_p(np.load(TRABAJO / f"{ref['id']}.npy", mmap_mode="r")), lado))
+                qref = _reducir(_p(np.load(TRABAJO / f"{ref['id']}.npy", mmap_mode="r")), lado)
+                ps = _params_estirado(qref)
+                med_ref = [float(np.median(qref[c])) for c in range(qref.shape[0])]
         if original:                            # en paletas la de partida no es comparable
             ver = (lambda q: _estirar_con(q, ps_orig)) if lineal else (lambda q: q)
             o = {"metodo": "Original (de partida)", "previa": _jpg(ver(b), TRABAJO / f"{grupo}_original{suf}.jpg", 85)}
@@ -1566,7 +1568,14 @@ def _galeria(r, base_p, modo=None, lado=800, original=True):
             completo = _p(np.load(TRABAJO / f"{c['id']}.npy", mmap_mode="r"))
             q = _reducir(completo, lado)
             lin = M.lineal(q) and not _ya_estirado(c["id"])   # tras estirar ya no son lineales: se ven tal cual
-            c["previa"] = _jpg(_estirar_con(q, ps) if (ps and lin) else (M.autoestirar(q) if lin else q),
+            ps_c = ps
+            if modo == "modelo" and ps and lin:
+                # Gradiente: mismo estirado, pero el negro de cada canal anclado al cielo de ESTE candidato. GraXpert
+                # iguala el cielo de los tres canales (resta un pedestal distinto por canal) y con el negro de otro
+                # candidato su previa salía roja (R por encima, G/B por debajo) o negra (B33, 15 dic 2026).
+                ps_c = [(min(max(0.0, c0 + float(np.median(q[k])) - med_ref[min(k, len(med_ref) - 1)]), 0.99), m)
+                        for k, (c0, m) in enumerate(ps[:q.shape[0]])]
+            c["previa"] = _jpg(_estirar_con(q, ps_c) if (ps_c and lin) else (M.autoestirar(q) if lin else q),
                                TRABAJO / f"{c['id']}.jpg", 85)
             if zona:
                 z = np.asarray(completo[:, zona[0], zona[1]], dtype=np.float32)
@@ -1574,6 +1583,8 @@ def _galeria(r, base_p, modo=None, lado=800, original=True):
             if modo:
                 dlt = b - q
                 if modo == "modelo":            # misma escala en todos para comparar cuánto quita cada uno
+                    # sin el pedestal de cada canal (GraXpert lo cambia por canal): se compara la forma del modelo
+                    dlt = dlt - np.median(dlt, axis=(1, 2), keepdims=True)
                     if escala_modelo is None:
                         escala_modelo = (np.percentile(dlt, 1, axis=(1, 2), keepdims=True),
                                          np.percentile(dlt, 99, axis=(1, 2), keepdims=True))

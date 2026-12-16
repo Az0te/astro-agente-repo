@@ -58,6 +58,11 @@ CARPETAS_TIPO = (("darkflat", ("darkflat", "flatdark", "darkflats", "flatdarks")
 #  - vigilante (faulthandler): si en VIGILANTE_S no hay ni un latido, vuelca la pila de TODOS los hilos al registro
 #    (lo mismo que un py-spy dump, sin instalar nada) para ver dónde se ha parado.
 HILOS_ALINEADO = 1          # 0 = automático (hasta 4 hilos)
+# Calibración (15-dic): la lectura sigue en el hilo principal (ctx.load_image de SASpro), y dark/flat/cosmética,
+# debayer, medida de estrellas y guardado van en HILOS_CALIBRADO hilos (numpy/OpenCV/scipy sueltan el GIL). El
+# debayer de SASpro va con un candado, de uno en uno. No son procesos: dentro de SASpro (PyInstaller) un proceso nuevo
+# arrancaría otro SASpro. 1 = como antes, todo en serie. Mismo resultado bit a bit (probado con 24 tomas de M31).
+HILOS_CALIBRADO = 3
 MAX_ESPERA_TOMA_S = 600
 VIGILANTE_S = 900
 
@@ -97,6 +102,21 @@ class _Bitacora:
             b.f.close()
         except Exception:
             pass
+
+
+class _EnLineaCal:
+    """Mismo uso que un ThreadPoolExecutor, pero ejecuta en el sitio (HILOS_CALIBRADO = 1)."""
+    def submit(self, fn, *a):
+        from concurrent.futures import Future
+        f = Future()
+        try:
+            f.set_result(fn(*a))
+        except Exception as e:
+            f.set_exception(e)
+        return f
+
+    def shutdown(self, **k):
+        pass
 
 
 def _ev():
@@ -415,10 +435,20 @@ def _cosmetica(p, malos, mosaico):
     return p
 
 
-def _calibrar(ctx, ruta, dark, flat_n, malos, mosaico, patron):
+def _calibrar(ctx, ruta, dark, flat_n, malos, mosaico, patron, tiempos=None):
     """Devuelve (calibrada (c,h,w) con debayer en OSC, cabecera, meta, mediana cruda, plano sin interpolar (h,w)): el
     mosaico CFA calibrado en OSC o el plano mono, que es lo que usa el drizzle."""
+    tiempos = tiempos if tiempos is not None else defaultdict(float)
+    t = time.time()
     p, cab, meta = _leer(ctx, ruta)
+    tiempos["leer"] += time.time() - t
+    cal, crudo, plano = _calibrar_datos(p, dark, flat_n, malos, mosaico, patron, tiempos)
+    return cal, cab, meta, crudo, plano
+
+
+def _calibrar_datos(p, dark, flat_n, malos, mosaico, patron, tiempos, candado=None):
+    """La parte de _calibrar que no toca SASpro salvo el debayer (con candado si se da): (calibrada, crudo, plano)."""
+    t = time.time()
     crudo = float(np.median(p[0, ::8, ::8]))
     if dark is not None:
         p = p - dark
@@ -426,9 +456,16 @@ def _calibrar(ctx, ruta, dark, flat_n, malos, mosaico, patron):
         p = p / flat_n
     p = _cosmetica(p, malos, mosaico)
     plano = np.ascontiguousarray(p[0], np.float32)
+    tiempos["dark_flat_cosmetica"] += time.time() - t
     if mosaico:
-        p, _ = _C._debayer(p[0], patron or "RGGB")
-    return np.ascontiguousarray(p, np.float32), cab, meta, crudo, plano
+        t = time.time()
+        if candado is not None:
+            with candado:
+                p, _ = _C._debayer(p[0], patron or "RGGB")
+        else:
+            p, _ = _C._debayer(p[0], patron or "RGGB")
+        tiempos["debayer"] += time.time() - t
+    return np.ascontiguousarray(p, np.float32), crudo, plano
 
 
 # --- Métricas -----------------------------------------------------------------------------------------------------
@@ -930,6 +967,24 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     # --- 1. calibración y medida, noche a noche ---------------------------------------------------------------
     tomas = []
     calibracion = []
+    t_cal = defaultdict(float)          # segundos por paso (sumados entre hilos), para ver dónde se va el tiempo
+    import threading
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Agotado
+    hilos_cal = max(1, int(HILOS_CALIBRADO or 1))
+    candado = threading.Lock()
+    import itertools
+    numero = itertools.count()
+    ex_cal = ThreadPoolExecutor(hilos_cal, thread_name_prefix="calibrado") if hilos_cal > 1 else _EnLineaCal()
+
+    def _esperar(fut):
+        t_lim = time.time() + MAX_ESPERA_TOMA_S
+        while True:
+            try:
+                return fut.result(timeout=1.0)
+            except _Agotado:
+                _ev()
+                if time.time() > t_lim:
+                    raise RuntimeError(f"calibración de una toma sin terminar en {MAX_ESPERA_TOMA_S} s")
     for n in g["noches"]:
         if n["flat"]:
             ruta_flat = n["flat"]
@@ -947,25 +1002,56 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
         ls = n["lights"]
         if max_tomas:
             ls = ls[::max(1, len(ls) // max(1, int(max_tomas)))][:int(max_tomas)]
-        for li in ls:
+        def _trabajo(p, li, dst, dst_plano):
+            cal, crudo, plano = _calibrar_datos(p, dark, flat_n, malos, mosaico, patron, t_cal, candado)
+            del p
+            t1 = time.time()
+            m = _medir(_C._lum(cal))
+            t_cal["medir"] += time.time() - t1
+            t1 = time.time()
+            np.save(dst, cal)
+            if dst_plano is not None:              # el plano sin interpolar (CFA en OSC) para el drizzle
+                np.save(dst_plano, plano)
+            t_cal["guardar"] += time.time() - t1
+            return m, crudo
+
+        def _recoger(fut, li, dst, dst_plano, cab, meta):
             try:
-                p, cab, meta, crudo, plano = _calibrar(ctx, li["ruta"], dark, flat_n, malos, mosaico, patron)
+                m, crudo = _esperar(fut)
             except Exception as e:
                 avisos.append(f"{Path(li['ruta']).name}: no se pudo calibrar ({str(e)[:100]})")
-                continue
-            m = _medir(_C._lum(p))
-            dst = trab / f"c_{len(tomas):04d}.npy"
-            np.save(dst, p)
+                return
             t_ = {"ruta": li["ruta"], "noche": n["noche"], "cab": li["cab"], "meta": meta, "m": m,
                   "crudo_adu": crudo * 65535, "npy": dst}
-            if con_drizzle:                     # el plano sin interpolar (CFA en OSC) para el drizzle
-                t_["plano"] = trab / f"p_{len(tomas):04d}.npy"
-                np.save(t_["plano"], plano)
+            if dst_plano is not None:
+                t_["plano"] = dst_plano
             tomas.append(t_)
-            del plano
+
+        en_vuelo = []                       # (futuro, li, dst, dst_plano, cab, meta), en el orden de lectura
+        for li in ls:
+            k = next(numero)                 # contador propio: con una toma fallida no se repiten nombres
+            dst = trab / f"c_{k:04d}.npy"
+            dst_plano = (trab / f"p_{k:04d}.npy") if con_drizzle else None
+            t1 = time.time()
+            try:
+                p, cab, meta = _leer(ctx, li["ruta"])
+            except Exception as e:
+                avisos.append(f"{Path(li['ruta']).name}: no se pudo leer ({str(e)[:100]})")
+                continue
+            t_cal["leer"] += time.time() - t1
+            en_vuelo.append((ex_cal.submit(_trabajo, p, li, dst, dst_plano), li, dst, dst_plano, cab, meta))
+            del p
+            while len(en_vuelo) > hilos_cal:     # memoria acotada: como mucho hilos+1 tomas a la vez
+                _recoger(*en_vuelo.pop(0))
+            _ev()
+        while en_vuelo:
+            _recoger(*en_vuelo.pop(0))
             _ev()
         del flat_n, f
-    pasos.append(f"Calibradas y medidas {len(tomas)} tomas ({_r((time.time() - t0) / 60, 1)} min)")
+    ex_cal.shutdown(wait=False, cancel_futures=True)
+    pasos.append(f"Calibradas y medidas {len(tomas)} tomas en {hilos_cal} hilo{'s' if hilos_cal > 1 else ''} "
+                 f"({_r((time.time() - t0) / 60, 1)} min; por paso: "
+                 + ", ".join(f"{k} {_r(v / 60, 1)} min" for k, v in t_cal.items()) + ")")
 
     # --- 2. selección ------------------------------------------------------------------------------------------
     fuera = {}
