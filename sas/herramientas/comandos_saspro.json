@@ -1,6 +1,6 @@
 {
- "version_saspro": "2.2.3",
- "fecha": "2026-12-14",
+ "version_saspro": "2.3.0.post2",
+ "fecha": "2026-12-16",
  "comandos": {
   "abe": {
    "nombre": "Automatic Background Extraction",
@@ -22,7 +22,7 @@
     },
     "downsample": {
      "tipo": "int",
-     "defecto": 6,
+     "defecto": 4,
      "min": 1,
      "max": 64,
      "opcional": true
@@ -374,7 +374,17 @@
       "sharpen",
       "denoise",
       "both",
-      "superres"
+      "superres",
+      "dust"
+     ],
+     "opcional": true
+    },
+    "ai_version": {
+     "tipo": "enum",
+     "defecto": "AI4",
+     "valores": [
+      "AI4",
+      "AI5"
      ],
      "opcional": true
     },
@@ -463,6 +473,92 @@
      "min": 2,
      "max": 4,
      "opcional": true
+    },
+    "ai5_spike_rule": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "ai5_denoise_mode": {
+     "tipo": "enum",
+     "defecto": "normal",
+     "valores": [
+      "normal",
+      "banding",
+      "freq",
+      "walking"
+     ],
+     "opcional": true
+    },
+    "ai5_dn_fine_luma": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "ai5_dn_coarse_luma": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "ai5_dn_fine_color": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "ai5_dn_coarse_color": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
+    },
+    "ai5_dn_scale": {
+     "tipo": "float",
+     "defecto": 6.0,
+     "min": 1.5,
+     "max": 32.0,
+     "opcional": true
+    },
+    "ai5_dn_snr": {
+     "tipo": "float",
+     "defecto": 3.0,
+     "min": 0.0,
+     "max": 50.0,
+     "opcional": true
+    },
+    "dust_strength": {
+     "tipo": "float",
+     "defecto": 1.0,
+     "min": 0.0,
+     "max": 2.0,
+     "opcional": true
+    },
+    "dust_correction": {
+     "tipo": "enum",
+     "defecto": "divide",
+     "valores": [
+      "divide",
+      "subtract"
+     ],
+     "opcional": true
+    },
+    "dust_map": {
+     "tipo": "bool",
+     "defecto": true,
+     "opcional": true
+    },
+    "ai5_sr_grain": {
+     "tipo": "float",
+     "defecto": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "opcional": true
     }
    }
   },
@@ -505,7 +601,7 @@
     },
     "amount": {
      "tipo": "float",
-     "defecto": 0.5,
+     "defecto": 1.0,
      "min": 0.0,
      "max": 1.0,
      "opcional": true
@@ -1161,6 +1257,11 @@
      "tipo": "path",
      "defecto": "",
      "opcional": true
+    },
+    "ai5": {
+     "tipo": "bool",
+     "defecto": false,
+     "opcional": true
     }
    }
   },
@@ -1391,18 +1492,18 @@
     "target_median": {
      "tipo": "float",
      "defecto": 0.25,
-     "min": 0.0,
-     "max": 1.0,
+     "min": 0.001,
+     "max": 0.99,
      "opcional": true
     },
     "linked": {
      "tipo": "bool",
-     "defecto": true,
+     "defecto": false,
      "opcional": true
     },
     "normalize": {
      "tipo": "bool",
-     "defecto": true,
+     "defecto": false,
      "opcional": true
     },
     "apply_curves": {
@@ -1412,7 +1513,7 @@
     },
     "curves_boost": {
      "tipo": "float",
-     "defecto": 0.0,
+     "defecto": 0.2,
      "min": 0.0,
      "max": 1.0,
      "opcional": true
