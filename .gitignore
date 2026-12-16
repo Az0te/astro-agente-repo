@@ -36,3 +36,6 @@ pruebas/guia/validar_llamadas_anexo_j.py
 
 # Registro de sesiones de modelos locales para ajuste fino (4 dic 2026): solo en este PC, no se sube
 /registro/
+
+# Lo genera npm install en cada máquina: no se sube
+package-lock.json
