@@ -220,6 +220,18 @@ def ruido(c):
     pr, pre, m = c.get("proceso"), c.get("preset") or {}, str(c.get("metodo") or "")
     dos = ", dos pasadas seguidas" if "×2" in m else ""
     cielo = (f", sólo en el cielo: con una máscara ({ruta('Mask Creation')}) que tape el objeto" if "máscara" in m else "")
+    if pr == "cosmic_clarity" and pre.get("ai_version") == "AI5":
+        op = pre.get("ai5_denoise_mode", "normal")
+        if op == "freq":
+            v = (f"modo Frequency, fino {_g(pre.get('ai5_dn_fine_luma', 1.0))} y grueso "
+                 f"{_g(pre.get('ai5_dn_coarse_luma', 1.0))}")
+        elif op == "banding":
+            v = "modo Banding (sólo bandas del sensor)"
+        else:
+            v = (f"modo {'Walking Noise' if op == 'walking' else 'Normal'}, luminancia "
+                 f"{_g(pre.get('denoise_luma', 0.5))} y color {_g(pre.get('denoise_color', 0.5))}")
+        return (f"{ruta('Cosmic Clarity')}: motor AI5 (Cosmic Clarity 5, con licencia), Denoise, {v}{dos}{cielo}. Quita "
+                "grano con IA; pasado de 0,6 en lineal deja la nebulosa de plástico: compáralo al 100 %.")
     if pr == "cosmic_clarity":
         return (f"{ruta('Cosmic Clarity')}: modo Denoise, luminancia {_g(pre.get('denoise_luma', 0.5))} y color "
                 f"{_g(pre.get('denoise_color', 0.5))}{dos}{cielo}. Quita grano con IA; cuanto más alto, más limpio pero "
@@ -239,6 +251,15 @@ def ruido(c):
 
 def nitidez(c):
     pr, pre = c.get("proceso"), c.get("preset") or {}
+    if pr == "cosmic_clarity" and pre.get("ai_version") == "AI5":
+        cm = pre.get("stellar_correct_mode", "correct_sharpen")
+        if cm == "correct_only":
+            v = "sólo corrección (arregla la forma de las estrellas, como BXT Correct Only)"
+        else:
+            v = (f"estelar {_g(pre.get('stellar_amount', 0.5))} y no estelar {_g(pre.get('nonstellar_amount', 0.5))}"
+                 + (", sin corrección" if cm == "sharpen_only" else ", con corrección"))
+        return (f"{ruta('Cosmic Clarity')}: motor AI5 (Cosmic Clarity 5, con licencia), Sharpen, {v}. Afila con IA sin "
+                "subir el ruido; más de 0,5 estrecha más las estrellas pero endurece la nebulosa.")
     if pr == "cosmic_clarity":
         return (f"{ruta('Cosmic Clarity')}: modo Sharpen, {pre.get('sharpening_mode', 'Both')} (estrellas y nebulosa), PSF "
                 f"automática, estelar {_g(pre.get('stellar_amount', 0.5))} y no estelar "

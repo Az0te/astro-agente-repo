@@ -1425,6 +1425,20 @@
        "type": "number"
       },
       "description": "Fuerzas que se prueban en dos pasadas seguidas, en Cosmic Clarity y NoiseX (por defecto [0.5, 0.7] en lineal y [0.25] estirada; NoiseX 0,3×2 estirada). Mejor dos pasadas medias que una de 0,9."
+     },
+     "ai5": {
+      "description": "Cosmic Clarity 5 (AI5; SASpro ≥ 2.3 con licencia y modelos; sin licencia no sale y va en omitidos). Por defecto: lineal normal 0,5, walking 0,5 y frecuencias 0,5/0,5; estirada normal 0,3 y 0,5 (banco del 16 dic 2026: a igual fuerza quita lo mismo que NXT pero se lleva algo más de estructura media; más de 0,6 empasta). false = sin AI5. Lista de objetos = un candidato por objeto con el preset de cosmic_clarity: ai5_denoise_mode normal|freq|banding|walking; denoise_luma/denoise_color (normal, walking); ai5_dn_fine_luma, ai5_dn_coarse_luma, ai5_dn_fine_color, ai5_dn_coarse_color, ai5_dn_scale (px), ai5_dn_snr (freq); _pasadas.",
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      ]
      }
     }
    }
@@ -2102,6 +2116,20 @@
      "mascara_invertir": {
       "type": "boolean",
       "description": "Invertir la máscara (proteger lo blanco)."
+     },
+     "ai5": {
+      "description": "Cosmic Clarity 5 sharpen (AI5; SASpro ≥ 2.3 con licencia). Por defecto estelar = no estelar 0,3 y 0,5 (no sube el ruido ni quema, a diferencia de Cosmic Clarity 4). false = sin AI5. Lista de objetos = un candidato por objeto: stellar_amount, nonstellar_amount (0–1), stellar_correct_mode correct_sharpen|sharpen_only|correct_only, ai5_star_light (lineal), _pasadas.",
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      ]
      }
     }
    }
@@ -2183,6 +2211,20 @@
        "type": "number"
       },
       "description": "Cantidades de Cosmic Clarity sharpen (por defecto [0.5, 0.8]); [] para no probarlo."
+     },
+     "ai5": {
+      "description": "Cosmic Clarity 5 (AI5; SASpro ≥ 2.3 con licencia): por defecto solo corrección de aberraciones y corrección + sharpen 0,3 y 0,5 (0,5 estrecha las estrellas como BXT estrellas 0,3, sin anillos). false = sin AI5. Lista de objetos: stellar_amount, nonstellar_amount, stellar_correct_mode correct_sharpen|sharpen_only|correct_only, ai5_star_light.",
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      ]
      }
     }
    }

@@ -1326,17 +1326,111 @@ def _comprobar_ia(proceso, preset=None):
                            "vuelve a lanzar el puente (Flujos de trabajo > Scripts > AstroPilot).")
 
 
+# --- Cosmic Clarity 5 (AI5, SASpro ≥ 2.3; licencia de pago de Rafael desde el 16 dic 2026) ---------------------------
+# Los términos (setiastro.com/cosmic-clarity-ai5-terms, 14 dic 2026) permiten usar los modelos SOLO dentro de SASpro, con
+# la licencia de quien lo ejecuta: aquí solo se llama al comando cosmic_clarity de su SASpro. Nunca se copian modelos ni
+# la clave, y lo que sale de AI5 no se usa para entrenar nada. Sin licencia o sin modelos, los candidatos AI5 no salen
+# (ready() no abre ninguna ventana; lanzar AI5 bloqueado sí abriría la de la licencia y pararía el puente).
+_AI5_ETAPA = {"denoise": "denoise", "sharpen": "sharpen", "dust": "dust", "superres": "superres"}
+
+
+# Candidatos por defecto, del banco de pruebas del 16 dic 2026 (LBN 788, IC 1805 Hα y M31; lineal y estirada):
+# - Ruido lineal: a igual fuerza AI5 «normal» quita lo mismo que NXT pero se lleva más estructura media (2–8 px); walking
+#   y frecuencias 0,5/0,5 guardan más. Más de 0,6, freq 1/1 o dos pasadas dejan la imagen de plástico. «banding» no hizo
+#   nada en datos con dithering.
+# - Ruido estirada: 0,3–0,5; más arriba desplaza el color del cielo en galaxias (M31: 0,016 a 0,8).
+# - Nitidez y deconvolución: AI5 no sube el ruido (×1,00–1,03, Cosmic Clarity 4 ×1,1–2,7) ni hace anillos en estrellas
+#   brillantes; 0,5 estrecha las estrellas como BXT 0,3 y saca más detalle en el objeto. «solo corrección» ≈ BXT solo
+#   corrección, algo más flojo.
+AI5_DENOISE_LINEAL = [
+    {"ai5_denoise_mode": "normal", "denoise_luma": 0.5, "denoise_color": 0.5},
+    {"ai5_denoise_mode": "walking", "denoise_luma": 0.5, "denoise_color": 0.5},
+    {"ai5_denoise_mode": "freq", "ai5_dn_fine_luma": 0.5, "ai5_dn_fine_color": 0.5, "ai5_dn_coarse_luma": 0.5,
+     "ai5_dn_coarse_color": 0.5}]
+AI5_DENOISE_ESTIRADA = [{"ai5_denoise_mode": "normal", "denoise_luma": f, "denoise_color": f} for f in (0.3, 0.5)]
+AI5_NITIDEZ = [{"stellar_amount": a, "nonstellar_amount": a} for a in (0.3, 0.5)]
+AI5_DECONV = [{"stellar_correct_mode": "correct_only"}] + [{"stellar_amount": a, "nonstellar_amount": a} for a in (0.3, 0.5)]
+
+
+def _ai5_listo(modo="denoise", preset=None):
+    """(True, "") si SASpro ≥ 2.3 y Cosmic Clarity 5 tiene licencia y los modelos que necesita ese modo; si no, (False,
+    motivo). Solo lee el estado de la licencia (ai5_engine.ready): no abre diálogos ni lee la clave."""
+    if not _sas_al_menos(2, 3, 0):
+        return False, "Cosmic Clarity 5 (AI5) necesita SASpro 2.3 o posterior."
+    try:
+        from setiastro.saspro.cosmicclarity_engines import ai5_engine as E
+        ok, por_que = E.ready(E.needs(_AI5_ETAPA.get(modo, modo), preset or {}))
+        return bool(ok), ("" if ok else f"Cosmic Clarity 5 no disponible: {por_que}")
+    except Exception as e:
+        return False, f"Cosmic Clarity 5 no disponible ({type(e).__name__}: {str(e)[:160]})."
+
+
+def _ai5_preset(base, extra):
+    """Preset de cosmic_clarity con AI5: el del modo (base) más los valores pedidos (extra; '_pasadas' y '_mascara' van
+    aparte, como en el resto de candidatos)."""
+    p = {"ai_version": "AI5", "gpu": True, "create_new_view": False, **base}
+    p.update({k: v for k, v in dict(extra or {}).items()})
+    return p
+
+
+def _ai5_nombre(p):
+    """Nombre legible de un candidato AI5 a partir de su preset (para que Rafael pueda pedir los valores exactos)."""
+    modo = p.get("mode")
+    pas = f" ×{p['_pasadas']} pasadas" if int(p.get("_pasadas", 1)) > 1 else ""
+    if modo == "denoise":
+        op = p.get("ai5_denoise_mode", "normal")
+        if op == "freq":
+            v = (f"fino {p.get('ai5_dn_fine_luma', 1.0):g}/{p.get('ai5_dn_fine_color', 1.0):g}, grueso "
+                 f"{p.get('ai5_dn_coarse_luma', 1.0):g}/{p.get('ai5_dn_coarse_color', 1.0):g}, corte "
+                 f"{p.get('ai5_dn_scale', 6.0):g} px, SNR {p.get('ai5_dn_snr', 3.0):g}")
+        elif op == "banding":
+            v = "solo bandas"
+        else:
+            v = f"luma {p.get('denoise_luma', 0.5):g}, color {p.get('denoise_color', 0.5):g}"
+        return f"Cosmic Clarity 5 denoise {op} ({v}){pas}"
+    if modo == "sharpen":
+        cm = p.get("stellar_correct_mode", "correct_sharpen")
+        if cm == "correct_only":
+            return f"Cosmic Clarity 5 solo corrección (aberraciones){pas}"
+        extra = " + luz de estrella" if p.get("ai5_star_light") else ""
+        return (f"Cosmic Clarity 5 sharpen estelar {p.get('stellar_amount', 0.5):g}, no estelar "
+                f"{p.get('nonstellar_amount', 0.5):g}" + (" (sin corrección)" if cm == "sharpen_only" else "")
+                + extra + pas)
+    if modo == "dust":
+        return (f"Cosmic Clarity 5 polvo y donuts fuerza {p.get('dust_strength', 1.0):g} "
+                f"({p.get('dust_correction', 'divide')}){pas}")
+    return f"Cosmic Clarity 5 {modo}{pas}"
+
+
+def _ai5_lista(modo, base, valores, defecto):
+    """[(nombre, 'cosmic_clarity', preset)] de los candidatos AI5. valores: None = los de defecto (si hay licencia),
+    False o [] = ninguno, o una lista de dicts con los parámetros de cada candidato (barridos a mano). Devuelve también
+    el aviso si no se puede (None si va bien o si no se pidió)."""
+    if valores is False or (valores is not None and len(valores) == 0):
+        return [], None
+    lista = [_ai5_preset(base, v) for v in (defecto if valores is None else valores)]
+    ok, por_que = _ai5_listo(modo, lista[0] if lista else None)
+    if not ok:
+        return [], (por_que if valores is not None or _sas_al_menos(2, 3, 0) else None)
+    return [(_ai5_nombre(p), "cosmic_clarity", p) for p in lista], None
+
+
 def procesoSAS(ctx, proceso, preset=None, vista=None):
     """Lanza un proceso de SASpro de la lista blanca sobre una vista, con su preset (ver ayudaProceso). Con deshacer."""
     d = _doc(ctx, vista)
     n0, h0 = _n_deshacer(d), M.huella(d.image)
+    antes = {id(x) for x in _docs(ctx)}
     t0 = time.perf_counter()
     _correr(ctx, d, proceso, preset)
     cambio = M.huella(d.image) != h0
+    nuevas = [_nombre(x) for x in _docs(ctx) if id(x) not in antes]
     r = {"proceso": proceso, "vista": _nombre(d), "segundos": _r(time.perf_counter() - t0, 1), "cambio": cambio,
          "paso": _ultimo_paso(d) if _n_deshacer(d) != n0 else None}
     if not cambio and proceso not in ("plate_solve",):
         r["aviso"] = "La imagen no ha cambiado: revisa el preset o el registro."
+    if nuevas:      # p. ej. Cosmic Clarity 5 polvo deja siempre el mapa en <vista>_dustmap (16 dic 2026)
+        r["vistas_nuevas"] = nuevas
+        r["nota_vistas"] = "SASpro ha abierto estas vistas además de cambiar la imagen; ciérralas con cerrarVista si sobran."
     return r
 
 
@@ -2428,7 +2522,7 @@ SNR_DEBIL = 8.0        # SNR del objeto por debajo: capa débil (OIII/SII/Hβ de
 
 
 def ruidoCandidatos(ctx, vista=None, fuerzas=None, usar_graxpert=False, usar_nxt=None, nxt_fuerzas=None, syqon=None,
-                    dobles=None):
+                    dobles=None, ai5=None):
     """Pasos L14/NL6: Cosmic Clarity denoise a varias fuerzas, NoiseXTerminator (RC Astro, si está), GraXpert denoise y
     SyQon Prism Essential (solo lineal, si está) frente a no hacer nada: ruido del cielo y detalle que se pierde. Gana el
     que MÁS ruido quita perdiendo < 10 % del detalle (regla de Rafael, 25 nov 2026), sin dejar el fondo muerto. La vista
@@ -2477,6 +2571,10 @@ def ruidoCandidatos(ctx, vista=None, fuerzas=None, usar_graxpert=False, usar_nxt
     lista += [(f"Cosmic Clarity denoise {f} ×2 pasadas", "cosmic_clarity",
                {"mode": "denoise", "denoise_luma": float(f), "denoise_color": float(f), "create_new_view": False,
                 "gpu": True, "_pasadas": 2}) for f in dobles or []]
+    # Cosmic Clarity 5 (SASpro ≥ 2.3 con licencia): valores por defecto de la prueba del 16 dic 2026 (AI5_DENOISE_*).
+    l5, aviso_ai5 = _ai5_lista("denoise", {"mode": "denoise"}, ai5,
+                               AI5_DENOISE_LINEAL if lineal else AI5_DENOISE_ESTIRADA)
+    lista += l5
     if usar_nxt is None:
         usar_nxt = _rc.hay("nxt")
     if usar_nxt:
@@ -2513,6 +2611,8 @@ def ruidoCandidatos(ctx, vista=None, fuerzas=None, usar_graxpert=False, usar_nxt
                 "residual_estructura_objeto": _r(re_obj, 2), "cielo": c["cielo"], **M.recortes(q)}
 
     r = _comparar(ctx, d, "ruido", lista, medir)
+    if aviso_ai5:
+        omitidos.append(aviso_ai5)
     if omitidos:
         r.setdefault("omitidos", []).extend(omitidos)
     # Recomendación (25 nov 2026, Rafael): el que MÁS ruido quita perdiendo < 10 % del detalle y sin recortar. Antes ganaba
@@ -3166,8 +3266,8 @@ def colorSelectivoCandidatos(ctx, vista=None, tonos=None, niveles=("suave", "med
     return _galeria(r, p, "diferencia")
 
 
-def _fwhm_estrellas(L, n=300):
-    """FWHM mediana (px) de estrellas aisladas no saturadas, por momentos de segundo orden en una ventana de 15 px."""
+def _pos_estrellas(L):
+    """Picos de estrellas aisladas candidatas (más brillante primero, sin el 10 % más brillante): (ys, xs)."""
     hp = L - M._caja(L, 5)
     s = 1.4826 * float(np.median(np.abs(hp[::4, ::4] - np.median(hp[::4, ::4]))))
     cand = hp > 20 * max(s, 1e-9)
@@ -3182,12 +3282,22 @@ def _fwhm_estrellas(L, n=300):
                 pico &= v >= hp[ys + dy, xs + dx]
     ys, xs = ys[pico], xs[pico]
     orden = np.argsort(-hp[ys, xs])
+    orden = orden[len(orden) // 10:]                        # sin el 10 % más brillante (saturadas, halos)
+    return ys[orden], xs[orden]
+
+
+def _fwhm_estrellas(L, n=300, pos=None):
+    """FWHM mediana (px) de estrellas aisladas no saturadas, por momentos de segundo orden en una ventana de 15 px.
+    pos: (ys, xs) de _pos_estrellas de OTRA imagen (la de partida) para medir siempre las mismas estrellas; sin pos,
+    se detectan en L. Al comparar un antes y un después hay que pasar pos: la deconvolución hace detectables estrellas
+    débiles que no lo eran y la mediana de estrellas distintas no baja (BXT 0,3 en LBN 788 salía 4,7 → 5,1 px con
+    estrellas distintas y 4,6 → 3,9 con las mismas)."""
+    ys, xs = pos if pos is not None else _pos_estrellas(L)
     yy, xx = np.mgrid[-7:8, -7:8]
     f = []
-    for j in orden[len(orden) // 10:]:                      # sin el 10 % más brillante (saturadas, halos)
-        y, x = ys[j], xs[j]
+    for y, x in zip(ys, xs):
         w = L[y - 7:y + 8, x - 7:x + 8]
-        if w.max() > 0.95:
+        if w.shape != (15, 15) or w.max() > 0.95:
             continue
         w = np.clip(w - np.median(L[y - 15:y + 16, x - 15:x + 16]), 0, None)
         t = float(w.sum())
@@ -4186,9 +4296,9 @@ def estrellasNebulosaCandidatos(ctx, estrellas, vista=None, atenuaciones=(0.0, 0
     return _galeria(r, a, "diferencia")
 
 
-def nitidezCandidatos(ctx, vista=None, cantidades=(0.3, 0.5), modo="Both", superficie=True):
-    """L11/NL7 nitidez: compara Cosmic Clarity sharpen a varias cantidades. Mide el detalle fino del objeto, el ruido del
-    cielo y los recortes. La vista no cambia."""
+def nitidezCandidatos(ctx, vista=None, cantidades=(0.3, 0.5), modo="Both", superficie=True, ai5=None):
+    """L11/NL7 nitidez: compara Cosmic Clarity sharpen a varias cantidades (y Cosmic Clarity 5 si hay licencia). Mide el
+    detalle fino del objeto, el ruido del cielo y los recortes. La vista no cambia."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     z = M.zonas_objeto_cielo(p) if not M.lineal(p[:, ::8, ::8]) else None
@@ -4199,6 +4309,8 @@ def nitidezCandidatos(ctx, vista=None, cantidades=(0.3, 0.5), modo="Both", super
     lista = [(f"Cosmic Clarity sharpen {a:g}", "cosmic_clarity",
               {"mode": "sharpen", "sharpening_mode": modo, "auto_psf": True, "stellar_amount": float(a),
                "nonstellar_amount": float(a), "create_new_view": False}) for a in (cantidades or [])]
+    l5, aviso_ai5 = _ai5_lista("sharpen", {"mode": "sharpen"}, ai5, AI5_NITIDEZ)
+    lista += l5
 
     def medir(q):
         c = M.cielo(q)
@@ -4208,6 +4320,8 @@ def nitidezCandidatos(ctx, vista=None, cantidades=(0.3, 0.5), modo="Both", super
                 "ruido_vs_antes": _r(c["ruido"] / max(c0["ruido"], 1e-9), 3), **M.recortes(q)}
 
     r = _comparar(ctx, d, "nitidez", lista, medir)
+    if aviso_ai5:
+        r.setdefault("omitidos", []).append(aviso_ai5)
     ok = [x for x in r["candidatos"] if (x["metricas"]["ruido_vs_antes"] or 9) <= 1.15
           and (x["metricas"]["altos_pct"] or 0) - M.recortes(p)["altos_pct"] <= 0.02]
     if ok:
@@ -4229,7 +4343,7 @@ BXT_RANGOS = {"nebulosa": {"stars": 0.30, "ns": (0.25, 0.45, 0.65)},
 
 
 def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, stars=None, halos=0.0,
-                            correct_only=True, syqon=None, syqon_aplicacion=0.5, cosmic=(0.5, 0.8)):
+                            correct_only=True, syqon=None, syqon_aplicacion=0.5, cosmic=(0.5, 0.8), ai5=None):
     """L11/L13 deconvolución con BlurXTerminator (RC Astro, con su programa rc-astro), en lineal: solo corrección y
     una rejilla de nonstellar (rango por tipo de campo, como bxtCandidatos de PixInsight) frente a no hacer nada. Mide
     FWHM de las estrellas, anillos oscuros alrededor de las brillantes (ringing), «gusanos» (alta frecuencia del cielo
@@ -4241,7 +4355,8 @@ def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, s
     hay_bxt = _rc.hay("bxt")
     # 25 nov 2026: sin BXT ni SyQon, al menos Cosmic Clarity sharpen (la deconvolución por IA gratuita de SASpro, con PSF
     # automática), como candidato más; con BXT también, para comparar.
-    if not hay_bxt and not syqon and not cosmic:
+    l5, aviso_ai5 = _ai5_lista("sharpen", {"mode": "sharpen"}, ai5, AI5_DECONV)
+    if not hay_bxt and not syqon and not cosmic and not l5:
         e = _rc.estado()
         raise RuntimeError("BlurXTerminator no está disponible: " + (
             "no encuentro rc-astro (RC Astro CLI)." if not e.get("exe") else "sin licencia válida en rc-astro."))
@@ -4257,6 +4372,7 @@ def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, s
     cpx, obj = z["cielo_px"], (z["obj_px"] if z["obj_px"].any() else None)
     anillo = _anillos_estrellas(L0)
     c0 = M.cielo(p)
+    pos0 = _pos_estrellas(L0)                              # las mismas estrellas en todos (16 dic 2026)
 
     def hf(L, m):
         if m is None or not m.any():
@@ -4267,7 +4383,7 @@ def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, s
         L = M.lum(q)
         c = M.cielo(q)
         cie, rui = float(c["cielo"]), float(c["ruido"])
-        fw, nfw = _fwhm_estrellas(L)
+        fw, nfw = _fwhm_estrellas(L, pos=pos0)
         osc = 100.0 * float((L[anillo] < cie - 3 * max(rui, 1e-9)).mean()) if anillo.any() else None
         return {"fwhm_px": _r(fw, 2), "estrellas_medidas": nfw, "anillo_oscuro_pct": _r(osc, 2),
                 "hf_cielo": _r(hf(L, cpx), 7), "hf_objeto": _r(hf(L, obj), 7),
@@ -4287,6 +4403,7 @@ def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, s
     lista += [(f"Cosmic Clarity sharpen {float(a):g} (PSF automática)", "cosmic_clarity",
                {"mode": "sharpen", "sharpening_mode": "Both", "auto_psf": True, "stellar_amount": float(a),
                 "nonstellar_amount": float(a), "create_new_view": False}) for a in (cosmic or [])]
+    lista += l5
     if not hay_bxt:
         e = _rc.estado()
         aviso_bxt = ("BlurXTerminator no está disponible (" + ("no encuentro rc-astro" if not e.get("exe") else
@@ -4296,6 +4413,8 @@ def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, s
     r = _comparar(ctx, d, "deconv", lista, medir)
     if aviso_bxt:
         r["aviso_bxt"] = aviso_bxt
+    if aviso_ai5:
+        r.setdefault("omitidos", []).append(aviso_ai5)
     m0 = medir(p)
     r["antes"] = m0
     ref = next((x for x in r["candidatos"] if x["preset"] == ref_preset), None)

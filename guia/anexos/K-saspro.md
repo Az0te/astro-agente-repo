@@ -23,9 +23,9 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | L8 Astrometría | `resolverAstrometria` (resolvedor de SASpro con su índice Gaia; ASTAP o astrometry.net si están configurados) |
 | L9 Gradiente | **`gradienteCandidatos`** (ABE polinomio 1 y 2, ABE con RBF, GraXpert IA, SyQon DeepGradient) → `aplicarCandidato` |
 | L10 Combinación | `combinarRGB` (mono con rueda) en su sitio; la inyección, **`combinarCandidatos`** → `aplicarCandidato`, con la RGB ya calibrada (tras L12) y antes de separar estrellas: como en Siril, la herramienta mide el continuo en las estrellas y las deja fuera ([Anexo I](I-siril.md)). **Ruta de paleta**: `alinearMasters` lee el tiempo total y el filtro de cada master (PCL:TotalExposureTime, LIVETIME o EXPTIME × NCOMBINE) y devuelve `ruta_paso10`; con la banda estrecha ≥ 4 veces la RGB, `combinarCandidatos` se niega en nebulosas salvo `motivo` (emisión y reflexión, o el usuario pide color RGB), `paletasCandidatos` deja de negarse y `exportarFinal` pide la paleta aplicada. En NO lineal (RGB y Hα estirados y sin estrellas, [receta HaRGB](#flujos-bernhard)): **`combinarEstiradoCandidatos`**. |
-| L11 Deconvolución de corrección | **`deconvolucionCandidatos`** → `aplicarCandidato` con el candidato **«solo corrección»** (BXT *correct only*), no el recomendado: va **antes del color** para que la calibración mida estrellas corregidas. En la RGB y en cada capa de banda estrecha, por su lado |
+| L11 Deconvolución de corrección | **`deconvolucionCandidatos`** → `aplicarCandidato` con el candidato **«solo corrección»** (BXT *correct only*; sin BXT, el de Cosmic Clarity 5), no el recomendado: va **antes del color** para que la calibración mida estrellas corregidas. En la RGB y en cada capa de banda estrecha, por su lado |
 | L12 Color | **`calibrarColorEspectral`** obligatoria (SFCC sin ventana, con astrometría; filtros de la cabecera, también el que lleva delante una OSC). `calibrarColor` (balance por estrellas) sólo si la espectral falla o da `no_cumple`, y se dice; **`calibrarColor(comparar: true)`** compara la espectral propia con SPCC y SSSC de SASpro; `calibrarColor(matriz: true)`, nunca con banda estrecha. Después, el estirado va **enlazado** ([notas](#notas-tabla)) |
-| L13 Deconvolución completa | **`deconvolucionCandidatos(correct_only: false)`** sobre la versión ya corregida y calibrada → `aplicarCandidato` con el recomendado (o ninguno, si no gana a no hacer nada). En la RGB y en cada capa de banda estrecha |
+| L13 Deconvolución completa | **`deconvolucionCandidatos(correct_only: false)`** (BXT, Parallax y, con licencia, Cosmic Clarity 5 0,3 / 0,5: [AI5](#ai5)) sobre la versión ya corregida y calibrada → `aplicarCandidato` con el recomendado (o ninguno, si no gana a no hacer nada). En la RGB y en cada capa de banda estrecha |
 | L14 Ruido suave | **`ruidoCandidatos(fuerzas: [0.2, 0.3], nxt_fuerzas: [0.2, 0.3], dobles: [])`** antes de separar estrellas, solo si la capa es ruidosa (RGB corta, p. ej. ≤ 30 min por canal) → `aplicarCandidato`; la pasada principal es la de L15 sobre la starless. Nunca antes de la deconvolución |
 | L15 Estrellas | `separarEstrellas` (StarNet, DarkStar o SyQon; `syqon_cli` = SyQon Axiom Mini de SyQon Studio, solo estirada) |
 | L16 Continuo | Con `combinarCandidatos` (L10) va dentro. Capas separadas: `medirContinuo` (capas **con** estrellas; da también el k de SASpro) → `restarContinuo` en las starless; en galaxias, con estrellas (`tipo: "galaxia"`; no `separarEstrellas` sobre la emisión). En no lineal, `combinarEstiradoCandidatos(..., tipo: "galaxia")` ([notas](#notas-tabla)) |
@@ -36,8 +36,8 @@ Bajo demanda: sólo hace falta con el servidor **setiastropilot** conectado (SAS
 | NL3 Verde | `quitarVerde` (SCNR propio que sólo baja el verde; `metodo: sas` para el de SASpro) |
 | NL4 Máscaras | `crearMascara` (luminancia, cielo, estrellas, color, estructura, objeto, rango, crominancia; `fuente` para sacarla de otra vista), `combinarMascaras`, `ajustarMascara`, `aplicarConMascara`; y el parámetro `mascara` en las comparaciones (ver abajo) |
 | NL5 Realces | **`nucleoCandidatos`** (galaxias), **`contrasteCandidatos`**, (opcional) **`ortonCandidatos`** (efecto Orton: resplandor suave sobre la starless; compara pantalla, luz suave, superponer y multiplicar con previa), **`saturacionCandidatos`** → `aplicarCandidato`, en ese orden; opcionales con polvo, IFN o nebulosa oscura: **`polvoContrasteCandidatos`** (antes de saturar) y **`colorSelectivoCandidatos`** (después) |
-| L15 / NL6 Ruido | **`ruidoCandidatos`** (Cosmic Clarity y NoiseX a 0,3 / 0,5 / 0,7 y en dos pasadas 0,5×2 / 0,7×2; Cosmic Clarity fuerte solo en el cielo, SyQon Prism en lineal, GraXpert si se pide; gana el que más quita con < 10 % de detalle perdido; en capas débiles, el que deja ~30 % del ruido; ver [criterios](#ruido)) → `aplicarCandidato` |
-| NL7 Nitidez | **`nitidezCandidatos`** (Cosmic Clarity sharpen) → `aplicarCandidato` |
+| L15 / NL6 Ruido | **`ruidoCandidatos`** (Cosmic Clarity y NoiseX a 0,3 / 0,5 / 0,7 y en dos pasadas 0,5×2 / 0,7×2; Cosmic Clarity fuerte solo en el cielo, SyQon Prism en lineal, GraXpert si se pide; Cosmic Clarity 5 con licencia, [AI5](#ai5); gana el que más quita con < 10 % de detalle perdido; en capas débiles, el que deja ~30 % del ruido; ver [criterios](#ruido)) → `aplicarCandidato` |
+| NL7 Nitidez | **`nitidezCandidatos`** (Cosmic Clarity sharpen; con licencia, Cosmic Clarity 5 0,3 / 0,5, que no sube el ruido: [AI5](#ai5)) → `aplicarCandidato` |
 | NL8 Estrellas | **`estirarEstrellas`** (de la vista de estrellas; arcsinh a varios p90 y + Halo-B-Gon; `mas_pequenas` si se ven grandes) → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas` (starless + vista de estrellas, screen) |
 | NL10 Exportación | `exportarFinal` (cielo 0,01–0,10; con un cometa hasta 0,13, objetivo ~0,10: [Anexo D](D-flujos-por-tipo-objeto.md#cometas)) |
@@ -218,6 +218,33 @@ Blanshan y Mike Cranfield, las mismas que usa el esquema). `paletasCandidatos` l
 lineal es una ganancia con rodilla suave: si un candidato sale con `sigue_lineal: false`, estirarlo suave o elegir la
 HOO de Bernhard propia. Comparar las dos en la galería.
 El GHS de `estirarCandidatos` es un candidato con pivote en el cielo; el del esquema se ajusta a mano.
+
+<a id="ai5"></a>
+## Cosmic Clarity 5 (AI5)
+
+Motor de pago de Cosmic Clarity en SASpro ≥ 2.3 (licencia de Rafael desde el 16 dic 2026). **Licencia:** uso personal y
+**solo dentro de SASpro**: las herramientas llaman al comando `cosmic_clarity` del SASpro de quien tiene la licencia;
+nunca se copian los modelos ni la clave al repositorio ni a otro programa, y lo que sale de AI5 no se usa para entrenar
+nada. Las imágenes procesadas sí se pueden publicar y vender. Sin licencia o sin modelos los candidatos AI5 no salen
+(van en `omitidos`), sin abrir ninguna ventana.
+
+Banco del 16 dic 2026 (recortes de 700–800 px de LBN 788, IC 1805 Hα y M31, lineal y estirada; mosaicos en
+`<objeto>\Pruebas\AI5_20261216\`):
+
+| Paso | AI5 por defecto | Medido frente a lo de siempre |
+|---|---|---|
+| L11 solo corrección | `stellar_correct_mode: correct_only` | Como BXT *correct only*, algo más flojo (FWHM IC 1805 4,83 → 4,64; BXT → 4,48). Con BXT, BXT |
+| L13 deconvolución | estelar = no estelar 0,3 y 0,5 | 0,5 estrecha las estrellas como BXT estrellas 0,3 (LBN 4,57 → 3,81; BXT 3,88), saca más detalle en el objeto (2–8 px ×1,3–1,55; BXT ×1,1–1,3) y sube el flujo de las estrellas un 8–10 % (BXT 2–6 %). Ruido ×1,00–1,03, sin anillos en estrellas brillantes. Cosmic Clarity 4 sube el ruido ×1,5–1,9 y quema núcleos |
+| L15 / NL6 ruido lineal | normal 0,5, walking 0,5, frecuencias 0,5/0,5 | A igual fuerza quita lo mismo que NXT, pero se lleva más estructura media (2–8 px: IC 1805 0,83 frente a 0,91 de NXT). Walking y frecuencias 0,5 guardan más. Más de 0,6, frecuencias 1/1 o dos pasadas: plástico. *Banding* no hace nada en datos con dithering. Cosmic Clarity 4 en lineal quema píxeles |
+| NL6 ruido estirada | normal 0,3 y 0,5 | 0,5 ≈ NXT 0,5 en nebulosa; en galaxias desplaza el color del cielo (M31: 0,008 a 0,5, 0,016 a 0,8; NXT 0,004) |
+| NL7 nitidez | estelar = no estelar 0,3 y 0,5 | Ruido ×1,00–1,01 y sin quemados hasta 0,5 (0,9 quema 72 px en LBN); en estirada baja el brillo de las estrellas (M31 0,78 a 0,5): mejor sobre la starless |
+| Polvo y donuts | a mano: `procesoSAS(cosmic_clarity, {mode: dust, ai_version: AI5, dust_strength: 1, dust_correction: divide})` | En lineal, antes del gradiente, si quedan donuts que los flats no quitaron. Donuts sintéticos de 3 % y 1,9 %: quedan 0,3 % y 0,7 %; 0,5 deja la mitad. Fuera de los donuts no cambia nada (M31 sin donuts: igual). Deja siempre una vista `<vista>_dustmap`: cerrarla |
+| Superresolución | no se usa | ×2 en 2 s (256 px); estrellas un 2 % más estrechas que una bicúbica, el mismo grano; un píxel quemado en el borde. Sólo para recortes de presentación |
+
+Tiempos por recorte de 700–800 px (RX 7900 XTX, DirectML): denoise 2,5–2,8 s (frecuencias ~5 s), sharpen ~4 s; NXT ~1 s,
+BXT ~1,6 s. Lo que dice el vídeo de presentación (no medido): 0,6 en lineal y 0,7–0,8 después; estrellas 0,4–0,5
+normalmente, 0,9 solo con estrellas muy malas; *banding* para sensores con bandas, *walking* sin dithering; polvo con
+«divide».
 
 ## Documentación de SASpro y herramientas a mano
 

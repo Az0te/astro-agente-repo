@@ -63,8 +63,8 @@ SASpro tiene **varias vistas abiertas**, como PixInsight. Casi todas las herrami
 | Núcleo (galaxias) | `nucleoCandidatos` → `aplicarCandidato` | compresor del bulbo propio (como en Siril); WaveScale HDR solo si se pide; meseta, anillos, brillo y estructura del bulbo |
 | Contraste local | `contrasteCandidatos` → `aplicarCandidato` | CLAHE (sólo escalas medias, 25/50 %), ondículas y máscara de enfoque, propios; Texture Clarity (claridad) y multiescala de SASpro; contraste ganado por ruido añadido |
 | NL5 Saturación | `saturacionCandidatos` → `aplicarCandidato` | saturación propia que conserva la luminancia, cielo protegido, en nebulosas también con máscara de luminancia (la recomendada si cumple), y SatChroma de SASpro (croma Lab); dominante < 5 %, sin recortes nuevos |
-| L11 / NL7 Nitidez | `nitidezCandidatos` → `aplicarCandidato` | Cosmic Clarity sharpen; detalle ganado y ruido del cielo ≤ ×1,15 |
-| L14 / NL6 Ruido | `ruidoCandidatos` → `aplicarCandidato` | Cosmic Clarity denoise a varias fuerzas, NoiseXTerminator (RC Astro), GraXpert denoise; detalle perdido < 10 % |
+| L11 / NL7 Nitidez | `nitidezCandidatos` → `aplicarCandidato` | Cosmic Clarity sharpen (y Cosmic Clarity 5 0,3 / 0,5 con licencia); detalle ganado y ruido del cielo ≤ ×1,15 |
+| L14 / NL6 Ruido | `ruidoCandidatos` → `aplicarCandidato` | Cosmic Clarity denoise a varias fuerzas, Cosmic Clarity 5 (con licencia), NoiseXTerminator (RC Astro), GraXpert denoise; detalle perdido < 10 % |
 | NL8 Estrellas | `estirarEstrellas` → `aplicarCandidato` | Star Stretch y arcsinh propio sobre la vista de estrellas |
 | NL9 Recombinar | `recombinarEstrellas` | starless + vista de estrellas por screen (o suma), con deshacer |
 | L5 Varios masters | `alinearMasters` | por astrometría (reproject), recorte común, comprobación por estrellas |
@@ -87,6 +87,7 @@ Los candidatos pueden ser procesos de SASpro o cálculos propios en numpy (el cu
 - **Cosmic Clarity, SyQon, aberration_ai y DarkStar** necesitan el entorno de IA (PyTorch en `%LOCALAPPDATA%\SASpro\runtime\py312\venv`). Sin él, el comando sin ventana no termina nunca y solo lo dice el System Log. `procesoSAS` lo comprueba antes y da un error claro; si PyTorch se instaló después de arrancar SASpro, pide reiniciar. Con una AMD, SASpro instala torch-directml (DirectML).
 - **WaveScale HDR** sin ventana se queda colgado (0 % de CPU, más de 30 min) en M31: fuera de los candidatos por defecto de `nucleoCandidatos` (se puede pedir con `hdr: [1.5]`). Hubo que cerrar SASpro.
 - Cosmic Clarity denoise con DirectML en una RX 7900 XTX: unos 67 s por pasada en 6248 × 4176.
+- **Cosmic Clarity 5 (AI5)**, de pago, en SASpro ≥ 2.3: `ruidoCandidatos`, `nitidezCandidatos` y `deconvolucionCandidatos` lo añaden solos si hay licencia y modelos (parámetro `ai5`: `false` lo quita, una lista de presets hace un barrido). La comprobación no abre ninguna ventana. La licencia permite usarlo solo dentro de SASpro: el repositorio no lleva modelos ni clave. Valores y medidas en el [Anexo K](../guia/anexos/K-saspro.md#ai5).
 - Los metadatos del paquete dicen 1.23.2 en una 1.24.2.post2: `ping` lee la versión del registro de Windows.
 
 Comparar en SASpro: cada candidato se hace **sobre la propia vista** con su proceso, se copia el resultado, se mide y se guarda en `~/.setiastropilot/trabajo/`, y se deshace. La vista vuelve a como estaba (se comprueba con una huella de los píxeles) y la pila de rehacer queda vacía. `aplicarCandidato(id)` pone el elegido, exactamente el que se midió, con un paso de deshacer. Las métricas (`herramientas/medidas.py`) son las mismas que en Siril, copiadas de `siril/herramientas`: si se cambia un criterio, hay que cambiarlo en los dos sitios.
