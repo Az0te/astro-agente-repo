@@ -38,7 +38,7 @@ Antes de tocar un fichero de configuración guarda una copia `.antes-astropilot`
 
 ## SirilAstroPilot
 
-El asistente para **Siril** (`siril/`). Es un puente escrito desde cero con sirilpy, más un chat dentro de Siril. Funciona con un modelo local de Ollama (p. ej. Qwen), con Claude o con APIs gratuitas con clave (Gemini, OpenRouter; menos fiables) o de pago (Grok de xAI). Sigue la guía común, con el cómo de Siril en el Anexo I. Las herramientas son de una lista blanca y comparan candidatos en cada paso, del apilado a la exportación.
+El asistente para **Siril** (`siril/`). Es un puente escrito desde cero con sirilpy, más un chat dentro de Siril. Funciona con un modelo local de Ollama (p. ej. Qwen), con Claude o con APIs gratuitas con clave (Gemini, OpenRouter; menos fiables). Sigue la guía común, con el cómo de Siril en el Anexo I. Las herramientas son de una lista blanca y comparan candidatos en cada paso, del apilado a la exportación.
 
 1. Requisitos: Siril 1.4.x (con Python y sirilpy).
 2. En Siril, Preferencias > Scripts: añade la carpeta `siril/puente`.
@@ -146,11 +146,11 @@ Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 G
 
 Para crear la variable a mano: Inicio > «variables de entorno» > *Editar las variables de entorno de esta cuenta* > **Nueva**, con el nombre `GEMINI_API_KEY` y tu clave como valor.
 
-### OpenRouter (gratis) y Grok (de pago), con clave
+### OpenRouter (gratis, con clave)
 
-1. Saca la clave en [openrouter.ai/keys](https://openrouter.ai/keys) o, la de Grok, en [console.x.ai](https://console.x.ai) (empieza por `xai-`; Grok cobra por tokens).
-2. **Chats de Siril y SASpro**: elige *OpenRouter (API)* o *Grok (API de xAI)* y pulsa **Clave…**. Se guarda en `OPENROUTER_API_KEY` o `XAI_API_KEY`.
-3. El modelo se cambia con la variable `OPENROUTER_MODELO` o `XAI_MODELO` (Grok: grok-4.7 por defecto), y para Gemini con `GEMINI_MODELO`. El de OpenRouter no ve las previas (trabaja solo con las medidas); Grok sí las ve.
+1. Saca la clave en [openrouter.ai/keys](https://openrouter.ai/keys).
+2. **Chats de Siril y SASpro**: elige *OpenRouter (API)* y pulsa **Clave…**. Se guarda en `OPENROUTER_API_KEY`.
+3. El modelo se cambia con la variable `OPENROUTER_MODELO`, y para Gemini con `GEMINI_MODELO`. El de OpenRouter no ve las previas: trabaja solo con las medidas.
 
 ## Cargar la guía en tu agente
 

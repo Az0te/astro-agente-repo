@@ -75,11 +75,6 @@ APIS = {
     "OpenRouter (API)": {"url": "https://openrouter.ai/api/v1/chat/completions", "clave": "OPENROUTER_API_KEY",
                          "modelo": "meta-llama/llama-3.3-70b-instruct:free", "vision": False, "limite": 50000,
                          "web": "https://openrouter.ai/keys"},
-    # 17 dic 2026 (Rafael, clave xai- de console.x.ai): Grok de xAI, API compatible con OpenAI, con visión. De pago por
-    # tokens. Otro modelo: XAI_MODELO (la lista de su clave en GET https://api.x.ai/v1/models).
-    "Grok (API de xAI)": {"url": "https://api.x.ai/v1/chat/completions", "clave": "XAI_API_KEY",
-                          "modelo": "grok-4.7", "vision": True, "limite": 100000,
-                          "web": "https://console.x.ai"},
 }
 # Motor local Strata (17 dic 2026, Rafael: «si RDNA-FAST no funciona, quítalo»): Qwen4-35B-A3B en Strata, puerto 8080,
 # API compatible con OpenAI y sin clave; sustituye al llama-server de RDNA-FAST (puerto 1234, Qwen3.8). Lo que carga
@@ -646,7 +641,7 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
     datos = json.dumps(cuerpo).encode("utf-8")
     cab = {"Content-Type": "application/json", "HTTP-Referer": "https://github.com/Az0te/astro-agente-repo",
            "X-Title": "AstroPilot",
-           # 17 dic 2026 (Rafael, Groq, quitado luego): Cloudflare devuelve 403 «error code: 1010» al User-Agent de urllib (Python-urllib)
+           # 17 dic 2026 (Rafael, Groq, quitado luego; otras APIs igual): Cloudflare devuelve 403 «error code: 1010» al User-Agent de urllib (Python-urllib)
            "User-Agent": "AstroPilot/1.0"}
     if clave:
         cab["Authorization"] = f"Bearer {clave}"
@@ -776,7 +771,7 @@ def _ciclo(historial, clave):
 
 class MotorLocal:
     """Ollama con herramientas: el bucle de llamadas lo hace este script, contra el puente. Con 'api' (una entrada de
-    APIS), lo mismo contra una API compatible con OpenAI (Gemini, OpenRouter, Grok con clave; Strata local sin ella)."""
+    APIS), lo mismo contra una API compatible con OpenAI (Gemini, OpenRouter con clave; Strata local sin ella)."""
 
     def __init__(self, modelo, api=None):
         self.api = api
@@ -1410,7 +1405,7 @@ TEXTOS = {
     "es": {
         "titulo": "SirilAstroPilot — chat", "modelo": "Modelo:", "internet": "Internet", "idioma": "Idioma:",
         "internet_tip": "Deja consultar SIMBAD, Wikipedia y páginas web (documentarObjeto, simbad, wikipedia, leerWeb), con cualquier modelo. Sin marcar, esas herramientas se niegan.",
-        "clave": "Clave…", "clave_tip": "Clave de la API elegida (Gemini, OpenRouter, Grok). Se guarda sólo en este PC.",
+        "clave": "Clave…", "clave_tip": "Clave de la API elegida (Gemini, OpenRouter). Se guarda sólo en este PC.",
         "clave_tit": "Clave de la API",
         "clave_txt": "Pega tu clave ({web}).\nSe guarda sólo en este PC, en la variable de usuario {v}.{ya}",
         "clave_ya": "\nYa hay una guardada: deja el campo vacío y Aceptar para borrarla.",
@@ -1438,7 +1433,7 @@ TEXTOS = {
     "en": {
         "titulo": "SirilAstroPilot — chat", "modelo": "Model:", "internet": "Internet", "idioma": "Language:",
         "internet_tip": "Lets any model query SIMBAD, Wikipedia and web pages (documentarObjeto, simbad, wikipedia, leerWeb). Unchecked, those tools refuse.",
-        "clave": "Key…", "clave_tip": "Key for the selected API (Gemini, OpenRouter, Grok). Stored only on this PC.",
+        "clave": "Key…", "clave_tip": "Key for the selected API (Gemini, OpenRouter). Stored only on this PC.",
         "clave_tit": "API key",
         "clave_txt": "Paste your key ({web}).\nIt is stored only on this PC, in the user variable {v}.{ya}",
         "clave_ya": "\nOne is already stored: leave the field empty and press OK to delete it.",
