@@ -4390,15 +4390,15 @@ def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.
     propio que lleva el p90 de los píxeles de estrella a ~p90_objetivo (y variantes más suaves = estrellas más pequeñas)
     y el arcsinh del objetivo + Halo-B-Gon (reducción 'halos') para recoger el halo. Mide el tamaño (área visible y
     FWHM medio) y visibles_pct: de las estrellas detectadas en la capa (picos > 8 σ), cuántas llegan a 0,10 estiradas.
-    Galaxias y cúmulos (tipo): variantes hasta p90 0,25 y se recomienda el estirado más suave con ≥ 75 % visibles
-    (Rafael, M31 17-dic: «faltan estrellas» en todas; con p90 0,07 se veía la mitad). La vista no cambia (aplicarCandidato)."""
+    Todos los tipos: variantes hasta p90 0,25 y se recomienda el estirado más suave con ≥ 75 % visibles
+    (Rafael, M31 17-dic: «faltan estrellas» en todas; con p90 0,07 se veía la mitad; «como regla general»). La vista no cambia (aplicarCandidato)."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     Lb = M.lum(p)
     mk = M.px_estrella(Lb)
     tipo = tipo or _PLANITUD.get("tipo")
-    campo = bool(re.search(r"(?i)galax|c[uú]mulo", str(tipo or "")))
-    if campo and tuple(p90_variantes or ()) == (0.035, 0.05, 0.10):     # el defecto: en galaxias, también más estrellas
+    campo = True     # 17-dic: Rafael, «como regla general esta cantidad de estrellas» → objetivo de visibles en todos los tipos
+    if campo and tuple(p90_variantes or ()) == (0.035, 0.05, 0.10):     # el defecto: también más estrellas
         p90_variantes = (0.035, 0.05, 0.10, 0.15, 0.20, 0.25)
     objetivo_vis = _debil.objetivo_visibles(tipo)
     try:
@@ -4448,7 +4448,7 @@ def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.
                  else max(sanos, key=lambda x: x["metricas"]["visibles_pct"]))
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: se ven el {mejor['metricas']['visibles_pct']} % de las {ys.size} estrellas "
-                       f"detectadas (objetivo ≥ {objetivo_vis:g} % en {tipo}), el estirado más suave que llega; "
+                       f"detectadas (objetivo ≥ {objetivo_vis:g} %), el estirado más suave que llega; "
                        f"{mejor['metricas']['altos_pct']} % a 1. Mira la previa: estrellas sin halos ni núcleos quemados."
                        + ("" if llegan else " Ninguno llega al objetivo: es el que más enseña."))
     elif r["candidatos"]:

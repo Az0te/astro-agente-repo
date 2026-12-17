@@ -271,7 +271,7 @@ def no_cumple_debil(m, ruido_max=1.10):
 # --- 3. Estrellas visibles -----------------------------------------------------------------------------------------
 
 VISIBLE = 0.10              # pico de la capa de estrellas estirada que se ve sobre un cielo oscuro
-VISIBLES_OBJETIVO = {"galaxia": 75.0, "cumulo": 75.0, None: 60.0}
+VISIBLES_OBJETIVO = {"galaxia": 75.0, "cumulo": 75.0, None: 75.0}   # 17-dic: Rafael, «como regla general» (todos los tipos)
 
 
 def picos_estrellas(L, kappa=8.0, max_picos=60000):

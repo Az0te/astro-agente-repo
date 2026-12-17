@@ -5148,7 +5148,7 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
     if float(atenuar) > 0:
         r["atenuar"] = float(atenuar)
     tipo = tipo or _PLANITUD.get("tipo")
-    campo = bool(re.search(r"(?i)galax|c[uú]mulo", str(tipo or "")))
+    campo = True     # 17-dic: Rafael, «como regla general» → más estrellas visibles en todos los tipos
     try:
         picos = _debil.picos_estrellas(Lb) if modo == "comparar" else (np.zeros(0, int), np.zeros(0, int))
     except Exception:
@@ -5161,7 +5161,7 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
         variantes = [("arcsinh", 1.0, 0.10, "arcsinh (p90 de las estrellas ≈ 0,10)"),
                      ("racional", 1.0, 0.10, "racional, color conservado"),
                      ("racional", 1.4, 0.10, "racional, más compactas (dureza 1,4)")]
-        if campo:   # galaxias y cúmulos: más estrellas visibles (M31 17-dic: con p90 0,07 se veía la mitad)
+        if campo:   # todos los tipos: más estrellas visibles (M31 17-dic: con p90 0,07 se veía la mitad)
             variantes += [("arcsinh", 1.0, 0.15, "arcsinh (p90 ≈ 0,15, más estrellas)"),
                           ("arcsinh", 1.0, 0.25, "arcsinh (p90 ≈ 0,25, muchas más estrellas)")]
         r["estrellas_detectadas"] = int(picos[0].size)
@@ -5192,12 +5192,12 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
                 if alt is not mejor:
                     r["recomendado"] = alt["id"]
                     r["motivo"] = (f"{alt['metodo']}: se ven el {alt['metricas'].get('visibles_pct')} % de las "
-                                   f"{picos[0].size} estrellas detectadas (objetivo ≥ {obj_vis:g} % en {tipo}; "
+                                   f"{picos[0].size} estrellas detectadas (objetivo ≥ {obj_vis:g} %; "
                                    f"{mejor['metodo']} sólo el {mejor['metricas'].get('visibles_pct')} %). Mira la previa: "
                                    "sin halos ni núcleos quemados.")
         r["leyenda"] = ("aporte_estrellas_pct: luz que suman las estrellas. area_estrellas_pct: % de la imagen donde suben más "
                         "de 0,05 (halos gordos = más). saturacion_estrellas: color medio en las estrellas. visibles_pct: % de "
-                        "las estrellas detectadas en la capa (picos > 8 σ) que suben ≥ 0,10 (en galaxias y cúmulos ≥ 75 %). "
+                        "las estrellas detectadas en la capa (picos > 8 σ) que suben ≥ 0,10 (objetivo ≥ 75 %). "
                         "La imagen NO ha cambiado: aplicarCandidato(id).")
         r["aplicado"] = False
         _galeria(r, info, _pantalla(crudo, info), "diferencia")

@@ -1671,7 +1671,7 @@
    "nivel": "vista",
    "timeout_s": 300,
    "paso": "no-lineal/09-recombinacion.md",
-   "descripcion": "Paso 9 no lineal: une la starless cargada con la capa de estrellas de un fichero (la de separarEstrellas) con screen 1−(1−a)(1−k·b) (por defecto) o suma, y pone el resultado en la imagen con deshacer. Si la capa de estrellas es lineal y la starless está estirada no hace nada y avisa; con estirar_estrellas: true estira la capa con arcsinh hasta que el p90 de los píxeles de estrella sea ≈ 0,10. Controles: aporte_estrellas_pct (se niega por debajo del 2 % salvo forzar: true, que sólo pasas si el usuario pide estrellas tan discretas), que el fondo no baje y recortes nuevos. estirar_estrellas también acepta \"racional\" (curva racional acotada en la luminancia que conserva el color de cada estrella; dureza > 1 = más compactas) y \"comparar\" (arcsinh, racional y racional dureza 1,4 como candidatos, sin aplicar: aplicarCandidato; mide aporte, área de estrellas y color). sinteticas: true pasa antes synthstar de Siril por la capa (estrellas redondas sintéticas en vez de las deformadas por coma o seguimiento; da redondez antes y después). Con \"comparar\" mide visibles_pct (% de las estrellas detectadas en la capa que suben ≥ 0,10); con tipo galaxia o cúmulo añade arcsinh p90 0,15 y 0,25 y recomienda el de menos área con ≥ 75 % visibles.",
+   "descripcion": "Paso 9 no lineal: une la starless cargada con la capa de estrellas de un fichero (la de separarEstrellas) con screen 1−(1−a)(1−k·b) (por defecto) o suma, y pone el resultado en la imagen con deshacer. Si la capa de estrellas es lineal y la starless está estirada no hace nada y avisa; con estirar_estrellas: true estira la capa con arcsinh hasta que el p90 de los píxeles de estrella sea ≈ 0,10. Controles: aporte_estrellas_pct (se niega por debajo del 2 % salvo forzar: true, que sólo pasas si el usuario pide estrellas tan discretas), que el fondo no baje y recortes nuevos. estirar_estrellas también acepta \"racional\" (curva racional acotada en la luminancia que conserva el color de cada estrella; dureza > 1 = más compactas) y \"comparar\" (arcsinh, racional y racional dureza 1,4 como candidatos, sin aplicar: aplicarCandidato; mide aporte, área de estrellas y color). sinteticas: true pasa antes synthstar de Siril por la capa (estrellas redondas sintéticas en vez de las deformadas por coma o seguimiento; da redondez antes y después). Con \"comparar\" mide visibles_pct (% de las estrellas detectadas en la capa que suben ≥ 0,10); añade arcsinh p90 0,15 y 0,25 y recomienda el de menos área con ≥ 75 % visibles (regla general, todos los tipos).",
    "resumen": "Paso 9 NL: starless cargada + fichero de estrellas (screen o suma, factor), con deshacer; avisa si las estrellas son lineales.",
    "params": {
     "type": "object",
@@ -1728,7 +1728,7 @@
      },
      "tipo": {
       "type": "string",
-      "description": "Tipo de objeto: con galaxia o cúmulo y estirar_estrellas \"comparar\", añade estirados con más estrellas y recomienda el de ≥ 75 % visibles."
+      "description": "Tipo de objeto (sólo para el informe y la planitud); con estirar_estrellas \"comparar\" siempre se añaden estirados con más estrellas y se recomienda el de ≥ 75 % visibles."
      }
     },
     "required": [
