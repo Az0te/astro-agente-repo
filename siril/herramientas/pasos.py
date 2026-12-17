@@ -31,6 +31,7 @@ import syqon as _syqon
 import hiperbolico as _hip
 import orton as _orton
 import polvo as _polvo
+import debil as _debil
 
 TRABAJO = H.DATOS / "trabajo"
 CONFIG = H.DATOS / "config.json"
@@ -1228,6 +1229,56 @@ def _cola_en_modelo(base_p, q, zona):
     return _r(100.0 * float(np.sum(np.clip(exceso, 0, None))) / sm, 2) if sm > 0 else None
 
 
+_PLANITUD = {"negado": None, "tipo": None}
+PLANITUD_FINAL = 0.020
+
+
+def _planitud_gradiente(r, base, tipo, info):
+    """Planitud de cada candidato como se verá estirado (debil.planitud sobre un estirado de vista), como en SASpro.
+    M31 (17 dic 2026): el gradiente elegido por Qwen3.8 y Qwen4 dejaba las esquinas +0,045–0,049 en el estirado de vista
+    y +0,11 en la final; gradiente_restante (lineal) no lo veía. Con objeto pequeño (galaxia, < 40 % del campo), si el
+    recomendado no es plano y otro que no se lleva más objeto lo es (o deja ≤ 0,7 × su desvío), se recomienda ese."""
+    try:
+        for c in r["candidatos"]:
+            q = _pantalla(np.load(TRABAJO / f"{c['id']}.npy"), info)
+            pl = _debil.planitud_auto(q)
+            c["metricas"]["planitud_estirada"] = pl["peor"]["desvio"]
+            c["metricas"]["planitud_zona"] = pl["peor"]["zona"]
+        rec = next((c for c in r["candidatos"] if c["id"] == r.get("recomendado")), None)
+        gal = bool(re.search(r"(?i)galax|c[uú]mulo", str(tipo or ""))) or base["objeto_campo_pct"] < 40
+        if rec is None or not gal or rec["metricas"]["planitud_estirada"] <= _debil.PLANITUD_TOPE:
+            return
+        q0 = rec["metricas"].get("objeto_quitado_pct") or 0
+        pool = [c for c in r["candidatos"] if abs(c["metricas"].get("objeto_quitado_pct") or 0) <= max(q0 + 2, 5)
+                and abs(c["metricas"].get("copia_objeto") or 0) <= 0.5]
+        mejor = min(pool, key=lambda c: c["metricas"]["planitud_estirada"], default=None)
+        if mejor is not None and mejor["id"] != rec["id"] and (
+                mejor["metricas"]["planitud_estirada"] <= _debil.PLANITUD_TOPE
+                or mejor["metricas"]["planitud_estirada"] <= 0.7 * rec["metricas"]["planitud_estirada"]):
+            r["recomendado_antes_de_planitud"] = rec["id"]
+            r["recomendado"] = mejor["id"]
+            r["motivo"] = (f"Por planitud estirada: {rec['metodo']} deja {rec['metricas']['planitud_estirada']} en "
+                           f"{rec['metricas']['planitud_zona']} (máx {_debil.PLANITUD_TOPE}); {mejor['metodo']} deja "
+                           f"{mejor['metricas']['planitud_estirada']} sin llevarse más objeto. Antes: " + str(r.get("motivo") or ""))
+            rec = mejor
+        if rec["metricas"]["planitud_estirada"] > _debil.PLANITUD_TOPE:
+            r["AVISO_PLANITUD"] = (f"Ningún candidato deja el cielo plano al estirar: el recomendado deja "
+                                   f"{rec['metricas']['planitud_estirada']} en {rec['metricas']['planitud_zona']} "
+                                   f"(máx {_debil.PLANITUD_TOPE}). Encadena un segundo gradiente sobre el aplicado "
+                                   "(gradienteCandidatos otra vez) o recorta el borde si la desviación está sólo allí.")
+    except Exception as e:
+        r.setdefault("errores", []).append(f"planitud estirada: {e}")
+
+
+def _planitud_resumen(pl):
+    out = {"pasa": pl["pasa"], "peor": pl["peor"], "tope": pl["tope"], "texto": pl["texto"]}
+    if pl.get("recorte_px"):
+        out["recorte_px"] = pl["recorte_px"]
+    if pl.get("aplanar"):
+        out["aplanar_lados"] = pl["aplanar"]
+    return out
+
+
 def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True, muestras=20, tolerancia=1.0,
                         ignorar_cunas=False, tipo=None, sin_alinear=False, halo=True, halo_opciones=None, diagnostico=True,
                         usar_syqon=True, membrana=True, excluir=None):
@@ -1456,11 +1507,16 @@ def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True,
                        f"({'modelo limpio' if absc(mejor) < 0.15 else 'copia el objeto: revisar' if absc(mejor) > 0.5 else 'intermedio: revisar el modelo'}).") + aviso_bordes
     else:
         r["motivo"] = "Ningún candidato se pudo medir: ver errores."
+    if tipo:
+        _PLANITUD["tipo"] = tipo
+    _planitud_gradiente(r, base, tipo, info)
     r["objeto_campo_pct"] = _r(base["objeto_campo_pct"], 1)
     r["leyenda"] = ("copia_objeto: cuánto se parece el modelo al objeto (cerca de 0 = limpio; > 0,5 se come el objeto). "
                     "objeto_quitado_pct: % de la señal del objeto que se lleva el modelo. gradiente_restante: fracción del gradiente "
                     "del cielo que queda (plano ajustado a las celdas de cielo, después / antes; menor = más plano). "
                     "irregularidad_cielo: lo mismo con el rango de una rejilla 4×3 (incluye estructura que no es gradiente). "
+                    "planitud_estirada: lo que más se aparta del cielo una esquina o un borde en un estirado de vista "
+                    "(máx 0,010; el estirado multiplica lo que gradiente_restante no ve). "
                     "La imagen NO ha cambiado: aplicarCandidato(id).")
     if base["objeto_campo_pct"] > 40:
         r["aviso_campo"] = (f"El objeto ocupa el {round(base['objeto_campo_pct'])} % del campo: casi no hay cielo libre y las celdas "
@@ -4113,10 +4169,22 @@ def fondoCandidatos(siril, cielos=None, ceros_max=5.0, tipo=None, tinte_max=3.0,
     # Cometa (Rafael, 28-nov): cielo final ~0,10 para enseñar el polvo de fondo y la cola débil.
     if cielos is None and re.search(r"(?i)comet", str(tipo or "")):
         cielos = (0.10,)
-    if cielos is None and media0 <= 0.035:
+    if tipo:
+        _PLANITUD["tipo"] = tipo
+    # Planitud (17 dic 2026, M31): esquinas y bordes frente al cielo; si no es plano se aplana antes del nivel.
+    try:
+        pl0 = _debil.planitud(p)
+    except Exception as e:
+        pl0 = {"pasa": True, "peor": None, "tope": _debil.PLANITUD_TOPE, "texto": f"no se pudo medir: {e}"}
+        r["errores"].append(f"planitud: {e}")
+    r["planitud"] = _planitud_resumen(pl0)
+    aplanar = not pl0["pasa"] and not re.search(r"(?i)comet", str(tipo or ""))
+    if cielos is None and media0 <= 0.035 and not aplanar:
         r["recomendado"] = None
-        r["motivo"] = f"El cielo ya está oscuro ({_r(media0, 3)} ≤ 0,035): no se toca."
+        r["motivo"] = f"El cielo ya está oscuro ({_r(media0, 3)} ≤ 0,035) y plano: no se toca."
         return r
+    if cielos is None and media0 <= 0.035:
+        cielos = ()
     # 0,02 (25 nov 2026): con las capas débiles bien limpias, la Natural de IC 1396 pasaba 0,025 con un 3,9 % de ceros y
     # 0,015 se quedaba en el 5,1 %: faltaba el escalón de en medio (0,02, 4,5 %).
     cielos = (0.05, 0.035, 0.025, 0.02, 0.015) if cielos is None else cielos
@@ -4203,7 +4271,32 @@ def fondoCandidatos(siril, cielos=None, ceros_max=5.0, tipo=None, tinte_max=3.0,
                                     "segundos": _r(time.perf_counter() - t0, 1)})
         except Exception as e:
             r["errores"].append(f"cielo {t:g}{' + medios' if medios else ' + rango' if es_rango else ''}: {e}")
-    ok = [x for x in r["candidatos"] if not x["no_cumple"]]
+    aplanados = []
+    if aplanar:
+        for frac in (0.05, 0.10):
+            n += 1
+            t0 = time.perf_counter()
+            nombre = f"aplanado (membrana fuera del objeto, zona {frac:g})"
+            try:
+                q = np.clip(_fondo_membrana(p, zona=_debil.zona_objeto(p, frac))[0], 0, 1).astype(np.float32)
+                pl = _debil.planitud(q)
+                rgb = _cielo_por_canal(q, cel) if q.shape[0] == 3 else [float(np.median(q))]
+                m = {"cielo": _r(float(np.mean(rgb)), 4), "cielo_rgb": [_r(x, 4) for x in rgb],
+                     "planitud": pl["peor"]["desvio"], "planitud_zona": pl["peor"]["zona"],
+                     "objeto_mediana": _r(float(np.median(_lum(q)[obj_px])), 4), **_recortes(q)}
+                fal = []
+                if pl["peor"]["desvio"] > 0.7 * pl0["peor"]["desvio"]:
+                    fal.append(f"apenas aplana: {pl['peor']['desvio']} frente a {pl0['peor']['desvio']} de entrada")
+                res = q if info["top_down"] else q[:, ::-1, :]
+                res = _a_siril(res, crudo.dtype).reshape(crudo.shape)
+                cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": f"membrana fuera del objeto (zona {frac:g})",
+                                                         "huella_base": huella, "metricas": m})
+                c = {"id": cid, "metodo": nombre, "metricas": m, "no_cumple": fal, "segundos": _r(time.perf_counter() - t0, 1)}
+                r["candidatos"].append(c)
+                aplanados.append(c)
+            except Exception as e:
+                r["errores"].append(f"{nombre}: {e}")
+    ok = [x for x in r["candidatos"] if not x["no_cumple"] and x not in aplanados]
     # Primero las «+ rango» que cumplen; si no, las «+ medios»; si no, el punto negro solo, que oscurece también la
     # nebulosa (24 nov 2026: el más oscuro dejaba la mediana del objeto en la mitad).
     def _nivel(x):
@@ -4223,7 +4316,19 @@ def fondoCandidatos(siril, cielos=None, ceros_max=5.0, tipo=None, tinte_max=3.0,
         r["recomendado"] = None
         r["motivo"] = ("El cielo ya está igual o por debajo de los niveles pedidos." if not r["candidatos"]
                        else "Ninguno cumple (recortan demasiado o tiñen el fondo débil: ver no_cumple): deja el fondo como está o pide otros niveles.")
-    r["leyenda"] = "cielo: nivel medio del cielo por canal tras el punto negro. tinte_franja_pct: cambio de color del fondo débil (sobre el cielo) frente a la entrada. La imagen NO ha cambiado: aplicarCandidato(id)."
+    ap_ok = [x for x in aplanados if not x["no_cumple"]]
+    if ap_ok:
+        mejor_ap = min(ap_ok, key=lambda x: x["metricas"]["planitud"])
+        r["recomendado_nivel"] = r.get("recomendado")
+        r["recomendado"] = mejor_ap["id"]
+        r["motivo"] = (f"PRIMERO APLANAR: el cielo no es plano ({pl0['texto']}). {mejor_ap['metodo']} lo deja en "
+                       f"{mejor_ap['metricas']['planitud']} (máx {_debil.PLANITUD_TOPE}). Aplícalo y vuelve a llamar a "
+                       "fondoCandidatos para el nivel; si no baja de 0,02, vuelve al gradiente lineal. "
+                       + (f"Nivel sin aplanar: {r['motivo']}" if r.get("motivo") else ""))
+    elif aplanar:
+        r["AVISO_PLANITUD"] = (f"El cielo no es plano ({pl0['texto']}) y el aplanado no lo arregla: recorta el borde "
+                               f"(recorte_px) o vuelve al gradiente lineal.")
+    r["leyenda"] = "cielo: nivel medio del cielo por canal tras el punto negro. tinte_franja_pct: cambio de color del fondo débil (sobre el cielo) frente a la entrada. planitud: lo que más se aparta del cielo una esquina o un borde (máx 0,010). La imagen NO ha cambiado: aplicarCandidato(id)."
     _asegurar_restaurado(siril, crudo, huella, r)
     _galeria(r, info, p, None)
     return r
@@ -4902,7 +5007,7 @@ def _mascara_nebulosa(a, contraste=2.0):
 
 
 def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_estrellas=None, gamma=1.0, color=1.0,
-                        atenuar=0.0, dureza=1.0, sinteticas=False, forzar=False):
+                        atenuar=0.0, dureza=1.0, sinteticas=False, forzar=False, tipo=None):
     """Paso 9 no lineal: une la starless cargada con la capa de estrellas de 'fichero' (screen o suma), con deshacer.
     atenuar (0–0,8): baja las estrellas que caen sobre nebulosa brillante (máscara de luminosidad de la starless); en
     SetiAstroPilot 0,5 dejó las de la nebulosa a la mitad de las del cielo oscuro sin perder ninguna (IC 1396).
@@ -4985,10 +5090,10 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
         if metodo == "suma" and starless_estirada:
             r["aviso_suma"] = "La guía reserva la suma para capas lineales; con la starless estirada, mejor screen."
 
-    def componer(estirado, dur):
+    def componer(estirado, dur, objetivo=0.10):
         bb, det = b, {}
         if estirado == "arcsinh":
-            bb, det = _estirar_estrellas_arcsinh(b, mascara, ref=ref)
+            bb, det = _estirar_estrellas_arcsinh(b, mascara, objetivo=objetivo, ref=ref)
         elif estirado == "racional":
             bb, det = _estirar_estrellas_racional(b, mascara, dureza=dur, ref=ref)
         # Estrellas como las de PixInsight (15 nov 2026): gamma > 1 apaga halos y núcleos; color > 1 separa los canales de
@@ -5022,6 +5127,9 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
             m["saturacion_estrellas"] = _r(float(_saturacion(res)[mascara].mean()), 3)
         # tamaño: píxeles donde las estrellas suben la luminancia más de 0,05 (halos gordos = más)
         m["area_estrellas_pct"] = _r(100.0 * float(((Lr - La) > 0.05).mean()), 3)
+        # Cuántas de las estrellas detectadas en la capa se ven (suben ≥ 0,10): M31 (17 dic 2026) «faltan estrellas».
+        if picos[0].size:
+            m["visibles_pct"] = _r(_debil.visibles_pct(Lr - La, *picos), 1)
         avisos = []
         if aporte < 0.5:
             avisos.append(f"las estrellas aportan solo el {round(aporte, 2)} % (< 0,5 %): ¿capa vacía, lineal o factor bajo?")
@@ -5039,16 +5147,27 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
         r["estrellas_ajuste"] = {"gamma": gamma, "color": color}
     if float(atenuar) > 0:
         r["atenuar"] = float(atenuar)
+    tipo = tipo or _PLANITUD.get("tipo")
+    campo = bool(re.search(r"(?i)galax|c[uú]mulo", str(tipo or "")))
+    try:
+        picos = _debil.picos_estrellas(Lb) if modo == "comparar" else (np.zeros(0, int), np.zeros(0, int))
+    except Exception:
+        picos = (np.zeros(0, int), np.zeros(0, int))
     if modo == "comparar":
         grupo = "recombinar"
         _limpiar_grupo(grupo)
         huella = _huella(crudo)
         r["candidatos"], r["errores"] = [], []
-        for n, (est, dur, nombre) in enumerate((("arcsinh", 1.0, "arcsinh (p90 de las estrellas ≈ 0,10)"),
-                                                ("racional", 1.0, "racional, color conservado"),
-                                                ("racional", 1.4, "racional, más compactas (dureza 1,4)")), 1):
+        variantes = [("arcsinh", 1.0, 0.10, "arcsinh (p90 de las estrellas ≈ 0,10)"),
+                     ("racional", 1.0, 0.10, "racional, color conservado"),
+                     ("racional", 1.4, 0.10, "racional, más compactas (dureza 1,4)")]
+        if campo:   # galaxias y cúmulos: más estrellas visibles (M31 17-dic: con p90 0,07 se veía la mitad)
+            variantes += [("arcsinh", 1.0, 0.15, "arcsinh (p90 ≈ 0,15, más estrellas)"),
+                          ("arcsinh", 1.0, 0.25, "arcsinh (p90 ≈ 0,25, muchas más estrellas)")]
+        r["estrellas_detectadas"] = int(picos[0].size)
+        for n, (est, dur, obj, nombre) in enumerate(variantes, 1):
             try:
-                res, det = componer(est, dur)
+                res, det = componer(est, dur, obj)
                 m = medir_rec(res)
                 cid = _guardar_candidato(grupo, n, _a_siril(res, crudo.dtype).reshape(crudo.shape),
                                          {"nombre": nombre, "comando": f"{metodo} ×{k:g}, {est}", "huella_base": huella,
@@ -5065,9 +5184,21 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
             r["recomendado"] = mejor["id"]
             r["motivo"] = (f"{mejor['metodo']}: estrellas con más color ({mejor['metricas'].get('saturacion_estrellas')}) sin "
                            f"más área que las de arcsinh ({mejor['metricas']['area_estrellas_pct']} %).")
+            obj_vis = _debil.objetivo_visibles(tipo)
+            if campo and mejor["metricas"].get("visibles_pct") is not None and mejor["metricas"]["visibles_pct"] < obj_vis:
+                llegan = [x for x in c if (x["metricas"].get("visibles_pct") or 0) >= obj_vis]
+                alt = (min(llegan, key=lambda x: x["metricas"]["area_estrellas_pct"]) if llegan
+                       else max(c, key=lambda x: x["metricas"].get("visibles_pct") or 0))
+                if alt is not mejor:
+                    r["recomendado"] = alt["id"]
+                    r["motivo"] = (f"{alt['metodo']}: se ven el {alt['metricas'].get('visibles_pct')} % de las "
+                                   f"{picos[0].size} estrellas detectadas (objetivo ≥ {obj_vis:g} % en {tipo}; "
+                                   f"{mejor['metodo']} sólo el {mejor['metricas'].get('visibles_pct')} %). Mira la previa: "
+                                   "sin halos ni núcleos quemados.")
         r["leyenda"] = ("aporte_estrellas_pct: luz que suman las estrellas. area_estrellas_pct: % de la imagen donde suben más "
-                        "de 0,05 (halos gordos = más). saturacion_estrellas: color medio en las estrellas. La imagen NO ha "
-                        "cambiado: aplicarCandidato(id).")
+                        "de 0,05 (halos gordos = más). saturacion_estrellas: color medio en las estrellas. visibles_pct: % de "
+                        "las estrellas detectadas en la capa (picos > 8 σ) que suben ≥ 0,10 (en galaxias y cúmulos ≥ 75 %). "
+                        "La imagen NO ha cambiado: aplicarCandidato(id).")
         r["aplicado"] = False
         _galeria(r, info, _pantalla(crudo, info), "diferencia")
         return r
@@ -5308,6 +5439,31 @@ def _negros_interior(p, margen=0.03):
     return [_r(100.0 * float((c <= 0.0).mean()), 3) for c in q]
 
 
+def _control_planitud(p, forzar, tipo):
+    """Cielo plano hasta las esquinas en galaxias y cúmulos (como SASpro): se niega UNA vez si una esquina o un borde se
+    aparta del cielo más de 0,02; la segunda exporta con aviso_planitud. En nebulosas sólo avisa (los bordes suelen ser
+    nebulosa real)."""
+    tipo = tipo or _PLANITUD.get("tipo")
+    try:
+        pl = _debil.planitud(p, tope=PLANITUD_FINAL)
+    except Exception:
+        return None
+    if pl["pasa"]:
+        return None
+    txt = pl["texto"]
+    if any(pl["recorte_px"].values()):
+        x0, y0, x1, y1 = _debil.rect_recorte(p.shape[-2:], pl["recorte_px"])
+        txt += f" Recorte: comandoSiril crop {x0} {y0} {x1 - x0} {y1 - y0} (x y ancho alto, fila 0 arriba)."
+    campo_cielo = bool(re.search(r"(?i)galax|c[uú]mulo", str(tipo or "")))
+    clave = (tuple(p.shape), round(pl["peor"]["desvio"], 3))
+    if campo_cielo and not forzar and _PLANITUD.get("negado") != clave:
+        _PLANITUD["negado"] = clave
+        raise RuntimeError(f"{txt} En una galaxia el cielo tiene que quedar plano hasta las esquinas (Rafael, M31 17-dic: "
+                           "«gradientes en todas las esquinas»). Arregla con fondoCandidatos (candidatos «aplanado») o el "
+                           "recorte; si ya lo intentaste, vuelve a llamar a exportarFinal y saldrá con este aviso.")
+    return txt
+
+
 def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=None):
     """Paso 10 no lineal: TIFF 16 bits y JPG en 'carpeta' como <nombre>_final.tif/.jpg, sin sobrescribir. Exige el cielo
     entre 0,01 y 0,10 (fondo ajustado) salvo forzar; con un cometa, entre 0,01 y 0,13 (objetivo ~0,10, Rafael 28-nov).
@@ -5337,6 +5493,7 @@ def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=No
                 f"{NEGROS_MAX_PCT:g} %; cielo {cielo:.3f}). Se pierde el halo exterior y el polvo débil (M31, 7 dic 2026). "
                 "Los píxeles a 0 no se recuperan subiendo el cielo: deshaz (deshacer, una vez por paso) hasta antes del "
                 "último oscurecimiento (fondo, curva o contraste) y repite fondoCandidatos, o estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
+    aviso_pl = None if es_cometa or _lineal_final(p0) else _control_planitud(p0, forzar, tipo)
     dest = H._ruta(carpeta, "carpeta")
     base = str(nombre or Path(info["fichero"] or "imagen").stem)
     if not re.fullmatch(r"[\w .\-]+", base) or base.strip(". ") == "":
@@ -5350,6 +5507,8 @@ def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=No
         r["control_cometa"] = _cm.control_final(p, meta_c, float(_cielo(p[:, ::4, ::4])["cielo"]))
     if r["control"]["lineal"]:
         r["aviso"] = "La imagen parece lineal: en TIFF/JPG se verá casi negra. ¿Falta estirar?"
+    if aviso_pl:
+        r["aviso_planitud"] = aviso_pl
     q = max(1, min(100, int(calidad)))
     t0 = time.perf_counter()
     # 15 nov 2026 (IC 1396): tras recombinarEstrellas con estirar_estrellas, savetif/savejpg escribieron una imagen negra
@@ -5534,6 +5693,70 @@ def _previa_gris(v, info, ruta, lado=800):
     """Miniatura en gris de un mapa 2-D (máscara 0–1 o mapa oscuro) con el mismo paso que _galeria."""
     paso = max(1, int(np.ceil(max(info["alto"], info["ancho"]) / lado)))
     return _jpg(np.clip(np.asarray(v, np.float32)[::paso, ::paso], 0, 1)[None], ruta)
+
+
+def brazosDebilesCandidatos(siril, niveles=None, ruido_max=1.10):
+    """Galaxias, NL tras el contraste del disco (sobre la starless): sube la señal débil de los brazos exteriores y del
+    halo (justo sobre el cielo) sin tocar el cielo ni el disco brillante, con la luminancia apenas suavizada (no suma
+    grano) y un contraste de escala media en la misma banda para el polvo de los brazos (debil.py, igual que en SASpro).
+    Rafael (M31, 17 dic 2026): «faltaría estirar el polvo suave de los brazos». Niveles (fuerza, local): suave (0,30,
+    0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). La imagen no cambia: aplicarCandidato(id)."""
+    info = H._info(siril)
+    crudo = _crudo(siril)
+    p = _pantalla(crudo, info)
+    if _lineal_final(p):
+        raise RuntimeError("La imagen parece lineal: los brazos débiles se realzan después de estirar (sobre la starless).")
+    z = _zonas(p)
+    L = _polvo.lum(p)
+    cie = z["cielo_px"]
+    cielo = float(np.median(L[cie])) if cie.any() else float(np.percentile(L, 10))
+    ruido = _polvo.ruido_px(L, cie) if cie.any() else None
+    if ruido is None:
+        ruido = float(z["ruido"])
+    huella = _huella(crudo)
+    grupo = "debil"
+    _limpiar_grupo(grupo)
+    r = {"antes": {"cielo": _r(cielo, 4), "ruido": _r(ruido, 5)}, "candidatos": [], "errores": []}
+    tabla = dict(_debil.DEBIL_NIVELES)
+    if niveles:
+        tabla = {k: tabla[k] for k in niveles if k in tabla} or tabla
+    for n, (k, v) in enumerate(tabla.items(), 1):
+        nombre = f"Brazos débiles {k} (fuerza {v['fuerza']:g}, local {v['local']:g})"
+        t0 = time.perf_counter()
+        try:
+            q = _debil.realce_debil(p, cielo, ruido, **v)
+            m = {a: _r(b, 4) for a, b in _debil.medir_debil(p, q, cielo, ruido).items()}
+            fal = _debil.no_cumple_debil(m, ruido_max)
+            x = q if info["top_down"] else q[:, ::-1, :]
+            res = _a_siril(x if x.shape[0] > 1 else x[0], crudo.dtype).reshape(crudo.shape)
+            texto = f"brazos_debiles {k} fuerza={v['fuerza']} local={v['local']}"
+            cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella,
+                                                     "metricas": m})
+            r["candidatos"].append({"id": cid, "metodo": nombre, "comando": texto, "preset": dict(v), "metricas": m,
+                                    "no_cumple": fal, "segundos": _r(time.perf_counter() - t0, 1)})
+        except Exception as e:
+            r["errores"].append(f"{nombre}: {e}")
+    ok = [x for x in r["candidatos"] if not x["no_cumple"]]
+    mejor = next((x for x in ok if "medio" in x["metodo"]), None) or max(
+        [x for x in ok if x["preset"].get("local", 0) > 0] or ok,
+        key=lambda x: x["metricas"].get("senal_debil_ganada_pct") or 0, default=None)
+    if mejor:
+        mm = mejor["metricas"]
+        r["recomendado"] = mejor["id"]
+        r["motivo"] = (f"{mejor['metodo']}: señal débil +{mm.get('senal_debil_ganada_pct')} %, su contraste "
+                       f"+{mm.get('contraste_debil_ganado_pct')} %, cielo {mm.get('cielo_cambio')}, ruido del cielo × "
+                       f"{mm.get('ruido_cielo_rel')}, lo brillante {mm.get('brillante_cambio')}. Mira las previas (suave a "
+                       "fuerte): es estética.")
+    else:
+        r["recomendado"] = None
+        r["motivo"] = "Ninguno cumple (ver no_cumple): no aplicar."
+    r["leyenda"] = ("senal_debil_ganada_pct: mediana sobre el cielo en la banda débil (cielo + 10 σ hasta ~8 % del rango), "
+                    "después/antes − 1. contraste_debil_ganado_pct: p10–p90 del detalle de escala media en esa banda. "
+                    "ruido_cielo_rel ≤ 1,10; cielo_cambio y brillante_cambio (p99,5) cerca de 0. La imagen NO ha "
+                    "cambiado: aplicarCandidato(id).")
+    _asegurar_restaurado(siril, crudo, huella, r)
+    _galeria(r, info, p, "diferencia")
+    return r
 
 
 def polvoContrasteCandidatos(siril, metodos=None, clahe=True, tipo=None):
@@ -5793,6 +6016,7 @@ LISTA_PASOS = {
     "fondoCandidatos": fondoCandidatos,
     "contrasteCandidatos": contrasteCandidatos,
     "ortonCandidatos": ortonCandidatos,
+    "brazosDebilesCandidatos": brazosDebilesCandidatos,
     "polvoContrasteCandidatos": polvoContrasteCandidatos,
     "colorSelectivoCandidatos": colorSelectivoCandidatos,
     "paletasCandidatos": paletasCandidatos,

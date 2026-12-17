@@ -29,11 +29,11 @@ Bajo demanda: sólo hace falta con el servidor **sirilastropilot** conectado (Si
 | NL1 Estirado | **`estirarCandidatos`** → `aplicarCandidato` |
 | NL2 Paleta (banda estrecha) | **`paletasCandidatos`** → `aplicarCandidato`; (opcional) **`oiiiColorCandidatos(oiii: <fichero OIII estirado>)`** → `aplicarCandidato` |
 | NL3 Verde | `quitarVerde` |
-| NL5 Realces | **`fondoCandidatos`** (fondo, antes del contraste), **`nucleoCandidatos`** (galaxias, antes de saturar), **`hdrCandidatos`** (zonas quemadas, cualquier objeto), **`contrasteCandidatos`**, (opcional) **`ortonCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato`; opcionales con polvo, IFN o nebulosa oscura: **`polvoContrasteCandidatos`** (antes de saturar) y **`colorSelectivoCandidatos`** (después) |
+| NL5 Realces | **`fondoCandidatos`** (fondo, antes del contraste), **`nucleoCandidatos`** (galaxias, antes de saturar), **`hdrCandidatos`** (zonas quemadas, cualquier objeto), **`contrasteCandidatos`**, (galaxias) **`brazosDebilesCandidatos`** (brazos débiles y halo, con previa), (opcional) **`ortonCandidatos`**, **`saturacionCandidatos`** → `aplicarCandidato`; opcionales con polvo, IFN o nebulosa oscura: **`polvoContrasteCandidatos`** (antes de saturar) y **`colorSelectivoCandidatos`** (después) |
 | NL6 Ruido final | **`reducirRuidoCandidatos`** → `aplicarCandidato` |
-| NL8 Estrellas | `recombinarEstrellas` con `estirar_estrellas` (estira la capa lineal: arcsinh, `"racional"` o `"comparar"`); si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
+| NL8 Estrellas | `recombinarEstrellas` con `estirar_estrellas` (estira la capa lineal: arcsinh, `"racional"` o `"comparar"`; en galaxias y cúmulos, `"comparar"` con `tipo` y el de ≥ 75 % `visibles_pct`); si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas`; después, si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
-| NL10 Exportación | `exportarFinal` |
+| NL10 Exportación | `exportarFinal` (en galaxias, esquinas y bordes a ≤ 0,02 del cielo: si no, `fondoCandidatos` con su «aplanado» o el crop que propone) |
 | L6 HDR | **`componerHDR`** (larga + corta, FITS alineados, en lineal; la HDR propia de SetiAstroPilot, sin la de SASpro) → FITS nuevo en la escala de la corta → `abrirImagen` y `previa` del núcleo. HDR siempre con distinta exposición, aunque la larga no sature (`sin_meseta`); nunca se descarta un master ni se juntan con `unirCapas` |
 | Sin herramienta | L17, NL4, NL7, NL11: la ficha, con `comandoSiril` para lo que esté en la lista blanca |
 

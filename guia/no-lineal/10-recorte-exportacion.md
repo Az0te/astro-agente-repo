@@ -21,6 +21,8 @@
 
 **Cómo hacerlo:** en Siril, [Anexo I](../anexos/I-siril.md); en SASpro, [Anexo K](../anexos/K-saspro.md).
 
+**Cielo plano hasta las esquinas.** En galaxias y cúmulos, ninguna esquina ni borde a más de 0,02 del cielo en la imagen final (M31 HDR v2 de Rafael: 0,0045; con «gradientes en las esquinas»: 0,03–0,13). `exportarFinal` se niega una vez y propone el aplanado o el recorte.
+
 **Control.** Conversión a sRGB sin recortes nuevos (≤ 0,05 %); versión neutra guardada junto a la elegida; abrir el JPG/TIFF exportado en un visor externo y comparar con el programa (si cambia, el ICC no está incrustado). Comprobar dimensiones y que el recorte no deja bordes negros ni bandas de máscara.
 
 **Pendiente:** calidad y tamaño de los JPG de entrega (Anexo C); sólo está fijado el orden: ICC y redimensionado al final.
