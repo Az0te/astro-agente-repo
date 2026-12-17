@@ -271,7 +271,8 @@ def no_cumple_debil(m, ruido_max=1.10):
 # --- 3. Estrellas visibles -----------------------------------------------------------------------------------------
 
 VISIBLE = 0.10              # pico de la capa de estrellas estirada que se ve sobre un cielo oscuro
-VISIBLES_OBJETIVO = {"galaxia": 75.0, "cumulo": 75.0, None: 75.0}   # 17-dic: Rafael, «como regla general» (todos los tipos)
+VISIBLES_OBJETIVO = {"galaxia": 80.0, "cumulo": 80.0, None: 80.0}   # 17-dic: Rafael, «entre un 80 a 90 % está bien», todos los tipos
+VISIBLES_TOPE = 90.0        # por encima, estrellas de más: se prefiere el que quede en 80–90
 
 
 def picos_estrellas(L, kappa=8.0, max_picos=60000):
@@ -309,6 +310,23 @@ def visibles_pct(Lq, ys, xs, umbral=VISIBLE):
         for dx in (-1, 0, 1):
             v = np.maximum(v, Lq[np.clip(ys + dy, 0, h - 1), np.clip(xs + dx, 0, w - 1)])
     return 100.0 * float((v >= umbral).mean())
+
+
+def elegir_visibles(cands, vis, area, objetivo=None, tope=None):
+    """Del rango de Rafael (80–90 % visibles): entre los que quedan dentro, el de menos área (estrellas más pequeñas);
+    si ninguno entra, el que pasa del tope por menos; si ninguno llega, el que más enseña. Devuelve (cand, en_rango)."""
+    objetivo = VISIBLES_OBJETIVO[None] if objetivo is None else objetivo
+    tope = VISIBLES_TOPE if tope is None else tope
+    cs = [c for c in cands if vis(c) is not None]
+    if not cs:
+        return None, False
+    dentro = [c for c in cs if objetivo <= vis(c) <= tope]
+    if dentro:
+        return min(dentro, key=area), True
+    pasan = [c for c in cs if vis(c) > tope]
+    if pasan:
+        return min(pasan, key=vis), False
+    return max(cs, key=vis), False
 
 
 def objetivo_visibles(tipo):

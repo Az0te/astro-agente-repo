@@ -3039,7 +3039,7 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/08-estrellas.md",
-   "descripcion": "Estrellas: estira la vista de solo estrellas. Compara Star Stretch de SASpro a varios factores, arcsinh propios que llevan el p90 de las estrellas a 0,035, 0,05, 0,07 y 0,10 y también 0,15, 0,20 y 0,25, y recomienda el más suave con ≥ 75 % de las estrellas detectadas visibles (regla general, todos los tipos) y el arcsinh 0,07 + Halo-B-Gon 1 y 2 (recoge el halo: estrellas más pequeñas); mide brillo, recortes, area_visible_pct (tamaño) y visibles_pct (% de las estrellas detectadas en la capa, picos > 8 σ, que llegan a 0,10 estiradas). mas_pequenas: las tres de menor tamaño sin núcleos quemados, para enseñarlas con previa si las estrellas se ven grandes. La vista NO cambia (aplicarCandidato).",
+   "descripcion": "Estrellas: estira la vista de solo estrellas. Compara Star Stretch de SASpro a varios factores, arcsinh propios que llevan el p90 de las estrellas a 0,035, 0,05, 0,07 y 0,10 y también 0,15, 0,20, 0,25 y 0,30, y recomienda el de estrellas más pequeñas con el 80–90 % de las detectadas visibles (regla general, todos los tipos) y el arcsinh 0,07 + Halo-B-Gon 1 y 2 (recoge el halo: estrellas más pequeñas); mide brillo, recortes, area_visible_pct (tamaño) y visibles_pct (% de las estrellas detectadas en la capa, picos > 8 σ, que llegan a 0,10 estiradas). mas_pequenas: las tres de menor tamaño sin núcleos quemados, para enseñarlas con previa si las estrellas se ven grandes. La vista NO cambia (aplicarCandidato).",
    "resumen": "Estrellas: compara Star Stretch y arcsinh; no cambia la vista.",
    "params": {
     "type": "object",
@@ -3075,7 +3075,7 @@
      },
      "tipo": {
       "type": "string",
-      "description": "Tipo de objeto (galaxia, cúmulo, nebulosa…), sólo para el informe. Recomienda en todos los tipos el estirado más suave con visibles_pct ≥ 75 %."
+      "description": "Tipo de objeto (galaxia, cúmulo, nebulosa…), sólo para el informe. Recomienda en todos los tipos el de menos área con visibles_pct 80–90 %."
      }
     },
     "required": [

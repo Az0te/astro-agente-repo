@@ -4390,7 +4390,7 @@ def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.
     propio que lleva el p90 de los píxeles de estrella a ~p90_objetivo (y variantes más suaves = estrellas más pequeñas)
     y el arcsinh del objetivo + Halo-B-Gon (reducción 'halos') para recoger el halo. Mide el tamaño (área visible y
     FWHM medio) y visibles_pct: de las estrellas detectadas en la capa (picos > 8 σ), cuántas llegan a 0,10 estiradas.
-    Todos los tipos: variantes hasta p90 0,25 y se recomienda el estirado más suave con ≥ 75 % visibles
+    Todos los tipos: variantes hasta p90 0,30 y se recomienda el de menos área con 80–90 % visibles
     (Rafael, M31 17-dic: «faltan estrellas» en todas; con p90 0,07 se veía la mitad; «como regla general»). La vista no cambia (aplicarCandidato)."""
     d = _doc(ctx, vista)
     p = _p(d.image)
@@ -4399,7 +4399,7 @@ def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.
     tipo = tipo or _PLANITUD.get("tipo")
     campo = True     # 17-dic: Rafael, «como regla general esta cantidad de estrellas» → objetivo de visibles en todos los tipos
     if campo and tuple(p90_variantes or ()) == (0.035, 0.05, 0.10):     # el defecto: también más estrellas
-        p90_variantes = (0.035, 0.05, 0.10, 0.15, 0.20, 0.25)
+        p90_variantes = (0.035, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30)
     objetivo_vis = _debil.objetivo_visibles(tipo)
     try:
         ys, xs = _debil.picos_estrellas(Lb)
@@ -4443,14 +4443,13 @@ def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.
     sanos = [x for x in r["candidatos"] if (x["metricas"].get("altos_pct") or 0) < 0.05
              and x["metricas"].get("visibles_pct") is not None]
     if campo and sanos:
-        llegan = [x for x in sanos if x["metricas"]["visibles_pct"] >= objetivo_vis]
-        mejor = (min(llegan, key=lambda x: x["metricas"]["area_visible_pct"] or 0) if llegan
-                 else max(sanos, key=lambda x: x["metricas"]["visibles_pct"]))
+        mejor, en_rango = _debil.elegir_visibles(sanos, lambda x: x["metricas"]["visibles_pct"],
+                                                 lambda x: x["metricas"]["area_visible_pct"] or 0, objetivo_vis)
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: se ven el {mejor['metricas']['visibles_pct']} % de las {ys.size} estrellas "
-                       f"detectadas (objetivo ≥ {objetivo_vis:g} %), el estirado más suave que llega; "
-                       f"{mejor['metricas']['altos_pct']} % a 1. Mira la previa: estrellas sin halos ni núcleos quemados."
-                       + ("" if llegan else " Ninguno llega al objetivo: es el que más enseña."))
+                       f"detectadas (objetivo {objetivo_vis:g}–{_debil.VISIBLES_TOPE:g} %), el de estrellas más pequeñas "
+                       f"en el rango; {mejor['metricas']['altos_pct']} % a 1. Mira la previa: estrellas sin halos ni "
+                       "núcleos quemados." + ("" if en_rango else " Ninguno cae en el rango: es el más cercano."))
     elif r["candidatos"]:
         mejor = min(r["candidatos"], key=lambda x: abs((x["metricas"]["p90_estrellas"] or 0) - p90_objetivo)
                     + 5 * (x["metricas"]["altos_pct"] or 0))

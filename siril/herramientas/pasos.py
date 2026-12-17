@@ -5163,7 +5163,8 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
                      ("racional", 1.4, 0.10, "racional, más compactas (dureza 1,4)")]
         if campo:   # todos los tipos: más estrellas visibles (M31 17-dic: con p90 0,07 se veía la mitad)
             variantes += [("arcsinh", 1.0, 0.15, "arcsinh (p90 ≈ 0,15, más estrellas)"),
-                          ("arcsinh", 1.0, 0.25, "arcsinh (p90 ≈ 0,25, muchas más estrellas)")]
+                          ("arcsinh", 1.0, 0.25, "arcsinh (p90 ≈ 0,25, muchas más estrellas)"),
+                          ("arcsinh", 1.0, 0.30, "arcsinh (p90 ≈ 0,30, todavía más estrellas)")]
         r["estrellas_detectadas"] = int(picos[0].size)
         for n, (est, dur, obj, nombre) in enumerate(variantes, 1):
             try:
@@ -5185,19 +5186,19 @@ def recombinarEstrellas(siril, fichero, metodo="screen", factor=1.0, estirar_est
             r["motivo"] = (f"{mejor['metodo']}: estrellas con más color ({mejor['metricas'].get('saturacion_estrellas')}) sin "
                            f"más área que las de arcsinh ({mejor['metricas']['area_estrellas_pct']} %).")
             obj_vis = _debil.objetivo_visibles(tipo)
-            if campo and mejor["metricas"].get("visibles_pct") is not None and mejor["metricas"]["visibles_pct"] < obj_vis:
-                llegan = [x for x in c if (x["metricas"].get("visibles_pct") or 0) >= obj_vis]
-                alt = (min(llegan, key=lambda x: x["metricas"]["area_estrellas_pct"]) if llegan
-                       else max(c, key=lambda x: x["metricas"].get("visibles_pct") or 0))
-                if alt is not mejor:
+            v0 = mejor["metricas"].get("visibles_pct")
+            if campo and v0 is not None and not (obj_vis <= v0 <= _debil.VISIBLES_TOPE):
+                alt, _ = _debil.elegir_visibles(c, lambda x: x["metricas"].get("visibles_pct"),
+                                                lambda x: x["metricas"]["area_estrellas_pct"], obj_vis)
+                if alt is not None and alt is not mejor:
                     r["recomendado"] = alt["id"]
                     r["motivo"] = (f"{alt['metodo']}: se ven el {alt['metricas'].get('visibles_pct')} % de las "
-                                   f"{picos[0].size} estrellas detectadas (objetivo ≥ {obj_vis:g} %; "
+                                   f"{picos[0].size} estrellas detectadas (objetivo {obj_vis:g}–{_debil.VISIBLES_TOPE:g} %; "
                                    f"{mejor['metodo']} sólo el {mejor['metricas'].get('visibles_pct')} %). Mira la previa: "
                                    "sin halos ni núcleos quemados.")
         r["leyenda"] = ("aporte_estrellas_pct: luz que suman las estrellas. area_estrellas_pct: % de la imagen donde suben más "
                         "de 0,05 (halos gordos = más). saturacion_estrellas: color medio en las estrellas. visibles_pct: % de "
-                        "las estrellas detectadas en la capa (picos > 8 σ) que suben ≥ 0,10 (objetivo ≥ 75 %). "
+                        "las estrellas detectadas en la capa (picos > 8 σ) que suben ≥ 0,10 (objetivo 80–90 %). "
                         "La imagen NO ha cambiado: aplicarCandidato(id).")
         r["aplicado"] = False
         _galeria(r, info, _pantalla(crudo, info), "diferencia")
