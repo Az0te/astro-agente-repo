@@ -643,8 +643,8 @@ def unirCapas(siril, ficheros, nombre=None, carpeta=None):
         raise ValueError("unirCapas necesita al menos dos ficheros de la misma raya.")
     info = H._info(siril)
     datos = [P._leer_fichero(siril, f, info).astype(np.float32) for f in fs]
-    # Masters RGB del mismo filtro y distinta exposición sin saturación: canal a canal, salida RGB (antes promediaba los
-    # tres canales y salía MONO; 17 dic 2026). Mono con RGB: se niega.
+    # Masters RGB del mismo filtro: canal a canal, salida RGB (antes promediaba los tres canales y salía MONO; 17 dic
+    # 2026). Con distinta exposición la regla es HDR siempre (Paso 6), pero Siril no tiene componerHDR. Mono con RGB: se niega.
     color = [d.shape[0] == 3 for d in datos]
     if any(color) and not all(color):
         raise RuntimeError("unirCapas: mezcla de ficheros mono y RGB. Une sólo capas mono de la misma raya o masters RGB "

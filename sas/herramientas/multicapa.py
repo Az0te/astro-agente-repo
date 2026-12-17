@@ -1011,10 +1011,23 @@ def unirCapas(ctx, vistas, nombre=None):
         raise RuntimeError("unirCapas necesita al menos dos vistas de la misma raya.")
     docs = [H._doc(ctx, v) for v in vistas]
     datos = [H._p(d.image).astype(np.float32) for d in docs]
-    # Masters RGB del mismo filtro y distinta exposición sin saturación (componerHDR dice «no hace falta HDR»): se unen
+    # Masters RGB del mismo filtro alineados (p. ej. dos noches con la misma exposición): se unen
     # canal a canal y la salida es RGB. Antes se promediaban los tres canales y salía una vista MONO (Qwen4 en M31,
     # 17 dic 2026). Mezcla de mono y color: se niega.
     color = [x.shape[0] == 3 for x in datos]
+    if all(color):
+        exps = set()
+        for d in docs:
+            try:
+                cab = H._cabecera(d)
+                e = float(cab.get("EXPTIME") or cab.get("EXPOSURE") or 0)
+            except Exception:
+                e = 0.0
+            if e > 0:
+                exps.add(round(e, 1))
+        if len(exps) > 1:
+            raise RuntimeError(f"unirCapas: masters RGB de distinta exposición ({', '.join(f'{x:g} s' for x in sorted(exps))}). "
+                               "La regla es HDR siempre: componerHDR(larga, corta), aunque la larga no sature.")
     if any(color) and not all(color):
         raise RuntimeError("unirCapas: mezcla de vistas mono y RGB. Une sólo capas mono de la misma raya o masters RGB "
                            "del mismo filtro.")
@@ -2275,14 +2288,15 @@ def _hdr_propio(L, C, umbral, crecer, suavizar, razones=None, rampa=None):
         # ≥ 20 px a menos del 2 % del máximo: en un drizzle ×2 los núcleos saturados no quedan planos del todo
         # (IC 63: con el 0,5 % no detectaba ninguna meseta)
         mesetas.append(mx if int((L[c] >= 0.98 * mx).sum()) >= 20 else None)
+    sin_meseta = False
     if umbral is None:
         if not any(mesetas):
-            return None, None, None, {
-                "aplicado": False, "razon_larga_corta": _r(k, 3), "estrellas_medidas": rz["n"],
-                "maximos": [_r(float(L[c].max()), 3) for c in range(L.shape[0])],
-                "aviso": "La larga no tiene mesetas de saturación (ningún canal con ≥ 20 px pegados a su máximo): "
-                         "no hace falta HDR. Con umbral se puede forzar."}
-        umbrales = [0.85 * m if m else 1.01 for m in mesetas]
+            # HDR siempre (Rafael, 17 dic 2026): sin meseta de saturación se compone igual, con el umbral en el 85 % del
+            # máximo de cada canal: lo más brillante (núcleo, estrellas) sale de la corta, que no satura ni hincha.
+            sin_meseta = True
+            umbrales = [0.85 * float(L[c].max()) for c in range(L.shape[0])]
+        else:
+            umbrales = [0.85 * m if m else 1.01 for m in mesetas]
     else:
         umbrales = [float(umbral)] * L.shape[0]
     sat = np.zeros(L.shape[1:], bool)
@@ -2332,6 +2346,8 @@ def _hdr_propio(L, C, umbral, crecer, suavizar, razones=None, rampa=None):
             "estrellas_medidas": rz["n"], "fwhm_px": _r(fwhm, 2) if fwhm else None,
             "apertura_px": _r(radio, 1) if radio else 4, "umbrales": [_r(u, 3) for u in umbrales],
             "mesetas": [_r(m, 3) if m else None for m in mesetas],
+            **({"sin_meseta": "La larga no tiene mesetas de saturación: HDR igualmente (regla: siempre), umbral en el "
+                              "85 % del máximo de cada canal."} if sin_meseta else {}),
             "sustituido_pct": _r(100.0 * float((w > 0.5).mean()), 3),
             "escalon_transicion_pct": _r(100 * escalon, 1) if escalon is not None else None,
             "mascara": ({"tipo": "distancia", "crecer_px": int(rampa["crecer"]), "rampa_px": int(rampa["ancho"])} if rampa
@@ -2816,8 +2832,8 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre=
         if out is None:
             res["propia"] = info
             if metodo == "propia":
-                return {**info, "siguiente": "No hay saturación que recuperar: NO descartes la corta. Une las dos "
-                        "con unirCapas (ajuste lineal canal a canal y pesos por ruido) y sigue con el gradiente."}
+                return {**info, "siguiente": "No ha salido HDR: NO descartes la corta. Repite componerHDR con un "
+                        "umbral más bajo (p. ej. 0,8 × el máximo de la larga) o con metodo='saspro'."}
         else:
             pr = {"vista": _abrir_hdr(ctx, dl, out, nombre), **info,
                   "corta_satura_pct": _r(100.0 * float((C.max(axis=0) >= 0.98).mean()), 4)}

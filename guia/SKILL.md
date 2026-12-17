@@ -42,7 +42,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 | L3 Selección de subs | Subs con nubes, mal guiado o desenfoque | FWHM, excentricidad, estrellas, cielo |
 | L4 Preprocesado | Calibración, registro e integración | revisión previa (`no_cumple`), log |
 | L5 Alineado y recorte | Rejilla común y bordes | estrellas emparejadas, bordes sin datos |
-| L6 HDR | Mezcla de tomas largas y cortas: la propia frente a la de SASpro; sin saturación, `unirCapas` (nunca descartar un master) | costura del peor canal, núcleo frente a la corta, píxeles > 1 |
+| L6 HDR | Mezcla de tomas largas y cortas, siempre (aunque la larga no sature): la propia frente a la de SASpro; nunca descartar un master | costura del peor canal, núcleo frente a la corta, píxeles > 1 |
 | L7 Canales | Desmezcla del dual band: tabla QE frente a matriz medida (NBExtract) | señal de la capa débil, correlación, ratios G/R y B/R, sobre-restas |
 | L8 Astrometría | Solución astrométrica | resuelta, escala, centro |
 | L9 Gradiente | **Candidatos** de modelo de fondo | `copia_objeto`, `objeto_quitado_pct`, `gradiente_restante` |
@@ -104,7 +104,7 @@ Si algo de la fase lineal hay que rehacer, se vuelve a la versión guardada en e
 | Modelos de fondo con referencia o IA en nebulosas oscuras, IFN o polvo extenso | Plano robusto o muestras manuales (Paso 9 lineal) |
 | Dar por bueno un modelo de gradiente sin mirarlo | Liso, sin objeto, sin anillo; `copia_objeto` |
 | Recombinar estrellas lineales con una starless estirada | Estirar las dos o extraer en no lineal |
-| Cerrar el master corto porque el largo no satura | `componerHDR` decide; sin saturación, `unirCapas` con los dos (pesos por ruido) |
+| Cerrar el master corto porque el largo no satura | HDR siempre: `componerHDR` con los dos (sin meseta, umbral al 85 % del máximo) |
 | Una sola razón larga/corta para los tres canales en HDR con masters de noches distintas | Razón por canal medida en estrellas; costura del peor canal |
 | Recortar por filas y columnas un master girado al alinear | Mayor rectángulo con datos en todos (cuñas diagonales) y las cuatro esquinas con datos |
 | Estrellas de L, Hα o banda estrecha | RGB corta o HDR |
@@ -145,9 +145,9 @@ Una paleta es una convención, no el color real: decirlo en el dossier. Galaxias
 
 ## Índice (cargar sólo el paso en curso; tokens aproximados, contados con tiktoken cl100k_base)
 
-**Se lee siempre:** SKILL.md ~6790 y el arranque del anexo del programa ([I](anexos/I-siril.md#arranque) ~1710 en Siril, [K](anexos/K-saspro.md#arranque) ~3820 en SASpro). **Con 32k de contexto, no cargar más de una ficha y su apartado del anexo a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.
+**Se lee siempre:** SKILL.md ~6780 y el arranque del anexo del programa ([I](anexos/I-siril.md#arranque) ~1730 en Siril, [K](anexos/K-saspro.md#arranque) ~3830 en SASpro). **Con 32k de contexto, no cargar más de una ficha y su apartado del anexo a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.
 
-**Lineal:** [1 Análisis del objeto](lineal/01-analisis-del-objeto.md) ~1480 · [2 Inventario](lineal/02-inventario.md) ~710 · [3 Selección de subs](lineal/03-blink-subframeselector.md) ~1190 · [4 Preprocesado](lineal/04-preprocesado.md) ~2440 · [5 Alineado y recorte](lineal/05-staralignment-crop.md) ~1280 · [6 HDR](lineal/06-hdr-composition.md) ~2840 · [7 Extracción de canales](lineal/07-extraccion-canales.md) ~2160 · [8 Astrometría](lineal/08-plate-solve.md) ~860 · [9 Gradiente](lineal/09-correccion-gradiente.md) ~3390 · [10 Combinación RGB / NB, la inyección tras el 16](lineal/10-combinacion-rgb-nb.md) ~3500 · [11 Deconvolución de corrección](lineal/11-bxt-correct-only.md) ~740 · [12 Calibración de color](lineal/12-spcc.md) ~2680 · [13 Deconvolución completa](lineal/13-bxt-completo.md) ~1140 · [14 Ruido suave](lineal/14-noisex-suave.md) ~1460 · [15 Estrellas y ruido de la starless](lineal/15-starx.md) ~2600 · [16 Sustracción de continuo](lineal/16-linearfit-continuo.md) ~1630 · [17 Checkpoint](lineal/17-checkpoint.md) ~1000
+**Lineal:** [1 Análisis del objeto](lineal/01-analisis-del-objeto.md) ~1480 · [2 Inventario](lineal/02-inventario.md) ~710 · [3 Selección de subs](lineal/03-blink-subframeselector.md) ~1190 · [4 Preprocesado](lineal/04-preprocesado.md) ~2440 · [5 Alineado y recorte](lineal/05-staralignment-crop.md) ~1280 · [6 HDR](lineal/06-hdr-composition.md) ~2770 · [7 Extracción de canales](lineal/07-extraccion-canales.md) ~2160 · [8 Astrometría](lineal/08-plate-solve.md) ~860 · [9 Gradiente](lineal/09-correccion-gradiente.md) ~3390 · [10 Combinación RGB / NB, la inyección tras el 16](lineal/10-combinacion-rgb-nb.md) ~3500 · [11 Deconvolución de corrección](lineal/11-bxt-correct-only.md) ~740 · [12 Calibración de color](lineal/12-spcc.md) ~2680 · [13 Deconvolución completa](lineal/13-bxt-completo.md) ~1140 · [14 Ruido suave](lineal/14-noisex-suave.md) ~1460 · [15 Estrellas y ruido de la starless](lineal/15-starx.md) ~2600 · [16 Sustracción de continuo](lineal/16-linearfit-continuo.md) ~1630 · [17 Checkpoint](lineal/17-checkpoint.md) ~1000
 
 **No lineal:** [1 Estirado](no-lineal/01-estirado.md) ~3730 · [2 LRGB / paleta](no-lineal/02-lrgb-paleta.md) ~4030 · [3 Quitar verde](no-lineal/03-scnr.md) ~1000 · [4 Máscaras](no-lineal/04-mascaras.md) ~2340 · [5 Realces](no-lineal/05-boost.md) ~3680 · [6 Ruido final](no-lineal/06-noisex.md) ~1350 · [7 Nitidez](no-lineal/07-nitidez.md) ~1100 · [8 Estrellas](no-lineal/08-estrellas.md) ~3360 · [9 Recombinación](no-lineal/09-recombinacion.md) ~1060 · [10 Recorte y exportación](no-lineal/10-recorte-exportacion.md) ~960 · [11 Dossier](no-lineal/11-dossier.md) ~1280
 

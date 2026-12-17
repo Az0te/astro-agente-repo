@@ -34,7 +34,7 @@ Bajo demanda: sólo hace falta con el servidor **sirilastropilot** conectado (Si
 | NL8 Estrellas | `recombinarEstrellas` con `estirar_estrellas` (estira la capa lineal: arcsinh, `"racional"` o `"comparar"`); si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
 | NL9 Recombinación | `recombinarEstrellas`; después, si las estrellas dominan, **`reducirEstrellasCandidatos`** → `aplicarCandidato` |
 | NL10 Exportación | `exportarFinal` |
-| L6 sin saturación | dos masters RGB del mismo filtro y distinta exposición sin núcleo recortado: `unirCapas` con los dos ficheros (canal a canal, pesos por ruido, FITS RGB); nunca se descarta uno |
+| L6 HDR | HDR siempre con distinta exposición, aunque la larga no sature. Siril no tiene `componerHDR`: la alternativa del Control del Paso 6 (razón de flujo en estrellas y máscara de lo más brillante, umbral 85 % del máximo sin meseta); nunca se descarta un master |
 | Sin herramienta | L6 con saturación, L17, NL4, NL7, NL11: la ficha, con `comandoSiril` para lo que esté en la lista blanca |
 
 **Siempre disponibles:** `ping`, `imagen` (datos de la imagen cargada), `estadisticas`, `previa`, `registro` (consola de Siril), `abrirImagen`, `guardarImagen`, `deshacer`, `comandoSiril`, `estado` (trabajos largos), `diagnosticoManchas` (manchas del cielo), `compararFinales` (finales estirados). El puente tiene además `rehacer`, `estrellas`, `listaSPCC`, `quitarPatron2px` y `medirRendimiento`, que el chat no ofrece al modelo (depuración o casos raros).

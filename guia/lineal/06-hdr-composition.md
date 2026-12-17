@@ -6,12 +6,9 @@
 
 **Regla (siempre).** Con **dos o más masters del mismo objeto, filtro, cámara y encuadre y distinta exposición** (por ejemplo 60 s y 120 s de noches distintas), el orden es: **alinear → recortar (Paso 5) → HDR (este paso: `componerHDR` en SASpro; en Siril no hay herramienta: la alternativa del Control) → gradiente (Paso 9) sobre la HDR**. No se quita el gradiente a cada master por separado ni se combinan como el mismo canal. Comprobado con una galaxia grande (13 nov 2026): quitar el gradiente antes y combinar dio un master en gris y sin rango dinámico.
 
-**Nunca se descarta un master** (17 dic 2026: un modelo midió el núcleo de M31 sin recortar, cerró el de 60 s y siguió sólo con el de 120 s; se perdieron 5 h de señal). Dos ramas, y las decide `componerHDR`, no el ojo:
+**HDR siempre, y nunca se descarta un master** (Rafael, 17 dic 2026: un modelo midió el núcleo de M31 sin recortar, cerró el de 60 s y siguió sólo con el de 120 s; se perdieron 5 h de señal). Con distinta exposición se compone la HDR **aunque la larga no sature**: sin meseta, `componerHDR` pone el umbral en el 85 % del máximo de cada canal (lo dice en `sin_meseta`), y lo más brillante (núcleo, estrellas) sale de la corta, que ni satura ni hincha. No se juntan con `unirCapas` (se niega con exposiciones distintas) ni se mira «a ojo» si hace falta. En Siril, que no tiene `componerHDR`, la alternativa del Control.
 
-- **Hay saturación** (alguna meseta en la larga: estrella de magnitud 2–3, núcleo de galaxia o nebulosa brillante): HDR, como sigue en este paso.
-- **No hay saturación** (`componerHDR` responde «no hace falta HDR» y trae `siguiente`): **`unirCapas` con los dos masters RGB** (ajuste lineal canal a canal a la de mejor señal y media con pesos 1/σ² del ruido; salida RGB lineal). Ejemplo, M31 344 × 120 s + 309 × 60 s: pesos ≈ 0,69 / 0,31. El gradiente va después, sobre la unida.
-
-No en cúmulos abiertos con una sola exposición. Con grupos de distinta exposición pensados para HDR (120 s / 30 s) la rama es siempre la primera.
+No en cúmulos abiertos con una sola exposición.
 
 **Adquisición**
 
