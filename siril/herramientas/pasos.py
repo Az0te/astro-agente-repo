@@ -4182,7 +4182,7 @@ def fondoCandidatos(siril, cielos=None, ceros_max=5.0, tipo=None, tinte_max=3.0,
     info = H._info(siril)
     crudo = _crudo(siril)
     p = _pantalla(crudo, info)
-    if _lineal(p):
+    if _lineal_final(p):
         raise RuntimeError("La imagen parece lineal: el nivel del fondo se ajusta después de estirar (y de recombinar).")
     z = _zonas(p)
     cel = z["medidas"]["_celdas"]
@@ -4662,7 +4662,7 @@ def contrasteCandidatos(siril, metodos=("clahe_suave", "clahe_medio", "ondiculas
     info = H._info(siril)
     crudo = _crudo(siril)
     p = _pantalla(crudo, info)
-    if _lineal(p):
+    if _lineal_final(p):
         raise RuntimeError("La imagen parece lineal: el contraste local va después de estirar.")
     if ruido_max is None:                                   # en galaxias el fondo admite menos ruido nuevo (M31)
         ruido_max = 1.10 if str(tipo or "") == "galaxia" else 1.25
@@ -4866,7 +4866,7 @@ def paletasCandidatos(siril, ha=None, oiii=None, sii=None, paletas=None, dominan
     info = H._info(siril)
     crudo = _crudo(siril)
     p = _pantalla(crudo, info)
-    if _lineal(p):
+    if _lineal_final(p):
         raise RuntimeError("La imagen parece lineal: las paletas se componen con capas ya estiradas (Paso 1 no lineal).")
     if ha:
         Ha = _canal_fichero(siril, ha, info, "ha")
@@ -5315,7 +5315,7 @@ def reducirEstrellasCandidatos(siril, syqon=(0.5, 1.0), contraccion=(1.5, 2.0), 
     info = H._info(siril)
     crudo = _crudo(siril)
     p = _pantalla(crudo, info)
-    if _lineal(p):
+    if _lineal_final(p):
         raise RuntimeError("La imagen parece lineal: las estrellas se reducen sobre la imagen estirada (o al recombinar).")
     x = np.clip(_de_siril(crudo), 0, 1).astype(np.float32)
     x = x if x.ndim == 3 else x[None]

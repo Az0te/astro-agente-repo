@@ -2972,7 +2972,7 @@ def nucleoCandidatos(ctx, vista=None, fuerzas=(0.25, 0.4, 0.55), hdr=(1.5, 2.5),
     fuerzas y WaveScale HDR de SASpro; mide meseta quemada, anillos, brillo y estructura del bulbo. La vista no cambia."""
     d = _doc(ctx, vista)
     p = _p(d.image)
-    if M.lineal(p[:, ::8, ::8]):
+    if M.parece_lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen parece lineal: el núcleo se trabaja después de estirar (y antes de saturar).")
     n = M.preparar_nucleo(p, radio, desde)
     m0 = M.medir_nucleo(p, n)
@@ -3212,7 +3212,7 @@ def contrasteCandidatos(ctx, vista=None, metodos=("clahe_suave", "clahe_medio", 
     estructura sin grano por ruido añadido. La vista no cambia."""
     d = _doc(ctx, vista)
     p = _p(d.image)
-    if M.lineal(p[:, ::8, ::8]):
+    if M.parece_lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen parece lineal: el contraste local va después de estirar.")
     if ruido_max is None:                                  # en galaxias el fondo admite menos ruido nuevo (M31, Siril)
         ruido_max = 1.10 if str(tipo or "") == "galaxia" else 1.25
@@ -3977,7 +3977,7 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
     p = _p(d.image)
     if tipo:
         _PLANITUD["tipo"] = tipo
-    if M.lineal(p[:, ::8, ::8]):
+    if M.parece_lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen parece lineal: el nivel del fondo se ajusta después de estirar (y de recombinar).")
     z = M.zonas_objeto_cielo(p)
     cel = z["medidas"]["_celdas"]
@@ -4215,7 +4215,7 @@ def saturacionCandidatos(ctx, vista=None, cantidades=(0.25, 0.5, 0.75, 1.0, 1.5,
     p = _p(d.image)
     if p.shape[0] != 3:
         raise RuntimeError("La saturación necesita una imagen en color.")
-    if M.lineal(p[:, ::8, ::8]):
+    if M.parece_lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen parece lineal: la saturación va después de estirar.")
     z = M.zonas_objeto_cielo(p)
     cel = z["medidas"]["_celdas"]
@@ -4379,7 +4379,7 @@ def colorCurvasCandidatos(ctx, vista=None, versiones=None, medio=None):
     p = _p(d.image)
     if p.shape[0] != 3:
         raise RuntimeError("Las versiones de color necesitan una imagen en color.")
-    if M.lineal(p[:, ::8, ::8]):
+    if M.parece_lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen parece lineal: las curvas de color van después de estirar.")
     z = M.zonas_objeto_cielo(p)
     cel = z["medidas"]["_celdas"]

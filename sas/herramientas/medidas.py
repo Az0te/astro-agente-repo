@@ -46,6 +46,13 @@ def lineal(p):
     return float(np.median(lum(p))) < 0.05
 
 
+def parece_lineal(p):
+    """Para las guardas de los pasos no lineales: mediana < 0,05 sola no basta. M31 Qwen4 (18 dic 2026): una starless
+    estirada con el cielo en 0,048 se tomó por lineal, saturacionCandidatos se negó 4 veces y el modelo se perdió.
+    Lineal = mediana baja Y p99 < 0,12 (como exportarFinal desde Lemmon, 27-nov)."""
+    return lineal(p) and float(np.percentile(lum(p), 99)) < 0.12
+
+
 def binar(x, b):
     h, w = x.shape[0] // b * b, x.shape[1] // b * b
     return x[:h, :w].reshape(h // b, b, w // b, b).mean(axis=(1, 3))

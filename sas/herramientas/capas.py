@@ -249,7 +249,7 @@ def multiescala(ctx, vista=None, ganancias=MLT_SUAVE, suavizado=None, proteger_e
     import herramientas as H
     d = H._doc(ctx, vista)
     p = H._p(d.image)
-    if M.lineal(p[:, ::8, ::8]):
+    if M.parece_lineal(p[:, ::8, ::8]):
         raise RuntimeError("La imagen parece lineal: el realce por capas va después de estirar.")
     t0 = time.perf_counter()
     obj = M.zonas_objeto_cielo(p)["obj_px"]
