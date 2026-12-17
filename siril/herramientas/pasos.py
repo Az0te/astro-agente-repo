@@ -5529,11 +5529,22 @@ def _control_planitud(p, forzar, tipo):
     return txt
 
 
+def _aviso_marco(mf):
+    """Texto para el resultado de exportarFinal a partir de debil.marco_final."""
+    r = {}
+    if mf.get("recorta"):
+        r["marco_recortado_px"] = mf["quitado_px"]
+    if mf.get("gradiente_borde"):
+        r["aviso_borde"] = (f"Gradiente de color o brillo en el borde ({', '.join(mf['gradiente_borde'])}) de más de 48 px: no "
+                            "es un marco y no lo recorto. Si se ve, repite el gradiente (gradienteCandidatos) o el fondo.")
+    return r
+
+
 def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=None):
     """Paso 10 no lineal: TIFF 16 bits y JPG en 'carpeta' como <nombre>_final.tif/.jpg, sin sobrescribir. Exige el cielo
     entre 0,01 y 0,10 (fondo ajustado) salvo forzar; con un cometa, entre 0,01 y 0,13 (objetivo ~0,10, Rafael 28-nov).
     Con un cometa (tipo 'cometa' o .json de trayectoria junto al fichero) controla además cielo gris (> 0,13), recorte a
-    0 por canal y coma quemada."""
+    0 por canal y coma quemada. Recorta el marco de los bordes (debil.marco_final, hasta 48 px por lado) si lo hay."""
     info = H._info(siril)
     p0 = H._pixeles(siril, info)
     meta_c = None
@@ -5567,6 +5578,9 @@ def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=No
     raiz = _libre(dest, base)
     p = H._pixeles(siril, info)
     r = {"control": {**_recortes(p), "lineal": _lineal_final(p)}}
+    import debil as _debil
+    mf = {} if es_cometa or r["control"]["lineal"] else _debil.marco_final(p if info["top_down"] else p[:, ::-1, :])
+    r.update(_aviso_marco(mf))
     if es_cometa and not r["control"]["lineal"]:
         import cometas as _cm
         r["control_cometa"] = _cm.control_final(p, meta_c, float(_cielo(p[:, ::4, ::4])["cielo"]))
@@ -5592,6 +5606,10 @@ def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=No
         raise RuntimeError(f"Siril no ha escrito {tmp}.fit(s) para exportar: mira registro.")
     hecho_tmp = max(nuevos, key=lambda f: os.path.getmtime(f))
     siril.cmd("load", H._arg_cmd(hecho_tmp))
+    if mf.get("recorta"):
+        # crop de Siril: x, y de la esquina superior izquierda como se ve en pantalla (rect medido en esa orientación).
+        x0, y0, x1, y1 = mf["rect"]
+        siril.cmd("crop", str(x0), str(y0), str(x1 - x0), str(y1 - y0))
     # Los datos ya están estirados (codificados para verse): se marcan como sRGB para que Siril no les aplique la curva
     # sRGB al guardar. IC 405 (20 nov 2026): el cielo en 0,054 salía a 0,26 en el JPG (gris) por esa conversión.
     try:

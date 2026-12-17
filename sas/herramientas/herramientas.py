@@ -1123,11 +1123,22 @@ def _control_planitud(p, forzar, tipo):
     return txt
 
 
+def _aviso_marco(mf):
+    """Texto para el resultado de exportarFinal a partir de debil.marco_final."""
+    r = {}
+    if mf.get("recorta"):
+        r["marco_recortado_px"] = mf["quitado_px"]
+    if mf.get("gradiente_borde"):
+        r["aviso_borde"] = (f"Gradiente de color o brillo en el borde ({', '.join(mf['gradiente_borde'])}) de más de 48 px: no "
+                            "es un marco y no lo recorto. Si se ve, repite el gradiente (gradienteCandidatos) o el fondo.")
+    return r
+
+
 def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo=None):
     """Entrega: TIFF de 16 bits + JPG calidad 95 como <nombre>_final, sin sobrescribir (_2, _3…). Exige el cielo entre
     0,01 y 0,10 (fondo ajustado) salvo forzar; con un cometa, entre 0,01 y 0,13 (objetivo ~0,10, Rafael 28-nov). Con un
     cometa (tipo 'cometa' o trayectoria en la vista) controla además cielo gris (> 0,13), recorte a 0 por canal y coma
-    quemada."""
+    quemada. Recorta el marco de los bordes (debil.marco_final, hasta 48 px por lado) si lo hay."""
     _vista_obligatoria(ctx, vista, "exportarFinal")
     d = _doc(ctx, vista)
     _sub = _p(d.image)[:, ::8, ::8]
@@ -1169,6 +1180,23 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
         raise RuntimeError(_mensaje_falta_inyeccion("combinarCandidatos(ha=<capa Hα estirada>, oiii=<capa OIII estirada>, vista=<la RGB, ya estirada y con sus estrellas>)"))
     aviso_color = _control_color(_p(d.image), forzar)
     aviso_planitud = _control_planitud(_p(d.image), forzar, tipo)
+    import debil as _debil
+    mf = {} if es_cometa else _debil.marco_final(_p(d.image))
+    if mf.get("recorta"):
+        x0, y0, x1, y1 = mf["rect"]
+        q = _p(d.image)[:, y0:y1, x0:x1].copy()
+        md = {}
+        wh = _meta(d).get("wcs_header")
+        if hasattr(wh, "get") and wh.get("CRPIX1") is not None:
+            try:
+                wh2 = wh.copy()
+                wh2["CRPIX1"], wh2["CRPIX2"] = float(wh["CRPIX1"]) - x0, float(wh["CRPIX2"]) - y0
+                wh2["NAXIS1"], wh2["NAXIS2"] = x1 - x0, y1 - y0
+                md["wcs_header"] = wh2
+            except Exception:
+                pass
+        d.apply_edit(np.ascontiguousarray(q[0] if q.shape[0] == 1 else np.moveaxis(q, 0, -1)), metadata=md,
+                     step_name=f"SetiAstroPilot: recorte del marco {mf['quitado_px']}")
     fich = _meta(d).get("file_path")
     c = _ruta(carpeta, "carpeta") if carpeta else (Path(fich).parent if fich else DATOS / "exportado")
     base = _seguro(nombre or Path(fich or _nombre(d)).stem) + "_final"
@@ -1185,7 +1213,7 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
     p = _p(d.image)
     c.mkdir(parents=True, exist_ok=True)
     _jpg(p, jpg, calidad=95)
-    r = {"tif": r1["fichero"], "jpg": str(jpg), "vista": _nombre(d)}
+    r = {"tif": r1["fichero"], "jpg": str(jpg), "vista": _nombre(d), **_aviso_marco(mf)}
     if _FONDO_PENDIENTE:
         r["aviso"] = (f"Se comparó el fondo (fondoCandidatos) en '{_FONDO_PENDIENTE.get('vista')}' y no se aplicó ningún "
                       "candidato: si el cielo no quedó como querías, aplica el recomendado (aplicarCandidato) y exporta de nuevo.")

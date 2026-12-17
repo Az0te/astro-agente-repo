@@ -370,12 +370,15 @@ def objetivo_visibles(tipo):
     return VISIBLES_OBJETIVO[None]
 
 
-def borde_fino(p, max_px=64, ref=(64, 160), k_sigma=4.0, frac_pix=0.15):
+def borde_fino(p, max_px=64, ref=(64, 160), k_sigma=4.0, frac_pix=0.15, rel_min=0.0, hueco=3):
     """Tercer cuadrado de la verificación de bordes tras alinear (Rafael, 17 dic 2026: «primero un cuadrado grande, después
     uno más pequeño y después uno menor»): 1) rectángulo con datos, 2) franjas con menos subs (ruido), 3) este: columna a
     columna desde cada borde, la mediana (sin el 1/8 de cada esquina) frente a la de las columnas 64–160 hacia dentro; es
     borde malo si se aparta más de max(4 σ de esas medianas, 0,15 σ por píxel). Huecos de hasta 3 px no cortan la franja.
-    M31: en los *_rec da 0–1 px; tras BXT, 8–23 px (el marco oscuro y cálido de la final de Opus). Devuelve {lado: px}."""
+    M31: en los *_rec da 0–1 px; tras BXT, 8–23 px (el marco oscuro y cálido de la final de Opus). Devuelve {lado: px}.
+    En una imagen estirada el cielo es tan liso que una caída suave de unos % hacia el borde (viñeteo leve, Sonnet M31)
+    pasaría el umbral: ahí se pide además rel_min (fracción del nivel del cielo) y hueco grande, para buscar el último
+    borde que se aparta, no sólo los que empiezan en la columna 0."""
     p = np.asarray(p, dtype=np.float32)
     if p.ndim == 2:
         p = p[None]
@@ -393,13 +396,27 @@ def borde_fino(p, max_px=64, ref=(64, 160), k_sigma=4.0, frac_pix=0.15):
             sig_med = 1.4826 * float(np.median(np.abs(r - rm)))
             pix = s[:, ref[0]:ref[1]]
             sig_pix = 1.4826 * float(np.median(np.abs(pix - np.median(pix))))
-            umbral = max(k_sigma * sig_med, frac_pix * sig_pix, 1e-7)
+            umbral = max(k_sigma * sig_med, frac_pix * sig_pix, rel_min * abs(rm), 1e-7)
             malo = np.abs(cols[:max_px] - rm) > umbral
             n = 0
             for k in range(min(max_px, len(malo))):
                 if malo[k]:
                     n = k + 1
-                elif k - n >= 3:
+                elif k - n >= hueco:
                     break
             out[lado] = max(out[lado], n)
     return out
+
+
+def marco_final(p, max_px=48, rel_min=0.10, margen=2):
+    """Marco en la imagen final, estirada (M31, 17 dic 2026: BXT dejó los 3–6 px de cada borde ~1 % distintos y el estirado
+    fuerte, Dehaze y MLT lo hicieron un marco de 15–23 px, oscuro a la izquierda y cálido abajo). borde_fino con un mínimo
+    del 10 % del nivel del cielo y buscando el último borde que se aparta. Un lado que llega a max_px no es un marco sino un
+    gradiente de borde (Sonnet M31: verde −25 % en 60+ px a la derecha): no se recorta, se avisa. Devuelve rect
+    [x0, y0, x1, y1] con 2 px de margen tras cada marco."""
+    b = borde_fino(p, max_px=max_px, rel_min=rel_min, hueco=max_px)
+    quitar = {k: (v + margen if 0 < v < max_px else 0) for k, v in b.items()}
+    h, w = np.asarray(p).shape[-2:]
+    return {"borde_px": b, "quitado_px": quitar, "recorta": any(quitar.values()),
+            "rect": [quitar["izquierda"], quitar["arriba"], w - quitar["derecha"], h - quitar["abajo"]],
+            "gradiente_borde": [k for k, v in b.items() if v >= max_px]}

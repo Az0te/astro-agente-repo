@@ -36,6 +36,14 @@ if not (10 <= bf["izquierda"] <= 14 and 5 <= bf["abajo"] <= 8 and bf["derecha"] 
 limpio = debil.borde_fino((0.02 + rng.normal(0, 0.002, (3, 1200, 1600))).astype(np.float32))
 if max(limpio.values()) > 2:
     fallos.append(f"borde_fino en ruido limpio: {limpio}")
+# Final estirada: marco de 14 px un 25 % más oscuro a la izquierda se recorta; una caída suave del 25 % en 300 px a la
+# derecha no es marco: no se recorta (el aviso de gradiente sale con casos como Sonnet M31, verde −25 % en 60+ px).
+est = (0.04 + rng.normal(0, 0.004, (3, 1200, 1600))).astype(np.float32)
+est[:, :, :14] *= 0.75
+est[:, :, -300:] *= np.linspace(1.0, 0.75, 300, dtype=np.float32)
+mf = debil.marco_final(est)
+if not (14 <= mf["quitado_px"]["izquierda"] <= 18 and mf["quitado_px"]["derecha"] == 0):
+    fallos.append(f"marco_final: {mf}")
 np.save(AQUI / "_cob_a.npy", a); np.save(AQUI / "_cob_b.npy", b)
 SIRIL_PY = Path.home() / "AppData/Local/siril/venv/Scripts/python.exe"
 if SIRIL_PY.exists():
