@@ -65,7 +65,7 @@ Los chats de Siril y SASpro siguen la misma guía con el modelo que elijas. El [
 | **Claude Desktop** (Anthropic, app) | **gratis** con cuenta de claude.ai, solo con **Sonnet**, cuota pequeña | la app y los servidores MCP en su configuración (el instalador lo hace) | Siril y SASpro hablando con Claude en la app (no en los chats) | la mejor, mientras dure la cuota |
 | **Claude Code** (Anthropic) | suscripción o API de pago | Claude Code instalado y con sesión | chats y MCP | la mejor (referencia de la guía) |
 | **Codex** (OpenAI) | suscripción de ChatGPT o API | `npm install -g @openai/codex` y `codex login` | chats y MCP | buena |
-| **Local con Strata** (Qwen4-35B-A3B, recomendado) | gratis | gráfica AMD RDNA3 con 16–24 GB, 32–64 GB de RAM y un NVMe | chats (proveedor *RDNA-FAST*) | la mejor de las locales probadas; 128k de contexto en ~11 GB de VRAM |
+| **Local con Strata** (Qwen4-35B-A3B, recomendado) | gratis | gráfica AMD RDNA3 con 16–24 GB, 32–64 GB de RAM y un NVMe | chats (proveedor *Strata*) | la mejor de las locales probadas; 128k de contexto en ~11 GB de VRAM |
 | **Local con Ollama** (p. ej. Qwen) | gratis | una gráfica con VRAM suficiente (unos 16–24 GB para Qwen de 27–32B) | chats | buena con los modelos grandes; sin enviar nada fuera del PC |
 | **Gemini** (Google, API) | **gratis** con límites diarios | una clave de Google AI Studio | chats | **menor**: para probar |
 | **OpenRouter / Groq** (API) | nivel gratuito con límites | una clave de su web | chats | **menor**; sin probar a fondo |
@@ -128,7 +128,7 @@ Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 G
 - `--spec 2` (MTP con borrador 2: acierta ~80 %), `--kv int8` y `--prefill 4096`.
 - Si el PC tiene gráfica integrada, comprueba que la config dice `"gpu": 0`: el instalador puede elegir la integrada y el motor no arranca.
 
-**En el chat de Siril o SASpro:** proveedor *RDNA-FAST (local, llama-server)* con la variable de entorno `RDNA_FAST_URL=http://127.0.0.1:8080/v1` (Strata escucha en el puerto 8080 con una API compatible con OpenAI). Deja el modelo vacío: usa el que sirva el servidor.
+**En el chat de Siril o SASpro:** proveedor *Strata (local, Qwen4)*. Va a `http://127.0.0.1:8080/v1` sin configurar nada (otra dirección: variable `STRATA_URL`). Al elegirlo, el chat descarga el modelo de Ollama y, si Strata no está en marcha, lo arranca sin ventana con su config (`%LOCALAPPDATA%\Strata\strata-qwen4-35b-a3b-ud-iq4_xs.json`; otra: variable `STRATA_CONFIG`); al volver a Ollama, Strata descarga su modelo. El modelo, el contexto y la memoria los fija esa config, no el chat. (Hasta el 17 de diciembre de 2026 este proveedor era *RDNA-FAST*, el llama-server del puerto 1234; se quitó porque Strata va mejor.)
 
 **Requisitos con esta configuración:** con SASpro trabajando a la vez se midieron 15,4 GB de VRAM como máximo (Strata 10,7 + SASpro 2,1) y unos 35 GB de RAM en total. En una gráfica de 16 GB cabe; con 32 GB de RAM va muy justo y necesita un archivo de paginación grande (16 GB o más).
 

@@ -79,13 +79,16 @@ APIS = {
                    "modelo": "llama-3.3-70b-versatile", "vision": False, "limite": 24000,
                    "web": "https://console.groq.com/keys"},
 }
-# RDNA-FAST (20 nov 2026): llama-server de este PC (AMD RX 7900, ROCm) por su API compatible con OpenAI, sin clave.
-# Modelo vacío = el que sirva el servidor (/v1/models); RDNA_FAST_MODELO lo fija. Sin razonamiento y temp 0.2, como el
-# Lite de PixInsight (IC 405 en PI: 22 min frente a 46 con Ollama). Arranque: README del Lite, «Motor local RDNA-FAST».
-RDNA = "RDNA-FAST (local, llama-server)"
-APIS[RDNA] = {"url": os.environ.get("RDNA_FAST_URL", "http://127.0.0.1:1234/v1").rstrip("/") + "/chat/completions",
+# Motor local Strata (17 dic 2026, Rafael: «si RDNA-FAST no funciona, quítalo»): Qwen4-35B-A3B en Strata, puerto 8080,
+# API compatible con OpenAI y sin clave; sustituye al llama-server de RDNA-FAST (puerto 1234, Qwen3.8). Lo que carga
+# (modelo, 128k de contexto, caché de expertos, VRAM y RAM) está en la config de Strata, no aquí. STRATA_URL cambia la
+# dirección (RDNA_FAST_URL sigue valiendo); STRATA_MODELO fija el modelo (vacío = el que sirva, /v1/models). Temp 0,2.
+RDNA = "Strata (local, Qwen4)"
+APIS[RDNA] = {"url": (os.environ.get("STRATA_URL") or os.environ.get("RDNA_FAST_URL")
+                      or "http://127.0.0.1:8080/v1").rstrip("/") + "/chat/completions",
               "clave": "", "modelo": "", "vision": True, "limite": 70000, "local": True, "temperatura": 0.2,
-              "web": "https://github.com/serrynaimo/RDNA-FAST"}
+              "web": "Strata"}
+RDNA_ANTIGUO = "RDNA-FAST (local, llama-server)"     # nombre guardado en los ajustes de antes del 17 dic 2026
 MAX_MALFORMADAS = 3                                     # llamadas mal formadas seguidas que se piden de nuevo
 MAL_FORMADA = ("Tu última respuesta tenía una llamada a herramienta mal formada (los argumentos no eran JSON válido, "
                "probablemente cortados). Repite la llamada completa y bien formada, con argumentos cortos, o pasa al paso "
@@ -559,15 +562,15 @@ def guardar_clave(variable, valor):
 
 
 def modelo_api(api):
-    var = api["clave"].replace("_API_KEY", "_MODELO") if api["clave"] else "RDNA_FAST_MODELO"
-    return os.environ.get(var, "").strip() or api.get("_modelo_vivo") or api["modelo"]
+    var = api["clave"].replace("_API_KEY", "_MODELO") if api["clave"] else "STRATA_MODELO"
+    return (os.environ.get(var, "") or (os.environ.get("RDNA_FAST_MODELO", "") if not api["clave"] else "")).strip() or api.get("_modelo_vivo") or api["modelo"]
 
 
 def aviso_local(api, detalle=""):
     base = api["url"].rsplit("/chat/", 1)[0]
-    return (f"RDNA-FAST no responde en {base}{' (' + detalle + ')' if detalle else ''}. Arranca llama-server de RDNA-FAST "
-            "(README del Lite de PixInsight, «Motor local RDNA-FAST») y descarga antes el modelo de Ollama "
-            "(ollama stop <modelo>): los dos no caben a la vez en la gráfica.")
+    return (f"Strata no responde en {base}{' (' + detalle + ')' if detalle else ''}. Arráncalo (run-qwen4-35b-a3b-ud-iq4_xs.bat "
+            "en %LOCALAPPDATA%\\Strata, o elige otra vez «Strata» en la lista y lo arranca el chat) y descarga antes el modelo "
+            "de Ollama (ollama stop <modelo>): los dos no caben a la vez en la gráfica.")
 
 
 def modelo_servidor(api):
@@ -584,7 +587,7 @@ def modelo_servidor(api):
 
 
 def rdna_responde():
-    """¿Sirve llama-server de RDNA-FAST algún modelo ahora mismo? (sin esperar: localhost responde o rechaza al momento)"""
+    """¿Sirve Strata algún modelo ahora mismo? (sin esperar: localhost responde o rechaza al momento)"""
     try:
         with urllib.request.urlopen(APIS[RDNA]["url"].rsplit("/chat/", 1)[0] + "/models", timeout=1.5) as f:
             return bool(json.loads(f.read().decode("utf-8")).get("data"))
@@ -827,7 +830,7 @@ class MotorLocal:
             try:
                 if self.reg is None:
                     self.reg = registro_sesion.RegistroSesion(DATOS.name.lstrip("."),
-                                                              f"RDNA-FAST · {self.modelo}" if local else self.modelo,
+                                                              f"Strata · {self.modelo}" if local else self.modelo,
                                                               REPO, idioma, emitir)
                 self.reg.sistema(sistema["content"])
                 self.reg.usuario(texto)
@@ -1704,13 +1707,15 @@ class Ventana(QMainWindow):
         self.modelo.addItems([LOCAL, CLAUDE, CODEX] + list(APIS))
         for i, (n, a) in enumerate(APIS.items()):
             self.modelo.setItemData(self.modelo.findText(n),
-                                    f"llama-server local en {a['url'].rsplit('/chat/', 1)[0]}, sin clave ({a['web']})"
+                                    f"Strata local en {a['url'].rsplit('/chat/', 1)[0]}, sin clave"
                                     if a.get("local") else f"{modelo_api(a)} · clave en {a['clave']} ({a['web']})",
                                     Qt.ItemDataRole.ToolTipRole)
         self.modelo_local = QComboBox()
         locales = sorted(modelos_ollama(), key=lambda m: (not m.startswith(MODELO_LOCAL), m))
         self.modelo_local.addItems(locales or [MODELO_LOCAL])
         guardado = self.ajustes.get("modelo")
+        if guardado == RDNA_ANTIGUO:                                  # 17 dic 2026: RDNA-FAST pasó a ser Strata
+            guardado = RDNA
         if guardado and self.modelo.findText(guardado) < 0:          # ajuste antiguo: el nombre del modelo de Ollama
             if guardado in locales:
                 self.ajustes["modelo_local"] = guardado
@@ -1720,7 +1725,7 @@ class Ventana(QMainWindow):
         ml = self.ajustes.get("modelo_local")
         if ml and self.modelo_local.findText(ml) >= 0:
             self.modelo_local.setCurrentText(ml)
-        # 21 nov 2026: con RDNA-FAST arrancado, el chat lo usa en lugar de Ollama: los dos no caben a la vez en la gráfica
+        # 21 nov 2026 (hoy Strata, 17 dic): con RDNA-FAST arrancado, el chat lo usa en lugar de Ollama: los dos no caben a la vez en la gráfica
         # y RDNA-FAST va más rápido (IC 405 en Siril: 23 min y 3 errores frente a 32 y 12). Sólo si lo elegido es Ollama;
         # no se guarda (la señal aún no está conectada), así que con el servidor parado vuelve Ollama.
         if self.modelo.currentText() == LOCAL and rdna_responde():
@@ -1818,7 +1823,7 @@ class Ventana(QMainWindow):
         caja.addWidget(self.chat, 1)
         caja.addLayout(abajo)
         caja.addLayout(pie)
-        # Panel de IA local (Ollama / RDNA-FAST): oculto con los demás modelos; se refresca solo cada 2,5 s.
+        # Panel de IA local (Ollama / Strata): oculto con los demás modelos; se refresca solo cada 2,5 s.
         self.panel = None
         if panel_local:
             try:
@@ -1957,7 +1962,7 @@ class Ventana(QMainWindow):
             self.b_clave.setText(self.T("clave") + (" ✓" if clave_api(APIS[nombre]["clave"]) else ""))
         self.guardar(modelo=nombre)
         self.limpiar()
-        # 30 nov 2026 (Rafael): al elegir Ollama o RDNA-FAST se libera la gráfica del otro (y RDNA-FAST se arranca si
+        # 30 nov 2026 (Rafael): al elegir Ollama o Strata se libera la gráfica del otro (y Strata se arranca si
         # no responde), en un hilo; con un turno en marcha no, ya lo hará el turno siguiente. ASTROPILOT_CAMBIO_AUTO=0.
         prov = {LOCAL: "ollama", RDNA: "rdna"}.get(nombre)
         if prov and panel_local and not self.ocupado:

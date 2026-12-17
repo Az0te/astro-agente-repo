@@ -1,11 +1,11 @@
 """Panel de IA local para los chats de Siril y SASpro (23 nov 2026; el mismo que el del Lite de PixInsight).
 
-Sólo con Ollama o RDNA-FAST (llama-server). Muestra el modelo cargado (cuantización, parámetros, tamaño, contexto), el %
+Sólo con Ollama o Strata (API de llama-server). Muestra el modelo cargado (cuantización, parámetros, tamaño, contexto), el %
 del modelo en la GPU (size_vram / size de /api/ps), la memoria dedicada de la gráfica y su carga (contadores de Windows
 con Get-Counter; con Ollama y llama-server en la RX 7900 la carga sale en el motor «compute 0»), el contexto usado
 (tokens de la última respuesta) frente al contexto del modelo y al tope del historial, el estado y los tok/s.
-Avisos: parte del modelo en la CPU, dos modelos cargados, Ollama cargado a la vez que RDNA-FAST, contexto casi lleno.
-Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Ollama ⇄ RDNA-FAST (preparar_local).
+Avisos: parte del modelo en la CPU, dos modelos cargados, Ollama cargado a la vez que Strata, contexto casi lleno.
+Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Ollama ⇄ Strata (preparar_local).
 
 Las lecturas van en un hilo aparte (urllib con 2 s de plazo y un PowerShell cada ~5 s) y el panel sólo pinta lo último
 leído: nunca frena ni rompe el chat; lo que no se puede leer sale como «—». No carga modelos.
@@ -254,7 +254,7 @@ class PanelLocal(QGroupBox):
                                esc(", ".join(self.cargados)) + tx("): no caben juntos; descarga uno",
                                                                   "): they do not fit together; unload one")))
         else:
-            self.setTitle("RDNA-FAST (llama-server)")
+            self.setTitle("Strata")
             try:
                 pr = json.loads(D["props"]) if D.get("props") else None
             except Exception:
@@ -265,7 +265,7 @@ class PanelLocal(QGroupBox):
                 sl = None
             ruta = str((pr or {}).get("model_path") or "")
             base = re.sub(r"^.*[\\/]", "", ruta)
-            nombre = esc(str(self.f_modelo() or "") or re.sub(r"\.gguf$", "", base, flags=re.I) or "llama-server")
+            nombre = esc(str(self.f_modelo() or "") or re.sub(r"\.gguf$", "", base, flags=re.I) or "Strata")
             q = re.search(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32))(?=[-_.]|$)", base, re.I)
             if q:
                 partes.append(esc(q.group(1).upper()))
@@ -280,7 +280,7 @@ class PanelLocal(QGroupBox):
                 ctx = sl[0]["n_ctx"]
             procesando = isinstance(sl, list) and any(isinstance(s, dict) and s.get("is_processing") for s in sl)
             if not pr:
-                avisos.append((rojo, tx("llama-server no responde en ", "llama-server does not answer at ") + self.url_rdna))
+                avisos.append((rojo, tx("Strata no responde en ", "Strata does not answer at ") + self.url_rdna))
                 estado = "—"
             else:
                 estado = tx("generando", "generating") if procesando or ocupado else tx("en reposo", "idle")
@@ -336,8 +336,8 @@ class PanelLocal(QGroupBox):
                            f'{"—" if pct is None else n(pct) + " %"}</span><br>{tx("en la GPU", "on the GPU")}</div>')
         self.l_gpu.setToolTip(tx("Parte del modelo cargada en la gráfica (size_vram / size de /api/ps).",
                                  "Part of the model loaded on the GPU (size_vram / size from /api/ps).") if prov == "ollama" else
-                              tx("llama-server no lo dice: con -ngl 99 va entero en la gráfica.",
-                                 "llama-server does not report it: with -ngl 99 it is fully on the GPU."))
+                              tx("Strata no lo dice (expertos entre la gráfica y la RAM según su caché).",
+                                 "Strata does not report it (experts split between GPU and RAM by its cache)."))
         carga = [tx("Carga: ", "Load: ") + (f"GPU {n(G['gpu'])} %" + (f" ({esc(G['motor'])})" if G.get("motor") else "")
                                             if G else "GPU —"), estado]
         if U.get("tps"):
@@ -586,19 +586,21 @@ def elegir_ctx(url_ollama, modelo, minimo, tope_modelo, en=False, suelo=None):
     return ctx, motivo
 
 
-# --- Cambio automático Ollama ⇄ RDNA-FAST (30 nov 2026, Rafael: «cuando se selecciona uno u otro, ¿no se puede hacer
-# un stop automático del otro?»). Los dos no caben a la vez en la RX 7900: al elegir RDNA-FAST se descarga lo que tenga
-# Ollama en la gráfica (keep_alive 0) y, si llama-server no responde, se arranca con su .cmd; al elegir Ollama se para
-# el llama-server que escucha en 127.0.0.1:1234 (sólo ese proceso, y sólo si es llama-server.exe). Si RDNA_FAST_URL
-# apunta a otro puerto u otra máquina no se mata ni se arranca nada: sólo se descarga Ollama. Lo llaman el desplegable
-# (en un hilo) y el motor justo antes de cada turno local (por si nadie tocó el desplegable). ASTROPILOT_CAMBIO_AUTO=0
-# lo apaga. Arranque: variable RDNA_FAST_ARRANQUE, o "rdna_fast_arranque" en ~/.sirilastropilot/config.json (o en el de
-# ~/.setiastropilot), o ~/RDNA-FAST/arrancar_qwen38_iq4xs.cmd. Salida de llama-server en ~/.sirilastropilot/rdna_fast.log.
+# --- Cambio automático Ollama ⇄ Strata (30 nov 2026, Rafael: «cuando se selecciona uno u otro, ¿no se puede hacer
+# un stop automático del otro?»; 17 dic 2026: Strata en lugar del llama-server de RDNA-FAST). Los dos no caben a la vez
+# en la RX 7900: al elegir Strata se descarga lo que tenga Ollama en la gráfica (keep_alive 0) y, si Strata no responde,
+# se arranca (sin ventana, con su config); al elegir Ollama, Strata descarga su modelo (POST /unload) sin cerrar el
+# servidor. Si la URL de Strata no es la de este PC en el puerto 8080 no se arranca ni se descarga nada: sólo Ollama.
+# Lo llaman el desplegable (en un hilo) y el motor justo antes de cada turno local. ASTROPILOT_CAMBIO_AUTO=0 lo apaga.
+# Config: variable STRATA_CONFIG, o "strata_config" en ~/.sirilastropilot/config.json (o en el de ~/.setiastropilot), o
+# %LOCALAPPDATA%\Strata\strata-qwen4-35b-a3b-ud-iq4_xs.json. Salida en ~/.sirilastropilot/strata.log.
 _CAMBIO = threading.Lock()
-PUERTO_RDNA = 1234
+PUERTO_RDNA = 8080                          # Strata
 _SIN_VENTANA = 0x08000000                   # CREATE_NO_WINDOW
 _GRUPO_NUEVO = 0x00000200                   # CREATE_NEW_PROCESS_GROUP
-LOG_RDNA = os.path.join(os.path.expanduser("~"), ".sirilastropilot", "rdna_fast.log")
+LOG_RDNA = os.path.join(os.path.expanduser("~"), ".sirilastropilot", "strata.log")
+_LOCAL = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+STRATA_CONTROL = os.path.join(_LOCAL, "Programs", "Strata", "control")
 
 
 def cambio_auto():
@@ -612,13 +614,13 @@ def _raiz(url):
 
 
 def rdna_gestionable(url_rdna):
-    """Sólo se para o arranca llama-server si la URL es la de este PC en el puerto 1234 (la de los .cmd)."""
+    """Sólo se arranca o descarga Strata si la URL es la de este PC en el puerto 8080."""
     _, host, puerto = _raiz(url_rdna)
     return host in ("127.0.0.1", "localhost", "::1") and puerto == PUERTO_RDNA
 
 
 def rdna_sano(url_rdna, timeout=2.0):
-    """llama-server responde /health 200 cuando ha terminado de cargar (503 mientras carga)."""
+    """Strata responde /health 200 cuando está listo (como llama-server)."""
     return _get(_raiz(url_rdna)[0] + "/health", timeout) is not None
 
 
@@ -770,75 +772,75 @@ def _nombre_proceso(pid):
         return None
 
 
-def parar_rdna(url_rdna, espera=15.0):
-    """Termina el llama-server.exe que escucha en 127.0.0.1:1234. Devuelve su PID, o None si no había nada que parar
-    (URL de otro puerto, puerto libre o el proceso del puerto no es llama-server)."""
-    if sys.platform != "win32" or not rdna_gestionable(url_rdna):
-        return None
-    pid = _pid_en_puerto(PUERTO_RDNA)
-    if not pid or (_nombre_proceso(pid) or "").lower() != "llama-server.exe":
-        return None
+def parar_rdna(url_rdna):
+    """Strata descarga su modelo (POST /unload) y deja libre la gráfica sin cerrar el servidor; la petición siguiente lo
+    vuelve a cargar. True si lo descargó."""
+    if not rdna_gestionable(url_rdna):
+        return False
     try:
-        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=15, creationflags=_SIN_VENTANA)
+        req = urllib.request.Request(_raiz(url_rdna)[0] + "/unload", data=b"{}",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as f:
+            return json.loads(f.read().decode("utf-8") or "{}").get("status") == "unloaded"
     except Exception:
-        return None
-    t0 = time.time()
-    while _nombre_proceso(pid) and time.time() - t0 < espera:      # al salir el proceso se libera su VRAM
-        time.sleep(0.5)
-    return pid
+        return False
 
 
-def arranque_rdna():
-    """Ruta del .cmd de RDNA-FAST (variable, config.json de Siril o de SASpro, o la de siempre); None si no existe."""
-    cands = [os.environ.get("RDNA_FAST_ARRANQUE", "")]
+def config_strata():
+    """Config de Strata (variable, config.json de Siril o de SASpro, o la de siempre); None si no existe."""
+    cands = [os.environ.get("STRATA_CONFIG", "")]
     for d in (".sirilastropilot", ".setiastropilot"):
         try:
             with open(os.path.join(os.path.expanduser("~"), d, "config.json"), encoding="utf-8") as f:
-                cands.append(str(json.load(f).get("rdna_fast_arranque") or ""))
+                cands.append(str(json.load(f).get("strata_config") or ""))
         except Exception:
             pass
-    cands.append(os.path.join(os.path.expanduser("~"), "RDNA-FAST", "arrancar_qwen38_iq4xs.cmd"))
+    cands.append(os.path.join(_LOCAL, "Strata", "strata-qwen4-35b-a3b-ud-iq4_xs.json"))
     return next((c for c in cands if c and os.path.isfile(c)), None)
 
 
-def arrancar_rdna(url_rdna, avisar, en=False, espera=180.0):
-    """Si llama-server no está sano, lo arranca (proceso aparte sin ventana) y espera a /health 200. True si queda sano.
-    Si ya hay alguien en el puerto (llama-server cargando), sólo espera."""
+def arrancar_rdna(url_rdna, avisar, en=False, espera=240.0):
+    """Si Strata no está sano, lo arranca (proceso aparte sin ventana) y espera a /health 200. True si queda sano.
+    Si ya hay alguien en el puerto (Strata cargando), sólo espera."""
     if rdna_sano(url_rdna):
         return True
     if not rdna_gestionable(url_rdna) or sys.platform != "win32":
         return False
     if not _pid_en_puerto(PUERTO_RDNA):
-        cmd = arranque_rdna()
-        if not cmd:
-            avisar("No encuentro el arranque de RDNA-FAST (RDNA_FAST_ARRANQUE o «rdna_fast_arranque» en config.json)."
-                   if not en else "RDNA-FAST launcher not found (RDNA_FAST_ARRANQUE or \"rdna_fast_arranque\" in "
-                   "config.json).")
+        cfg = config_strata()
+        py = os.path.join(STRATA_CONTROL, "python", "python.exe")
+        if not cfg or not os.path.isfile(py):
+            avisar("No encuentro Strata o su config (STRATA_CONFIG o «strata_config» en config.json)."
+                   if not en else "Strata or its config not found (STRATA_CONFIG or \"strata_config\" in config.json).")
             return False
+        env = dict(os.environ, PYTHONUTF8="1")
+        for v in ("HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES"):   # -1 en alguna de las dos no deja arrancar el motor
+            env.pop(v, None)
         try:
             os.makedirs(os.path.dirname(LOG_RDNA), exist_ok=True)
             with open(LOG_RDNA, "ab") as salida:
-                subprocess.Popen(["cmd.exe", "/c", cmd], stdin=subprocess.DEVNULL, stdout=salida,
-                                 stderr=subprocess.STDOUT, cwd=os.path.dirname(cmd),
+                subprocess.Popen([py, os.path.join("serve", "server.py"), "--engine", "strata", "--config", cfg,
+                                  "--port", str(PUERTO_RDNA)], stdin=subprocess.DEVNULL, stdout=salida,
+                                 stderr=subprocess.STDOUT, cwd=STRATA_CONTROL, env=env,
                                  creationflags=_SIN_VENTANA | _GRUPO_NUEVO)
         except Exception as e:
-            avisar(f"No pude arrancar RDNA-FAST: {e}" if not en else f"Could not start RDNA-FAST: {e}")
+            avisar(f"No pude arrancar Strata: {e}" if not en else f"Could not start Strata: {e}")
             return False
-    avisar("Cargando RDNA-FAST…" if not en else "Loading RDNA-FAST…")
+    avisar("Cargando Strata…" if not en else "Loading Strata…")
     t0 = time.time()
     while time.time() - t0 < espera:
         if rdna_sano(url_rdna):
-            avisar(f"RDNA-FAST listo ({time.time() - t0:.0f} s)." if not en
-                   else f"RDNA-FAST ready ({time.time() - t0:.0f} s).")
+            avisar(f"Strata listo ({time.time() - t0:.0f} s)." if not en
+                   else f"Strata ready ({time.time() - t0:.0f} s).")
             return True
         time.sleep(2)
-    avisar(f"RDNA-FAST no respondió en {espera:.0f} s (salida en {LOG_RDNA})." if not en
-           else f"RDNA-FAST did not answer in {espera:.0f} s (output in {LOG_RDNA}).")
+    avisar(f"Strata no respondió en {espera:.0f} s (salida en {LOG_RDNA})." if not en
+           else f"Strata did not answer in {espera:.0f} s (output in {LOG_RDNA}).")
     return False
 
 
 def preparar_local(proveedor, url_ollama, url_rdna, avisar, en=False):
-    """Deja la gráfica para 'proveedor' ("rdna" u "ollama"): descarga o para el otro y, con RDNA-FAST, lo arranca si
+    """Deja la gráfica para 'proveedor' ("rdna" u "ollama"): descarga el otro y, con Strata, lo arranca si
     hace falta. Con el cerrojo, el desplegable y el turno no lo hacen a la vez (el turno espera a que acabe la carga).
     'avisar(texto)' pinta en el chat. Nunca lanza: lo que falle se avisa y el turno sigue como antes."""
     if not cambio_auto() or proveedor not in ("rdna", "ollama"):
@@ -856,9 +858,8 @@ def preparar_local(proveedor, url_ollama, url_rdna, avisar, en=False):
                     socket.create_connection(("127.0.0.1", PUERTO_RDNA), timeout=0.5).close()
                 except OSError:
                     return
-                pid = parar_rdna(url_rdna)
-                if pid:
-                    avisar(f"RDNA-FAST parado (llama-server, PID {pid})." if not en
-                           else f"RDNA-FAST stopped (llama-server, PID {pid}).")
+                if parar_rdna(url_rdna):
+                    avisar("Strata ha descargado su modelo (la gráfica queda para Ollama)." if not en
+                           else "Strata unloaded its model (the GPU is left for Ollama).")
         except Exception as e:
-            avisar(f"Cambio automático Ollama/RDNA-FAST: {type(e).__name__}: {e}")
+            avisar(f"Cambio automático Ollama/Strata: {type(e).__name__}: {e}")
