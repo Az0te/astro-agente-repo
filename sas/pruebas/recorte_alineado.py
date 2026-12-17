@@ -25,6 +25,17 @@ b = (0.02 + rng.normal(0, 0.002, (3, 2000, 3000))).astype(np.float32)
 cob = MC._cobertura_comun([a, b], (0, 0, 3000, 2000))
 if not cob or not (96 <= cob["abajo"] <= 128 and 40 <= cob["izquierda"] <= 80 and cob["arriba"] <= 16 and cob["derecha"] <= 16):
     fallos.append(f"SAS _cobertura_comun: {cob} (esperado abajo 96–128, izquierda 40–80, resto ≤ 16)")
+# Tercer cuadrado: borde fino de 12 px un 3 % más oscuro que el cielo (como el marco que deja BXT), sin más ruido.
+import debil  # noqa: E402
+fin = (0.02 + rng.normal(0, 0.002, (3, 1200, 1600))).astype(np.float32)
+fin[:, :, :12] *= 0.97
+fin[:, -6:, :] *= 1.03
+bf = debil.borde_fino(fin)
+if not (10 <= bf["izquierda"] <= 14 and 5 <= bf["abajo"] <= 8 and bf["derecha"] <= 2 and bf["arriba"] <= 2):
+    fallos.append(f"borde_fino: {bf} (esperado izquierda ~12, abajo ~6, resto ~0)")
+limpio = debil.borde_fino((0.02 + rng.normal(0, 0.002, (3, 1200, 1600))).astype(np.float32))
+if max(limpio.values()) > 2:
+    fallos.append(f"borde_fino en ruido limpio: {limpio}")
 np.save(AQUI / "_cob_a.npy", a); np.save(AQUI / "_cob_b.npy", b)
 SIRIL_PY = Path.home() / "AppData/Local/siril/venv/Scripts/python.exe"
 if SIRIL_PY.exists():
@@ -61,7 +72,7 @@ except Exception as e:
     fallos.append(f"con forzar no aplicó: {e}")
 for ext in (".json", ".npy"):
     (H.TRABAJO / f"{cid}{ext}").unlink(missing_ok=True)
-print("cobertura:", cob)
+print("cobertura:", cob, "| fino:", bf, "| limpio:", limpio)
 print("FALLOS:", "; ".join(fallos) if fallos else "ninguno")
 print("OK" if not fallos else "MAL")
 sys.exit(1 if fallos else 0)

@@ -90,9 +90,21 @@ def _cobertura_comun(arrs, rect, umbral=1.25, minimo=0.7):
     return lados
 
 
+def _fino_comun(arrs, rect):
+    """Tercer cuadrado (debil.borde_fino): lo peor de cada lado en todos los masters, dentro de rect (filas como en arrs)."""
+    import debil
+    x0, y0, x1, y1 = rect
+    lados = {"izquierda": 0, "derecha": 0, "arriba": 0, "abajo": 0}
+    for p in arrs:
+        for k, v in debil.borde_fino(p[:, y0:y1, x0:x1]).items():
+            lados[k] = max(lados[k], int(v))
+    return lados
+
+
 def alinearMasters(siril, ficheros, carpeta=None, referencia=1):
     """Paso 5 lineal: alinea los masters contra el de 'referencia' (1 = el primero) y los recorta a la zona común con
-    datos en todos, sin las franjas de los bordes con menos subs (más ruido) y con 8 px de margen."""
+    datos en todos, verificada en tres cuadrados: 1) rectángulo con datos, 2) sin las franjas con menos subs (más ruido),
+    3) sin el borde fino que se aparta del cielo de dentro (debil.borde_fino), y 8 px de margen."""
     if isinstance(ficheros, str):
         ficheros = [x.strip() for x in ficheros.split(";") if x.strip()]
     fs = [H._ruta(f, "ficheros") for f in ficheros]
@@ -151,10 +163,17 @@ def alinearMasters(siril, ficheros, carpeta=None, referencia=1):
     x0, y0, x1, y1 = P._rect_con_datos(datos, info0["ancho"], info0["alto"])
     # Franjas de los bordes con menos subs (más ruido), lo peor de cada lado en todos (M31, 17 dic 2026: en SASpro Qwen4
     # alineó los originales tras revisarRecorte y las franjas del drizzle salieron azules y oscuras en la final).
+    verif = {"1_rect_con_datos": [x0, y0, x1, y1]}
     cob = _cobertura_comun(arrs, (x0, y0, x1, y1))
     if cob:
-        m = {k: (v + 8 if v else 0) for k, v in cob.items()}   # _rect_con_datos ya deja 8 px; otros 8 tras una franja
-        x0, y0, x1, y1 = x0 + m["izquierda"], y0 + m["arriba"], x1 - m["derecha"], y1 - m["abajo"]
+        x0, y0, x1, y1 = x0 + cob["izquierda"], y0 + cob["arriba"], x1 - cob["derecha"], y1 - cob["abajo"]
+    verif["2_franjas_pocos_subs_px"] = cob or "no medidas (dejarían < 70 %): revisarRecorte"
+    fino = _fino_comun(arrs, (x0, y0, x1, y1))
+    verif["3_borde_fino_px"] = fino
+    m = {k: (cob.get(k, 0) if cob else 0) + fino[k] for k in fino}
+    m = {k: (8 if v else 0) for k, v in m.items()}            # _rect_con_datos ya deja 8 px; otros 8 tras recortar más
+    x0, y0, x1, y1 = (x0 + fino["izquierda"] + m["izquierda"], y0 + fino["arriba"] + m["arriba"],
+                      x1 - fino["derecha"] - m["derecha"], y1 - fino["abajo"] - m["abajo"])
     if (x1 - x0) < info0["ancho"] * 0.5 or (y1 - y0) < info0["alto"] * 0.5:
         raise RuntimeError(f"La zona común con datos es menor que la mitad ({x1 - x0}×{y1 - y0}): ¿están bien alineados?")
     for s, a, cab in zip(salidas, arrs, cabeceras):
@@ -179,7 +198,7 @@ def alinearMasters(siril, ficheros, carpeta=None, referencia=1):
             "recorte_comun": {"rect_en_el_alineado": [x0, y0, x1, y1], "quita_px": {"izquierda": x0, "arriba": y0,
                               "derecha": info0["ancho"] - x1, "abajo": info0["alto"] - y1}},
             "tam_comun": [info["ancho"], info["alto"]], "segundos": _r(time.perf_counter() - t0, 1),
-            "franjas_pocos_subs_px": cob or "no medidas (dejarían < 70 %): revisarRecorte",
+            "verificacion_bordes": verif,
             "nota": "Alineados y recortados todos al mismo rectángulo con datos en todos (sin cuñas): no hace falta "
                     "recortarBordes en ninguno. Queda cargado el primero. Sigue con cada master por su fase lineal; el dual "
                     "band, separado con desmezclarDualBand."}
@@ -392,6 +411,12 @@ def revisarRecorte(siril, ficheros, carpeta=None, aplicar=True, margen=8, umbral
             cab = ""
         datos.append((f, d, disp, cab))
     h, w = forma
+    # 3) Tercer cuadrado, dentro del segundo: el borde fino (debil.borde_fino).
+    cob_lados = dict(lados)
+    fino = _fino_comun([disp for _, _, disp, _ in datos], (lados["izquierda"], lados["arriba"], w - lados["derecha"],
+                                                         h - lados["abajo"]))
+    for k in lados:
+        lados[k] += fino[k]
     m = int(margen)
     x0, x1 = lados["izquierda"] + m, w - lados["derecha"] - m
     y0, y1 = lados["arriba"] + m, h - lados["abajo"] - m
@@ -433,6 +458,7 @@ def revisarRecorte(siril, ficheros, carpeta=None, aplicar=True, margen=8, umbral
         e["recorte_ok"] = [_raiz(s) for s in salidas] if not fallos else []
         _guardar_estado(e)
     return {"pasa": not fallos, "fallos": fallos, "cobertura_por_lado_px": lados, "margen_px": m,
+            "verificacion_bordes": {"2_franjas_pocos_subs_px": cob_lados, "3_borde_fino_px": fino},
             "recorte": [x0, y0, x1, y1], "quita_px": {"izquierda": x0, "derecha": w - x1, "arriba": y0, "abajo": h - y1},
             "tam": [x1 - x0, y1 - y0], "recortados": salidas, "por_fichero": por_fichero,
             "nota": ("Mira los mosaicos de esquinas (esquinas_jpg) antes de seguir. Usa los *_rec.fit para todo lo demás. "

@@ -212,9 +212,21 @@ def _cobertura_comun(arrs, rect, umbral=1.25, minimo=0.7):
     return lados
 
 
+def _fino_comun(arrs, rect):
+    """Tercer cuadrado (debil.borde_fino): lo peor de cada lado en todos los masters, dentro de rect."""
+    import debil
+    x0, y0, x1, y1 = rect
+    lados = {"izquierda": 0, "derecha": 0, "arriba": 0, "abajo": 0}
+    for p in arrs:
+        for k, v in debil.borde_fino(p[:, y0:y1, x0:x1]).items():
+            lados[k] = max(lados[k], int(v))
+    return lados
+
+
 def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
     """Paso 5 lineal: alinea los masters contra el de 'referencia' (1 = el primero) por su astrometría y los recorta a la
-    zona común con datos en todos, sin las franjas de los bordes con menos subs (más ruido) ni 8 px de margen. Guarda <nombre>_alin.xisf en 'carpeta' (por defecto <carpeta del primero>/alineados_sas)."""
+    zona común verificada en tres cuadrados: 1) rectángulo con datos en todos, 2) sin las franjas con menos subs (más
+    ruido), 3) sin el borde fino que se aparta del cielo de dentro (debil.borde_fino), y 8 px de margen. Guarda <nombre>_alin.xisf en 'carpeta' (por defecto <carpeta del primero>/alineados_sas)."""
     from reproject import reproject_interp
     if isinstance(ficheros, str):
         ficheros = [x.strip() for x in ficheros.split(";") if x.strip()]
@@ -289,9 +301,14 @@ def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
         datos = m if datos is None else (datos & m)
         alineados.append((f, p, cab))
     x0, y0, x1, y1 = _rect_con_datos(datos)
+    verif = {"1_rect_con_datos": [x0, y0, x1, y1]}
     cob = _cobertura_comun([q for _, q, _ in alineados], (x0, y0, x1, y1))
     if cob:
         x0, y0, x1, y1 = x0 + cob["izquierda"], y0 + cob["arriba"], x1 - cob["derecha"], y1 - cob["abajo"]
+    verif["2_franjas_pocos_subs_px"] = cob or "no medidas (dejarían < 70 %): revisarRecorte"
+    fino = _fino_comun([q for _, q, _ in alineados], (x0, y0, x1, y1))
+    x0, y0, x1, y1 = x0 + fino["izquierda"], y0 + fino["arriba"], x1 - fino["derecha"], y1 - fino["abajo"]
+    verif["3_borde_fino_px"] = fino
     # Margen de seguridad: la interpolación del reproyectado deja 1–3 px mezclados con el relleno en el borde de los
     # datos (IC 1396: línea rojiza fina en el borde de las capas SII/OIII). 8 px fuera.
     m = 8
@@ -317,7 +334,7 @@ def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
     _anotar_alineados(salidas, ruta_p10)
     r = {"alineados": salidas, "referencia": str(fs[iref]), "metodo": metodo, "ruta_paso10": ruta_p10,
          "desplazamientos": info, "recorte_comun": [x0, y0, x1, y1], "tam_comun": [x1 - x0, y1 - y0],
-         "franjas_pocos_subs_px": cob or "no medidas (dejarían < 70 %): revisarRecorte",
+         "verificacion_bordes": verif,
          "segundos": _r(time.perf_counter() - t0, 1),
          "nota": "Recortados todos al mismo rectángulo con datos en todos. Ábrelos con abrirImagen; el dual band se "
                  "separa con desmezclarDualBand."}
@@ -734,6 +751,12 @@ def revisarRecorte(ctx, ficheros, carpeta=None, aplicar=True, margen=8, umbral_r
         for k in lados:
             lados[k] = max(lados[k], cob[k])
         por_fichero[f.name].update(cobertura_ruido_px=cob, franjas_antes=M.franjas_borde(sub))
+    # 3) Tercer cuadrado, dentro del segundo: el borde fino (debil.borde_fino).
+    cob_lados = dict(lados)
+    fino = _fino_comun([q for _, q, _, _ in datos], (dx0 + lados["izquierda"], dy0 + lados["arriba"],
+                                                     dx1 - lados["derecha"], dy1 - lados["abajo"]))
+    for k in lados:
+        lados[k] += fino[k]
     m = int(margen)
     x0, x1 = dx0 + lados["izquierda"] + m, dx1 - lados["derecha"] - m
     y0, y1 = dy0 + lados["arriba"] + m, dy1 - lados["abajo"] - m
@@ -781,6 +804,8 @@ def revisarRecorte(ctx, ficheros, carpeta=None, aplicar=True, margen=8, umbral_r
         _guardar_estado(e)
     return {"pasa": not fallos, "fallos": fallos, "rect_con_datos": [dx0, dy0, dx1, dy1],
             "cobertura_por_lado_px": lados, "margen_px": m,
+            "verificacion_bordes": {"1_rect_con_datos": [dx0, dy0, dx1, dy1], "2_franjas_pocos_subs_px": cob_lados,
+                                    "3_borde_fino_px": fino},
             "recorte": [x0, y0, x1, y1], "quita_px": {"izquierda": x0, "derecha": w - x1, "arriba": y0, "abajo": h - y1},
             "tam": [x1 - x0, y1 - y0], "recortados": salidas, "por_fichero": por_fichero,
             "nota": ("Mira los mosaicos de esquinas (esquinas_jpg) antes de seguir. Usa los *_rec.xisf para todo lo demás "

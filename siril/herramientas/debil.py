@@ -368,3 +368,38 @@ def objetivo_visibles(tipo):
         if k in t or (k == "cumulo" and "cúmulo" in t):
             return VISIBLES_OBJETIVO[k]
     return VISIBLES_OBJETIVO[None]
+
+
+def borde_fino(p, max_px=64, ref=(64, 160), k_sigma=4.0, frac_pix=0.15):
+    """Tercer cuadrado de la verificación de bordes tras alinear (Rafael, 17 dic 2026: «primero un cuadrado grande, después
+    uno más pequeño y después uno menor»): 1) rectángulo con datos, 2) franjas con menos subs (ruido), 3) este: columna a
+    columna desde cada borde, la mediana (sin el 1/8 de cada esquina) frente a la de las columnas 64–160 hacia dentro; es
+    borde malo si se aparta más de max(4 σ de esas medianas, 0,15 σ por píxel). Huecos de hasta 3 px no cortan la franja.
+    M31: en los *_rec da 0–1 px; tras BXT, 8–23 px (el marco oscuro y cálido de la final de Opus). Devuelve {lado: px}."""
+    p = np.asarray(p, dtype=np.float32)
+    if p.ndim == 2:
+        p = p[None]
+    out = {"izquierda": 0, "derecha": 0, "arriba": 0, "abajo": 0}
+    for c in range(p.shape[0]):
+        x = p[c]
+        for lado, a in (("izquierda", x), ("derecha", x[:, ::-1]), ("arriba", x.T), ("abajo", x[::-1, :].T)):
+            h = a.shape[0]
+            if a.shape[1] < 2 * ref[1]:
+                continue
+            s = a[h // 8: 7 * h // 8]
+            cols = np.median(s[:, :ref[1]], axis=0)
+            r = cols[ref[0]:ref[1]]
+            rm = float(np.median(r))
+            sig_med = 1.4826 * float(np.median(np.abs(r - rm)))
+            pix = s[:, ref[0]:ref[1]]
+            sig_pix = 1.4826 * float(np.median(np.abs(pix - np.median(pix))))
+            umbral = max(k_sigma * sig_med, frac_pix * sig_pix, 1e-7)
+            malo = np.abs(cols[:max_px] - rm) > umbral
+            n = 0
+            for k in range(min(max_px, len(malo))):
+                if malo[k]:
+                    n = k + 1
+                elif k - n >= 3:
+                    break
+            out[lado] = max(out[lado], n)
+    return out
