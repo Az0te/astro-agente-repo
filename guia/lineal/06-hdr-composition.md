@@ -4,9 +4,14 @@
 
 **Por qué.** "En las tomas largas los núcleos de las estrellas brillantes (y núcleos de galaxias o una nebulosa brillante) se saturan y pierden color y forma; en las cortas no, y el halo es menor. Las estrellas son brillantes y no necesitan tiempo largo.". La composición HDR combina exposiciones en lineal; **no** es la compresión multiescala del rango dinámico, que actúa sobre una imagen ya estirada.
 
-**Regla (siempre).** Con **varios masters RGB del mismo objeto y distinta exposición** (por ejemplo 60 s y 120 s de noches distintas), el orden es: **alinear → recortar (Paso 5) → HDR (este paso: `componerHDR` en SASpro; en Siril no hay herramienta: la alternativa del Control) → gradiente (Paso 9) sobre la HDR**. No se quita el gradiente a cada master por separado ni se combinan como el mismo canal. Comprobado con una galaxia grande (13 nov 2026): quitar el gradiente antes y combinar dio un master en gris y sin rango dinámico.
+**Regla (siempre).** Con **dos o más masters del mismo objeto, filtro, cámara y encuadre y distinta exposición** (por ejemplo 60 s y 120 s de noches distintas), el orden es: **alinear → recortar (Paso 5) → HDR (este paso: `componerHDR` en SASpro; en Siril no hay herramienta: la alternativa del Control) → gradiente (Paso 9) sobre la HDR**. No se quita el gradiente a cada master por separado ni se combinan como el mismo canal. Comprobado con una galaxia grande (13 nov 2026): quitar el gradiente antes y combinar dio un master en gris y sin rango dinámico.
 
-**Cuándo aplica.** Cuando la estrella más brillante del campo (una estrella de magnitud 2–3, el núcleo de una nebulosa brillante) sigue saturada en la exposición corta, o cuando hay grupos de distinta exposición (120 s / 30 s). No en cúmulos ni cuando no hay saturación que recuperar.
+**Nunca se descarta un master** (17 dic 2026: un modelo midió el núcleo de M31 sin recortar, cerró el de 60 s y siguió sólo con el de 120 s; se perdieron 5 h de señal). Dos ramas, y las decide `componerHDR`, no el ojo:
+
+- **Hay saturación** (alguna meseta en la larga: estrella de magnitud 2–3, núcleo de galaxia o nebulosa brillante): HDR, como sigue en este paso.
+- **No hay saturación** (`componerHDR` responde «no hace falta HDR» y trae `siguiente`): **`unirCapas` con los dos masters RGB** (ajuste lineal canal a canal a la de mejor señal y media con pesos 1/σ² del ruido; salida RGB lineal). Ejemplo, M31 344 × 120 s + 309 × 60 s: pesos ≈ 0,69 / 0,31. El gradiente va después, sobre la unida.
+
+No en cúmulos abiertos con una sola exposición. Con grupos de distinta exposición pensados para HDR (120 s / 30 s) la rama es siempre la primera.
 
 **Adquisición**
 

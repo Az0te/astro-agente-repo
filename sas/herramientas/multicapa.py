@@ -1010,18 +1010,56 @@ def unirCapas(ctx, vistas, nombre=None):
     if not vistas or len(vistas) < 2:
         raise RuntimeError("unirCapas necesita al menos dos vistas de la misma raya.")
     docs = [H._doc(ctx, v) for v in vistas]
-    capas = []
-    for d in docs:
-        c = H._p(d.image)
-        c = c[0] if c.shape[0] == 1 else c.mean(axis=0)
-        capas.append(c.astype(np.float32))
-    forma = capas[0].shape
-    for d, c in zip(docs, capas):
-        if c.shape != forma:
-            raise RuntimeError(f"'{H._nombre(d)}' mide {c.shape[1]}×{c.shape[0]} y la primera {forma[1]}×{forma[0]}: "
+    datos = [H._p(d.image).astype(np.float32) for d in docs]
+    # Masters RGB del mismo filtro y distinta exposición sin saturación (componerHDR dice «no hace falta HDR»): se unen
+    # canal a canal y la salida es RGB. Antes se promediaban los tres canales y salía una vista MONO (Qwen4 en M31,
+    # 17 dic 2026). Mezcla de mono y color: se niega.
+    color = [x.shape[0] == 3 for x in datos]
+    if any(color) and not all(color):
+        raise RuntimeError("unirCapas: mezcla de vistas mono y RGB. Une sólo capas mono de la misma raya o masters RGB "
+                           "del mismo filtro.")
+    forma = datos[0].shape
+    for d, x in zip(docs, datos):
+        if x.shape != forma:
+            raise RuntimeError(f"'{H._nombre(d)}' mide {x.shape[2]}×{x.shape[1]} y la primera {forma[2]}×{forma[1]}: "
                                "alinéalas antes (alinearMasters).")
-        if not M.lineal(c[None, ::8, ::8]):
+        if not M.lineal(x[:, ::8, ::8]):
             raise RuntimeError(f"'{H._nombre(d)}' parece estirada: las capas se juntan en lineal.")
+    nombres = [H._nombre(d) for d in docs]
+    if all(color):
+        canales, infos, bajas, irefs = [], [], [], []
+        for c in range(3):
+            o, inf, ir, bj = _unir_planos([x[c] for x in datos], nombres)
+            canales.append(o); infos.append(inf); bajas.append(bj); irefs.append(ir)
+        out = np.stack(canales)
+        iref = max(set(irefs), key=irefs.count)
+        info = infos[1]                                         # verde para el resumen; por canal en «canales»
+        baja = float(np.mean(bajas))
+    else:
+        out, info, iref, baja = _unir_planos([x[0] for x in datos], nombres)
+    nombre = H._seguro(nombre or f"{Path(H._nombre(docs[iref])).stem}_unida")
+    meta = dict(H._meta(docs[iref]))
+    meta.pop("file_path", None)
+    meta.update(display_name=nombre, mono=not all(color))
+    img = np.moveaxis(out, 0, -1) if all(color) else out
+    nuevo = ctx.open_new_document(np.ascontiguousarray(img), metadata=meta, name=nombre)
+    vista = H._nombre(H._base(nuevo)) if nuevo is not None else nombre
+    _anotar_origen(vista, [_fuente(ctx, d) for d in docs])
+    res = {"vista": vista, "referencia": H._nombre(docs[iref]), "capas": info,
+           "ruido_baja_pct": _r(baja, 1),
+           "nota": "Capa unida en lineal (vista nueva). Úsala en lugar de las sueltas en combinarCandidatos o paletas."}
+    if all(color):
+        res["canales"] = {k: [{"vista": x["vista"], "escala": x["escala"], "peso_pct": x["peso_pct"]} for x in inf]
+                          for k, inf in zip("RGB", infos)}
+        res["nota"] = ("Masters RGB unidos canal a canal en lineal (vista nueva RGB, escala de la de mejor señal). "
+                       "Sigue con el gradiente (Paso 9) sobre ésta y cierra las sueltas.")
+    return res
+
+
+def _unir_planos(capas, nombres):
+    """Núcleo de unirCapas para planos 2-D: ajuste ortogonal a la de mejor señal/ruido y media con pesos 1/σ².
+    Devuelve (salida, info, índice de la referencia, bajada del ruido en %)."""
+    forma = capas[0].shape
     # Señal/ruido de cada una: la de referencia es la de mejor relación (p99,5 − mediana) / ruido.
     snr = []
     for c in capas:
@@ -1040,7 +1078,7 @@ def unirCapas(ctx, vistas, nombre=None):
     # regresión) y la capa con menos señal parecía la de menos ruido (OIII del S2O3 ×0,38 y 75 % del peso; 14 nov 2026).
     ref_s = M.suave(ref, 16)
     ajustadas, info = [], []
-    for i, (d, c) in enumerate(zip(docs, capas)):
+    for i, (nm, c) in enumerate(zip(nombres, capas)):
         if i == iref:
             a, b = 1.0, 0.0
         else:
@@ -1054,7 +1092,7 @@ def unirCapas(ctx, vistas, nombre=None):
             b = my - a * mx
         q = (a * c + b).astype(np.float32)
         ajustadas.append(q)
-        info.append({"vista": H._nombre(d), "escala": _r(float(a), 4), "nivel": _r(float(b), 6),
+        info.append({"vista": nm, "escala": _r(float(a), 4), "nivel": _r(float(b), 6),
                      "snr": _r(snr[i], 1), "ruido": _ruido_fino(q)})
     w = np.array([1.0 / max(x["ruido"], 1e-12) ** 2 for x in info])
     w = w / w.sum()
@@ -1067,16 +1105,7 @@ def unirCapas(ctx, vistas, nombre=None):
     for x, wi in zip(info, w):
         x["peso_pct"] = _r(100.0 * float(wi), 1)
         x["ruido"] = _r(x["ruido"], 7)
-    nombre = H._seguro(nombre or f"{Path(H._nombre(docs[iref])).stem}_unida")
-    meta = dict(H._meta(docs[iref]))
-    meta.pop("file_path", None)
-    meta.update(display_name=nombre, mono=True)
-    nuevo = ctx.open_new_document(np.ascontiguousarray(out), metadata=meta, name=nombre)
-    vista = H._nombre(H._base(nuevo)) if nuevo is not None else nombre
-    _anotar_origen(vista, [_fuente(ctx, d) for d in docs])
-    return {"vista": vista, "referencia": H._nombre(docs[iref]), "capas": info,
-            "ruido_baja_pct": _r(baja, 1),
-            "nota": "Capa unida en lineal (vista nueva). Úsala en lugar de las sueltas en combinarCandidatos o paletas."}
+    return out, info, iref, baja
 
 
 # --- combinar la banda estrecha con el RGB (criterios de Siril) --------------------------------------------
@@ -2787,7 +2816,8 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre=
         if out is None:
             res["propia"] = info
             if metodo == "propia":
-                return info
+                return {**info, "siguiente": "No hay saturación que recuperar: NO descartes la corta. Une las dos "
+                        "con unirCapas (ajuste lineal canal a canal y pesos por ruido) y sigue con el gradiente."}
         else:
             pr = {"vista": _abrir_hdr(ctx, dl, out, nombre), **info,
                   "corta_satura_pct": _r(100.0 * float((C.max(axis=0) >= 0.98).mean()), 4)}
@@ -2886,6 +2916,13 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre=
                      f"{res['saspro'].get('vista', '—')}: SASpro, escala de la larga). Míralas con el MISMO estirado en "
                      "el núcleo y en la costura (previa con recorte), sigue con la elegida y cierra la otra con "
                      "cerrarVista."))
+    if rec == "ninguna":
+        # Regla del Paso 6 (17 dic 2026): con masters del mismo filtro y distinta exposición nunca se descarta uno. Sin
+        # saturación que recuperar se unen con pesos por ruido (Qwen3.8 cerró el de 60 s de M31 y siguió sólo con 120 s).
+        res["siguiente"] = (f"No hay saturación que recuperar: NO descartes la corta. Une las dos con unirCapas "
+                            f"(vistas: [\"{H._nombre(dl)}\", \"{H._nombre(dc)}\"]): ajuste lineal canal a canal y "
+                            "pesos por ruido, salida RGB lineal. Sigue con el gradiente sobre la unida.")
+        res["nota"] = res["siguiente"]
     return res
 
 

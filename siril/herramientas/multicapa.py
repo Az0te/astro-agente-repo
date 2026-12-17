@@ -642,16 +642,61 @@ def unirCapas(siril, ficheros, nombre=None, carpeta=None):
     if len(fs) < 2:
         raise ValueError("unirCapas necesita al menos dos ficheros de la misma raya.")
     info = H._info(siril)
-    capas = []
-    for f in fs:
-        d = P._leer_fichero(siril, f, info)
-        capas.append((d.mean(axis=0) if d.shape[0] > 1 else d[0]).astype(np.float32))
-    forma = capas[0].shape
-    for f, c in zip(fs, capas):
-        if c.shape != forma:
-            raise RuntimeError(f"{f.name} mide {c.shape[1]}×{c.shape[0]} y {fs[0].name} {forma[1]}×{forma[0]}: alinéalas antes.")
-        if not P._lineal(c[None, ::8, ::8]):
+    datos = [P._leer_fichero(siril, f, info).astype(np.float32) for f in fs]
+    # Masters RGB del mismo filtro y distinta exposición sin saturación: canal a canal, salida RGB (antes promediaba los
+    # tres canales y salía MONO; 17 dic 2026). Mono con RGB: se niega.
+    color = [d.shape[0] == 3 for d in datos]
+    if any(color) and not all(color):
+        raise RuntimeError("unirCapas: mezcla de ficheros mono y RGB. Une sólo capas mono de la misma raya o masters RGB "
+                           "del mismo filtro.")
+    forma = datos[0].shape
+    for f, d in zip(fs, datos):
+        if d.shape != forma:
+            raise RuntimeError(f"{f.name} mide {d.shape[2]}×{d.shape[1]} y {fs[0].name} {forma[2]}×{forma[1]}: alinéalas antes.")
+        if not P._lineal(d[:, ::8, ::8]):
             raise RuntimeError(f"{f.name} parece estirada: las capas se juntan en lineal.")
+    nombres = [str(f) for f in fs]
+    if all(color):
+        canales, infos, bajas, irefs = [], [], [], []
+        for c in range(3):
+            o, inf, ir, bj = _unir_planos([d[c] for d in datos], nombres)
+            canales.append(o); infos.append(inf); bajas.append(bj); irefs.append(ir)
+        out = np.stack(canales)
+        iref = max(set(irefs), key=irefs.count)
+        info_c, baja = infos[1], float(np.mean(bajas))
+    else:
+        out, info_c, iref, baja = _unir_planos([d[0] for d in datos], nombres)
+    destino = H._ruta(carpeta, "carpeta") if carpeta else fs[iref].parent
+    destino.mkdir(parents=True, exist_ok=True)
+    ruta = destino / f"{nombre or (fs[iref].stem + '_unida')}.fit"
+    k = 2
+    while ruta.exists():
+        ruta = destino / f"{nombre or (fs[iref].stem + '_unida')}_{k}.fit"
+        k += 1
+    # Con cabecera vacía Siril no contesta y sirilpy corta por tiempo (14 nov 2026): la de la capa de referencia.
+    try:
+        cab = siril.load_image_from_file(str(fs[iref])).header or ""
+    except Exception:
+        cab = ""
+    if not cab.strip():
+        cab = "SIMPLE  =                    T\nBITPIX  =                  -32\nNAXIS   =                    2\nEND"
+    siril.save_image_file(out.astype(np.float32), cab, str(ruta))
+    H.GUARDADOS.add(H._clave(ruta))
+    _anotar_origen(ruta, fs)
+    res = {"fichero": str(ruta), "referencia": str(fs[iref]), "capas": info_c, "ruido_baja_pct": _r(baja, 1),
+           "nota": "Capa unida (lineal). Sigue con su gradiente (abrirImagen + gradienteCandidatos) como cualquier capa; "
+                   "la imagen cargada no ha cambiado."}
+    if all(color):
+        res["canales"] = {k: [{"fichero": x["fichero"], "escala": x["escala"], "peso_pct": x["peso_pct"]} for x in inf]
+                          for k, inf in zip("RGB", infos)}
+        res["nota"] = ("Masters RGB unidos canal a canal en lineal (FITS RGB nuevo, escala del de mejor señal). Ábrelo y "
+                       "sigue con el gradiente (Paso 9) sobre él.")
+    return res
+
+
+def _unir_planos(capas, nombres):
+    """Núcleo de unirCapas para planos 2-D: ajuste ortogonal al de mejor señal/ruido y media con pesos 1/σ²."""
+    forma = capas[0].shape
     snr = [(float(np.percentile(c[::4, ::4], 99.5)) - float(np.median(c[::4, ::4]))) / max(_ruido_fino(c), 1e-12)
            for c in capas]
     iref = int(np.argmax(snr))
@@ -664,7 +709,7 @@ def unirCapas(siril, ficheros, nombre=None, carpeta=None):
     util[:, ::2] = False
     ref_s = P._suave(ref, 16)
     ajustadas, info_c = [], []
-    for i, (f, c) in enumerate(zip(fs, capas)):
+    for i, (f, c) in enumerate(zip(nombres, capas)):
         if i == iref:
             a, b = 1.0, 0.0
         else:
@@ -689,26 +734,7 @@ def unirCapas(siril, ficheros, nombre=None, carpeta=None):
     for x, wi in zip(info_c, w):
         x["peso_pct"] = _r(100.0 * float(wi), 1)
         x["ruido"] = _r(x["ruido"], 7)
-    destino = H._ruta(carpeta, "carpeta") if carpeta else fs[iref].parent
-    destino.mkdir(parents=True, exist_ok=True)
-    ruta = destino / f"{nombre or (fs[iref].stem + '_unida')}.fit"
-    k = 2
-    while ruta.exists():
-        ruta = destino / f"{nombre or (fs[iref].stem + '_unida')}_{k}.fit"
-        k += 1
-    # Con cabecera vacía Siril no contesta y sirilpy corta por tiempo (14 nov 2026): la de la capa de referencia.
-    try:
-        cab = siril.load_image_from_file(str(fs[iref])).header or ""
-    except Exception:
-        cab = ""
-    if not cab.strip():
-        cab = "SIMPLE  =                    T\nBITPIX  =                  -32\nNAXIS   =                    2\nEND"
-    siril.save_image_file(out.astype(np.float32), cab, str(ruta))
-    H.GUARDADOS.add(H._clave(ruta))
-    _anotar_origen(ruta, fs)
-    return {"fichero": str(ruta), "referencia": str(fs[iref]), "capas": info_c, "ruido_baja_pct": _r(baja, 1),
-            "nota": "Capa unida (lineal). Sigue con su gradiente (abrirImagen + gradienteCandidatos) como cualquier capa; "
-                    "la imagen cargada no ha cambiado."}
+    return out, info_c, iref, baja
 
 
 def _rellenar_estrellas(ex, mascara):

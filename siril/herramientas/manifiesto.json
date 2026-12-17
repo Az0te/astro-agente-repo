@@ -1910,7 +1910,7 @@
    "nivel": "disco",
    "timeout_s": 300,
    "paso": "lineal/07-extraccion-canales.md",
-   "descripcion": "Paso 7 lineal: junta capas mono lineales y alineadas de la MISMA raya que salen de masters distintos (OIII del HaO3 y del S2O3; SII del S2Hb y del S2O3). Cada una se lleva a la escala y nivel de la de mejor señal/ruido y se promedian con pesos 1/σ² del ruido. Guarda un FITS nuevo y devuelve pesos y cuánto baja el ruido. Más señal = textura más suave. La imagen cargada no cambia.",
+   "descripcion": "Paso 7 lineal: junta capas mono lineales y alineadas de la MISMA raya que salen de masters distintos (OIII del HaO3 y del S2O3; SII del S2Hb y del S2O3). L6 sin saturación: también dos o más masters RGB del mismo filtro y distinta exposición (canal a canal, FITS RGB; nunca descartar uno); no mezclar mono y RGB. Cada una se lleva a la escala y nivel de la de mejor señal/ruido y se promedian con pesos 1/σ² del ruido. Guarda un FITS nuevo y devuelve pesos y cuánto baja el ruido. Más señal = textura más suave. La imagen cargada no cambia.",
    "resumen": "Paso 7: une capas de la misma raya de varios dual band (pesos 1/σ²).",
    "params": {
     "type": "object",
@@ -1920,7 +1920,7 @@
       "items": {
        "type": "string"
       },
-      "description": "Dos o más FITS mono de la misma raya (de desmezclarDualBand)."
+      "description": "Dos o más FITS mono de la misma raya (de desmezclarDualBand), o dos o más masters RGB del mismo filtro alineados."
      },
      "nombre": {
       "type": "string",
