@@ -80,6 +80,11 @@ APIS = {
     "Groq (API)": {"url": "https://api.groq.com/openai/v1/chat/completions", "clave": "GROQ_API_KEY",
                    "modelo": "llama-3.3-70b-versatile", "vision": False, "limite": 24000,
                    "web": "https://console.groq.com/keys"},
+    # 17 dic 2026 (Rafael, clave xai- de console.x.ai): Grok de xAI, API compatible con OpenAI, con visión. De pago por
+    # tokens. Otro modelo: XAI_MODELO (la lista de su clave en GET https://api.x.ai/v1/models).
+    "Grok (API de xAI)": {"url": "https://api.x.ai/v1/chat/completions", "clave": "XAI_API_KEY",
+                          "modelo": "grok-4.7", "vision": True, "limite": 100000,
+                          "web": "https://console.x.ai"},
 }
 # Motor local Strata (17 dic 2026, Rafael: «si RDNA-FAST no funciona, quítalo»): Qwen4-35B-A3B en Strata, puerto 8080,
 # API compatible con OpenAI y sin clave; sustituye al llama-server de RDNA-FAST (puerto 1234, Qwen3.8). Lo que carga
