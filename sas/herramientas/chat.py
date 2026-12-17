@@ -685,7 +685,9 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
             cuerpo["reasoning_effort"] = esfuerzo
     datos = json.dumps(cuerpo).encode("utf-8")
     cab = {"Content-Type": "application/json", "HTTP-Referer": "https://github.com/Az0te/astro-agente-repo",
-           "X-Title": "AstroPilot"}
+           "X-Title": "AstroPilot",
+           # 17 dic 2026 (Rafael, Groq): Cloudflare devuelve 403 «error code: 1010» al User-Agent de urllib (Python-urllib)
+           "User-Agent": "AstroPilot/1.0"}
     if clave:
         cab["Authorization"] = f"Bearer {clave}"
     for intento in range(6):
