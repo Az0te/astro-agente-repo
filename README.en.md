@@ -38,7 +38,7 @@ Before touching a config file it keeps a `.antes-astropilot` copy, and `-Simular
 
 ## SirilAstroPilot
 
-The assistant for **Siril** (`siril/`). It is a bridge written from scratch with sirilpy, plus a chat inside Siril. It works with a local Ollama model (e.g. Qwen), with Claude or with free APIs with a key (Gemini, OpenRouter, Groq; less reliable). It follows the common guide, with the Siril how-to in Annex I. The tools come from a whitelist and compare candidates at every step, from stacking to export.
+The assistant for **Siril** (`siril/`). It is a bridge written from scratch with sirilpy, plus a chat inside Siril. It works with a local Ollama model (e.g. Qwen), with Claude or with free APIs with a key (Gemini, OpenRouter; less reliable) or paid (Grok from xAI). It follows the common guide, with the Siril how-to in Annex I. The tools come from a whitelist and compare candidates at every step, from stacking to export.
 
 1. Requirements: Siril 1.4.x (with Python and sirilpy).
 2. In Siril, Preferences > Scripts: add the `siril/puente` folder.
@@ -68,7 +68,7 @@ The Siril and SASpro chats follow the same guide with the model you choose. The 
 | **Local with Strata** (Qwen4-35B-A3B, recommended) | free | an AMD RDNA3 card with 16–24 GB, 32–64 GB of RAM and an NVMe drive | chats (*Strata* provider) | the best of the local setups tested; 128k context in ~11 GB of VRAM |
 | **Local with Ollama** (e.g. Qwen) | free | a GPU with enough VRAM (about 16–24 GB for a 27–32B Qwen) | chats | good with the large models; nothing leaves your PC |
 | **Gemini** (Google, API) | **free** with daily limits | a Google AI Studio key | chats | **lower**: for trying it out |
-| **OpenRouter / Groq** (API) | free tier with limits | a key from their site | chats | **lower**; not tested in depth |
+| **OpenRouter** (API) | free tier with limits | a key from their site | chats | **lower**; not tested in depth |
 
 > **Free APIs are not as reliable as a local AI or the paid ones.** They let you try the assistant without a GPU or a subscription, but they choose worse and skip rules. In the 18 Nov 2026 test (IC 1396, Siril, "Hasta el final"), Gemini Flash-Lite did the whole linear part almost as in the reference processing, but in the non-linear part it left the nebula lavender, the stars almost gone and no contrast, and it made up timings in its report. Use them with **«Elegir yo»** (choose myself) ticked and check every step. Also, on free tiers the provider may use what you send (measurements and thumbnails of your images) to improve its models.
 
@@ -146,11 +146,11 @@ This is the local setup that has worked best, measured on an AMD RX 7900 XTX (24
 
 To create the variable by hand: Start > "environment variables" > *Edit environment variables for your account* > **New**, with the name `GEMINI_API_KEY` and your key as the value.
 
-### OpenRouter and Groq (free, with a key)
+### OpenRouter (free) and Grok (paid), with a key
 
-1. Get the key at [openrouter.ai/keys](https://openrouter.ai/keys) or [console.groq.com/keys](https://console.groq.com/keys).
-2. **Siril and SASpro chats**: choose *OpenRouter (API)* or *Groq (API)* and press **Key…**. It is stored in `OPENROUTER_API_KEY` or `GROQ_API_KEY`.
-3. Change the model with the `OPENROUTER_MODELO` or `GROQ_MODELO` variable, and for Gemini with `GEMINI_MODELO`. These models do not see the previews: they work from the measurements only.
+1. Get the key at [openrouter.ai/keys](https://openrouter.ai/keys) or, for Grok, at [console.x.ai](https://console.x.ai) (it starts with `xai-`; Grok charges per token).
+2. **Siril and SASpro chats**: choose *OpenRouter (API)* or *Grok (API de xAI)* and press **Key…**. It is stored in `OPENROUTER_API_KEY` or `XAI_API_KEY`.
+3. Change the model with the `OPENROUTER_MODELO` or `XAI_MODELO` (Grok: grok-4.7 by default) variable, and for Gemini with `GEMINI_MODELO`. The OpenRouter model does not see the previews (it works from the measurements only); Grok does see them.
 
 ## Loading the guide in your agent
 

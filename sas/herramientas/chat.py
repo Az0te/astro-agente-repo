@@ -77,9 +77,6 @@ APIS = {
     "OpenRouter (API)": {"url": "https://openrouter.ai/api/v1/chat/completions", "clave": "OPENROUTER_API_KEY",
                          "modelo": "meta-llama/llama-3.3-70b-instruct:free", "vision": False, "limite": 50000,
                          "web": "https://openrouter.ai/keys"},
-    "Groq (API)": {"url": "https://api.groq.com/openai/v1/chat/completions", "clave": "GROQ_API_KEY",
-                   "modelo": "llama-3.3-70b-versatile", "vision": False, "limite": 24000,
-                   "web": "https://console.groq.com/keys"},
     # 17 dic 2026 (Rafael, clave xai- de console.x.ai): Grok de xAI, API compatible con OpenAI, con visión. De pago por
     # tokens. Otro modelo: XAI_MODELO (la lista de su clave en GET https://api.x.ai/v1/models).
     "Grok (API de xAI)": {"url": "https://api.x.ai/v1/chat/completions", "clave": "XAI_API_KEY",
@@ -691,7 +688,7 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
     datos = json.dumps(cuerpo).encode("utf-8")
     cab = {"Content-Type": "application/json", "HTTP-Referer": "https://github.com/Az0te/astro-agente-repo",
            "X-Title": "AstroPilot",
-           # 17 dic 2026 (Rafael, Groq): Cloudflare devuelve 403 «error code: 1010» al User-Agent de urllib (Python-urllib)
+           # 17 dic 2026 (Rafael, Groq, quitado luego): Cloudflare devuelve 403 «error code: 1010» al User-Agent de urllib (Python-urllib)
            "User-Agent": "AstroPilot/1.0"}
     if clave:
         cab["Authorization"] = f"Bearer {clave}"
@@ -789,7 +786,7 @@ def _olvidar_imagenes(mensajes, guardar=2):
 
 class MotorLocal:
     """Ollama con herramientas: el bucle de llamadas lo hace este script, contra el puente. Con 'api' (una entrada de
-    APIS), lo mismo contra una API compatible con OpenAI (Gemini, OpenRouter, Groq con clave; RDNA-FAST local sin ella)."""
+    APIS), lo mismo contra una API compatible con OpenAI (Gemini, OpenRouter, Grok con clave; Strata local sin ella)."""
 
     def __init__(self, modelo, api=None):
         self.api = api
@@ -1498,7 +1495,7 @@ TEXTOS = {
     "es": {
         "titulo": "SetiAstroPilot — chat", "modelo": "Modelo:", "internet": "Internet", "idioma": "Idioma:",
         "internet_tip": "Deja consultar SIMBAD, Wikipedia y páginas web (documentarObjeto, simbad, wikipedia, leerWeb), con cualquier modelo. Sin marcar, esas herramientas se niegan.",
-        "clave": "Clave…", "clave_tip": "Clave de la API elegida (Gemini, OpenRouter, Groq). Se guarda sólo en este PC.",
+        "clave": "Clave…", "clave_tip": "Clave de la API elegida (Gemini, OpenRouter, Grok). Se guarda sólo en este PC.",
         "clave_tit": "Clave de la API",
         "pesos": "Modelo Claude…", "pesos_tip": "Qué modelo usa Claude: fijo (sonnet, opus, haiku) o «auto (pesos N)», que elige inferior o superior según el paso, como en PixInsight.",
         "pesos_tit": "Modelo de Claude", "pesos_modelo": "Modelo:", "pesos_n": "Umbral N:", "pesos_inf": "Inferior:",
@@ -1531,7 +1528,7 @@ TEXTOS = {
     "en": {
         "titulo": "SetiAstroPilot — chat", "modelo": "Model:", "internet": "Internet", "idioma": "Language:",
         "internet_tip": "Lets any model query SIMBAD, Wikipedia and web pages (documentarObjeto, simbad, wikipedia, leerWeb). Unchecked, those tools refuse.",
-        "clave": "Key…", "clave_tip": "Key for the selected API (Gemini, OpenRouter, Groq). Stored only on this PC.",
+        "clave": "Key…", "clave_tip": "Key for the selected API (Gemini, OpenRouter, Grok). Stored only on this PC.",
         "clave_tit": "API key",
         "pesos": "Claude model…", "pesos_tip": "Which model Claude uses: fixed (sonnet, opus, haiku) or «auto (pesos N)», which picks the lower or higher one by step, as in PixInsight.",
         "pesos_tit": "Claude model", "pesos_modelo": "Model:", "pesos_n": "Threshold N:", "pesos_inf": "Lower:",

@@ -38,7 +38,7 @@ Antes de tocar un fichero de configuración guarda una copia `.antes-astropilot`
 
 ## SirilAstroPilot
 
-El asistente para **Siril** (`siril/`). Es un puente escrito desde cero con sirilpy, más un chat dentro de Siril. Funciona con un modelo local de Ollama (p. ej. Qwen), con Claude o con APIs gratuitas con clave (Gemini, OpenRouter, Groq; menos fiables). Sigue la guía común, con el cómo de Siril en el Anexo I. Las herramientas son de una lista blanca y comparan candidatos en cada paso, del apilado a la exportación.
+El asistente para **Siril** (`siril/`). Es un puente escrito desde cero con sirilpy, más un chat dentro de Siril. Funciona con un modelo local de Ollama (p. ej. Qwen), con Claude o con APIs gratuitas con clave (Gemini, OpenRouter; menos fiables) o de pago (Grok de xAI). Sigue la guía común, con el cómo de Siril en el Anexo I. Las herramientas son de una lista blanca y comparan candidatos en cada paso, del apilado a la exportación.
 
 1. Requisitos: Siril 1.4.x (con Python y sirilpy).
 2. En Siril, Preferencias > Scripts: añade la carpeta `siril/puente`.
@@ -68,7 +68,7 @@ Los chats de Siril y SASpro siguen la misma guía con el modelo que elijas. El [
 | **Local con Strata** (Qwen4-35B-A3B, recomendado) | gratis | gráfica AMD RDNA3 con 16–24 GB, 32–64 GB de RAM y un NVMe | chats (proveedor *Strata*) | la mejor de las locales probadas; 128k de contexto en ~11 GB de VRAM |
 | **Local con Ollama** (p. ej. Qwen) | gratis | una gráfica con VRAM suficiente (unos 16–24 GB para Qwen de 27–32B) | chats | buena con los modelos grandes; sin enviar nada fuera del PC |
 | **Gemini** (Google, API) | **gratis** con límites diarios | una clave de Google AI Studio | chats | **menor**: para probar |
-| **OpenRouter / Groq** (API) | nivel gratuito con límites | una clave de su web | chats | **menor**; sin probar a fondo |
+| **OpenRouter** (API) | nivel gratuito con límites | una clave de su web | chats | **menor**; sin probar a fondo |
 
 > **Las APIs gratuitas no son tan fiables como la IA local o las de pago.** Sirven para probar el asistente sin gráfica ni suscripción, pero eligen peor y se saltan reglas. En la prueba del 18 nov 2026 (IC 1396, Siril, «Hasta el final»), Gemini Flash-Lite hizo de principio a fin la parte lineal casi como en el procesado de referencia, pero en la no lineal dejó la nebulosa con un tono lavanda, las estrellas casi apagadas y sin contraste, e inventó tiempos en el informe. Úsalas con **«Elegir yo»** marcado y revisa cada paso. Además, en el nivel gratuito el proveedor puede usar lo que se envía (las medidas y las miniaturas de tus imágenes) para mejorar sus modelos.
 
@@ -146,11 +146,11 @@ Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 G
 
 Para crear la variable a mano: Inicio > «variables de entorno» > *Editar las variables de entorno de esta cuenta* > **Nueva**, con el nombre `GEMINI_API_KEY` y tu clave como valor.
 
-### OpenRouter y Groq (gratis, con clave)
+### OpenRouter (gratis) y Grok (de pago), con clave
 
-1. Saca la clave en [openrouter.ai/keys](https://openrouter.ai/keys) o en [console.groq.com/keys](https://console.groq.com/keys).
-2. **Chats de Siril y SASpro**: elige *OpenRouter (API)* o *Groq (API)* y pulsa **Clave…**. Se guarda en `OPENROUTER_API_KEY` o `GROQ_API_KEY`.
-3. El modelo se cambia con la variable `OPENROUTER_MODELO` o `GROQ_MODELO`, y para Gemini con `GEMINI_MODELO`. Estos modelos no ven las previas: trabajan solo con las medidas.
+1. Saca la clave en [openrouter.ai/keys](https://openrouter.ai/keys) o, la de Grok, en [console.x.ai](https://console.x.ai) (empieza por `xai-`; Grok cobra por tokens).
+2. **Chats de Siril y SASpro**: elige *OpenRouter (API)* o *Grok (API de xAI)* y pulsa **Clave…**. Se guarda en `OPENROUTER_API_KEY` o `XAI_API_KEY`.
+3. El modelo se cambia con la variable `OPENROUTER_MODELO` o `XAI_MODELO` (Grok: grok-4.7 por defecto), y para Gemini con `GEMINI_MODELO`. El de OpenRouter no ve las previas (trabaja solo con las medidas); Grok sí las ve.
 
 ## Cargar la guía en tu agente
 
