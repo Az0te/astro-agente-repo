@@ -158,10 +158,17 @@ class SirilInterface:
     def save_image_file(self, data, header=None, filename=None):
         with open(filename, "wb") as f:
             np.save(f, data)
+        with open(str(filename) + ".cab", "w", encoding="utf-8") as f:     # la cabecera, aparte (EXPTIME en componerHDR)
+            f.write(str(header or ""))
         return True
     def load_image_from_file(self, f, **k):
         with open(f, "rb") as fh:
-            return NS(data=np.load(fh))
+            d = np.load(fh)
+        try:
+            cab = open(str(f) + ".cab", encoding="utf-8").read()
+        except OSError:
+            cab = ""
+        return NS(data=d, header=cab)
 
     # --- comandos
     def cmd(self, *a):

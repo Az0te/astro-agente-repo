@@ -1905,12 +1905,62 @@
    }
   },
   {
+   "nombre": "componerHDR",
+   "fichero": "multicapa.py",
+   "nivel": "disco",
+   "timeout_s": 900,
+   "paso": "lineal/06-hdr-composition.md",
+   "descripcion": "L6 HDR con tomas cortas, en lineal: combina un master largo y uno corto del mismo filtro (FITS alineados con alinearMasters). HDR siempre con distinta exposición, aunque la larga no sature: nunca descartar la corta ni juntarlas con unirCapas. La HDR propia de SetiAstroPilot, el mismo código: razón de flujo larga/corta en estrellas no saturadas (por canal), meseta de saturación de cada canal de la larga (umbral = 85 % de la meseta; sin meseta, 85 % del máximo y lo dice en sin_meseta), sustituye esas zonas por la corta escalada con una máscara con rampa ('auto': r = ruido del cielo de la corta escalada / el de la larga; r ≤ 1,3 → ancha, crecer ≈ 6 FWHM; si no, estrecha, crecer 3). Guarda un FITS nuevo en la escala de la corta (se ve más oscuro: normal) y mide costura (anillo común 2–8 px y borde de la máscara, > 5 % = anillo visible), desvío del núcleo frente a la corta y ruido junto a la costura (ruido_anillos.media_4_32). La imagen cargada no cambia: abrirImagen del fichero devuelto y previa del núcleo.",
+   "resumen": "L6: HDR larga + corta en lineal (la propia de SetiAstroPilot), siempre con distinta exposición.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "larga": {
+      "type": "string",
+      "description": "FITS del master de exposición larga (alineado)."
+     },
+     "corta": {
+      "type": "string",
+      "description": "FITS del master de exposición corta (alineado, mismo tamaño)."
+     },
+     "umbral": {
+      "type": "number",
+      "description": "Umbral de saturación de la larga (0–1). Por defecto el 85 % de la meseta medida de cada canal (sin meseta, del máximo)."
+     },
+     "rampa": {
+      "type": "string",
+      "description": "'auto' (por defecto), 'ancha', 'estrecha' o un número de px (crecer)."
+     },
+     "suavizar": {
+      "type": "number",
+      "description": "Ancho de la bajada de la máscara en px (por defecto 8)."
+     },
+     "crecer": {
+      "type": "number",
+      "description": "Sólo a mano: px que crece la zona saturada (con rampa 'auto' usa la máscara de antes)."
+     },
+     "nombre": {
+      "type": "string",
+      "description": "Nombre del FITS nuevo, sin extensión (por defecto <larga>_HDR)."
+     },
+     "carpeta": {
+      "type": "string",
+      "description": "Carpeta de salida (por defecto la de la larga)."
+     }
+    },
+    "required": [
+     "larga",
+     "corta"
+    ]
+   }
+  },
+  {
    "nombre": "unirCapas",
    "fichero": "multicapa.py",
    "nivel": "disco",
    "timeout_s": 300,
    "paso": "lineal/07-extraccion-canales.md",
-   "descripcion": "Paso 7 lineal: junta capas mono lineales y alineadas de la MISMA raya que salen de masters distintos (OIII del HaO3 y del S2O3; SII del S2Hb y del S2O3). También dos o más masters RGB del mismo filtro alineados (canal a canal, FITS RGB; nunca descartar uno). Con distinta exposición la regla es HDR siempre (Paso 6; en Siril no hay componerHDR: la alternativa del Control); no mezclar mono y RGB. Cada una se lleva a la escala y nivel de la de mejor señal/ruido y se promedian con pesos 1/σ² del ruido. Guarda un FITS nuevo y devuelve pesos y cuánto baja el ruido. Más señal = textura más suave. La imagen cargada no cambia.",
+   "descripcion": "Paso 7 lineal: junta capas mono lineales y alineadas de la MISMA raya que salen de masters distintos (OIII del HaO3 y del S2O3; SII del S2Hb y del S2O3). También dos o más masters RGB del mismo filtro alineados (canal a canal, FITS RGB; nunca descartar uno). Con distinta exposición se niega: HDR siempre con componerHDR (Paso 6); no mezclar mono y RGB. Cada una se lleva a la escala y nivel de la de mejor señal/ruido y se promedian con pesos 1/σ² del ruido. Guarda un FITS nuevo y devuelve pesos y cuánto baja el ruido. Más señal = textura más suave. La imagen cargada no cambia.",
    "resumen": "Paso 7: une capas de la misma raya de varios dual band (pesos 1/σ²).",
    "params": {
     "type": "object",
@@ -1920,7 +1970,7 @@
       "items": {
        "type": "string"
       },
-      "description": "Dos o más FITS mono de la misma raya (de desmezclarDualBand), o dos o más masters RGB del mismo filtro alineados."
+      "description": "Dos o más FITS mono de la misma raya (de desmezclarDualBand), o dos o más masters RGB del mismo filtro y la misma exposición, alineados."
      },
      "nombre": {
       "type": "string",

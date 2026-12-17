@@ -2933,11 +2933,10 @@ def componerHDR(ctx, larga, corta, umbral=None, crecer=None, suavizar=8, nombre=
                      "el núcleo y en la costura (previa con recorte), sigue con la elegida y cierra la otra con "
                      "cerrarVista."))
     if rec == "ninguna":
-        # Regla del Paso 6 (17 dic 2026): con masters del mismo filtro y distinta exposición nunca se descarta uno. Sin
-        # saturación que recuperar se unen con pesos por ruido (Qwen3.8 cerró el de 60 s de M31 y siguió sólo con 120 s).
-        res["siguiente"] = (f"No hay saturación que recuperar: NO descartes la corta. Une las dos con unirCapas "
-                            f"(vistas: [\"{H._nombre(dl)}\", \"{H._nombre(dc)}\"]): ajuste lineal canal a canal y "
-                            "pesos por ruido, salida RGB lineal. Sigue con el gradiente sobre la unida.")
+        # HDR siempre (Rafael, 17 dic 2026): no debería pasar (sin meseta se compone con el 85 % del máximo); si pasa,
+        # nunca se descarta la corta ni se juntan con unirCapas.
+        res["siguiente"] = ("No ha salido HDR: NO descartes la corta. Repite componerHDR con un umbral más bajo (p. ej. "
+                            "0,8 × el máximo de la larga).")
         res["nota"] = res["siguiente"]
     return res
 

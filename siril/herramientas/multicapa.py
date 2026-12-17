@@ -644,11 +644,16 @@ def unirCapas(siril, ficheros, nombre=None, carpeta=None):
     info = H._info(siril)
     datos = [P._leer_fichero(siril, f, info).astype(np.float32) for f in fs]
     # Masters RGB del mismo filtro: canal a canal, salida RGB (antes promediaba los tres canales y salía MONO; 17 dic
-    # 2026). Con distinta exposición la regla es HDR siempre (Paso 6), pero Siril no tiene componerHDR. Mono con RGB: se niega.
+    # 2026). Con distinta exposición se niega: HDR siempre (componerHDR, Paso 6). Mono con RGB: se niega.
     color = [d.shape[0] == 3 for d in datos]
     if any(color) and not all(color):
         raise RuntimeError("unirCapas: mezcla de ficheros mono y RGB. Une sólo capas mono de la misma raya o masters RGB "
                            "del mismo filtro.")
+    if all(color):
+        exps = {round(e, 1) for e in (_exposicion(siril, f) for f in fs) if e}
+        if len(exps) > 1:
+            raise RuntimeError(f"unirCapas: masters RGB de distinta exposición ({', '.join(f'{x:g} s' for x in sorted(exps))}). "
+                               "La regla es HDR siempre: componerHDR(larga, corta), aunque la larga no sature.")
     forma = datos[0].shape
     for f, d in zip(fs, datos):
         if d.shape != forma:
@@ -1239,7 +1244,102 @@ def combinarEstiradoCandidatos(siril, ha=None, oiii=None, paleta=None, cromas=(1
     return r
 
 
+# --- L6 HDR: componerHDR (port de SetiAstroPilot, 17 dic 2026) -------------------------------------------------------
+def _exposicion(siril, ruta):
+    """EXPTIME (o EXPOSURE) de la cabecera del fichero, en s; None si no la hay."""
+    try:
+        cab = str(getattr(siril.load_image_from_file(str(ruta)), "header", "") or "")
+    except Exception:
+        return None
+    m = re.search(r"^(?:EXPTIME|EXPOSURE)\s*=\s*([-+0-9.eE]+)", cab, re.M)
+    try:
+        return float(m.group(1)) if m and float(m.group(1)) > 0 else None
+    except ValueError:
+        return None
+
+
+def componerHDR(siril, larga, corta, umbral=None, crecer=None, suavizar=8, nombre=None, carpeta=None, rampa="auto",
+                umbral_ruido=None):
+    """L6: combina en lineal un master largo y uno corto (FITS alineados con alinearMasters, mismo tamaño). La HDR propia
+    de SetiAstroPilot, el mismo código (hdr_nucleo.py): razón de flujo larga/corta en estrellas no saturadas (por canal),
+    sustituye en la larga lo que satura (85 % de la meseta de cada canal; sin meseta, 85 % del máximo: HDR siempre) por
+    la corta escalada con una máscara con rampa (auto: ancha si la corta escalada no es más ruidosa, estrecha si lo es),
+    y guarda un FITS nuevo en la escala de la corta. Mide costura, núcleo y ruido junto a la costura. La imagen cargada
+    no cambia. Siril no tiene HDR Composition de SASpro: sólo la propia."""
+    import hdr_nucleo as HN
+    fl, fc = H._ruta(larga, "larga"), H._ruta(corta, "corta")
+    info = H._info(siril)
+    L = P._leer_fichero(siril, fl, info).astype(np.float32)
+    C = P._leer_fichero(siril, fc, info).astype(np.float32)
+    if L.shape != C.shape:
+        raise RuntimeError(f"La larga mide {L.shape[2]}×{L.shape[1]} y la corta {C.shape[2]}×{C.shape[1]}: alinéalas antes "
+                           "(alinearMasters).")
+    if not HN.lineal(L[:, ::8, ::8]) or not HN.lineal(C[:, ::8, ::8]):
+        raise RuntimeError("La HDR se compone en lineal: los dos ficheros deben estar sin estirar.")
+    exp_l, exp_c = _exposicion(siril, fl), _exposicion(siril, fc)
+    if exp_l and exp_c and exp_l < exp_c:
+        raise RuntimeError(f"La «larga» ({exp_l:g} s) es más corta que la «corta» ({exp_c:g} s): dales la vuelta.")
+    ur = float(umbral_ruido if umbral_ruido is not None else HN.HDR_UMBRAL_RUIDO)
+    rz = HN._razones_hdr(L, C)
+    try:
+        r_max, r_can = HN._ruido_relativo_corta(L, C, rz["ks"])
+    except Exception:
+        r_max, r_can = None, None
+    ram = HN._elegir_rampa(rampa, crecer, suavizar, ur, r_max, rz["fwhm_larga"])
+    inf_rampa = {"modo": ram["modo"], "r": HN._r(r_max, 2) if r_max is not None else None,
+                 "r_por_canal": [HN._r(x, 2) if x is not None else None for x in r_can] if r_can else None,
+                 "fwhm_larga_px": HN._r(rz["fwhm_larga"], 2) if rz["fwhm_larga"] else None,
+                 "umbral_ruido": ur, "propia": ram["propia"], "motivo": ram["motivo"]}
+    out, w, sat, inf = HN._hdr_propio(L, C, umbral, crecer, suavizar, razones=rz, rampa=ram["propia"])
+    inf.pop("_razon", None)
+    mapa_l = inf.pop("_mapa_l", None)
+    if out is None:
+        return {**inf, "rampa": inf_rampa, "siguiente": "No ha salido HDR: NO descartes la corta. Repite componerHDR con "
+                "un umbral más bajo (p. ej. 0,8 × el máximo de la larga)."}
+    comun = HN._anillo_comun(sat, L, C)
+    medidas = HN._medir_hdr(out, L, C, w, sat, mapa_l, ([1.0] * L.shape[0], [0.0] * L.shape[0]), comun=comun)
+    destino = H._ruta(carpeta, "carpeta") if carpeta else fl.parent
+    destino.mkdir(parents=True, exist_ok=True)
+    base = nombre or (fl.stem + "_HDR")
+    ruta = destino / f"{base}.fit"
+    k = 2
+    while ruta.exists():
+        ruta = destino / f"{base}_{k}.fit"
+        k += 1
+    # cabecera de la corta: el resultado queda en su escala (la astrometría es la misma, están alineadas)
+    try:
+        cab = siril.load_image_from_file(str(fc)).header or ""
+    except Exception:
+        cab = ""
+    if not str(cab).strip():
+        cab = "SIMPLE  =                    T\nBITPIX  =                  -32\nNAXIS   =                    2\nEND"
+    siril.save_image_file(out.astype(np.float32), cab, str(ruta))
+    H.GUARDADOS.add(H._clave(ruta))
+    _anotar_origen(ruta, [fl, fc])
+    res = {"fichero": str(ruta), **inf, "medidas": medidas, "rampa": inf_rampa,
+           "corta_satura_pct": HN._r(100.0 * float((C.max(axis=0) >= 0.98).mean()), 4),
+           "razon_exposiciones": HN._r(exp_l / exp_c, 3) if exp_l and exp_c else None}
+    avisos = []
+    if inf.get("escalon_transicion_pct") is not None and abs(inf["escalon_transicion_pct"]) > 5:
+        avisos.append(f"Escalón del {inf['escalon_transicion_pct']} % en la transición: sube suavizar/crecer o revisa el "
+                      "umbral.")
+    cm = medidas.get("costura_mascara_pct")
+    if cm is not None and abs(cm) > 5:
+        avisos.append(f"Costura del {cm} % en el borde de la máscara (> 5 %: anillo visible). Prueba rampa='ancha' o un "
+                      "número de px entre 3 y 6 FWHM (menos costura, algo más de ruido junto a las estrellas).")
+    if medidas.get("px_sobre_1_pct"):
+        avisos.append(f"{medidas['px_sobre_1_pct']} % de píxeles sobre 1.")
+    if avisos:
+        res["aviso"] = " ".join(avisos)
+    res["nota"] = ("HDR lineal en la escala de la corta (se ve más oscura: es normal). FITS nuevo; la imagen cargada no ha "
+                   "cambiado. Ábrelo (abrirImagen) y revisa con previa un recorte del núcleo o la estrella más brillante "
+                   "(sin escalón ni anillo de color); luego el gradiente sobre la HDR. Leyenda de las medidas: la de "
+                   "componerHDR de SetiAstroPilot (costura_pct en el anillo común 2–8 px, nucleo_desvio_corta_pct, "
+                   "ruido_anillos.media_4_32 = ruido / el de la larga).")
+    return res
+
+
 LISTA_MULTICAPA = {"restarContinuo": restarContinuo, "alinearMasters": alinearMasters, "revisarRecorte": revisarRecorte,
-                   "desmezclarDualBand": desmezclarDualBand, "unirCapas": unirCapas,
+                   "desmezclarDualBand": desmezclarDualBand, "unirCapas": unirCapas, "componerHDR": componerHDR,
                    "combinarCandidatos": combinarCandidatos, "combinarRGB": combinarRGB,
                    "combinarEstiradoCandidatos": combinarEstiradoCandidatos}

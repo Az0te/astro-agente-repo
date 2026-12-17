@@ -33,7 +33,7 @@ Siril tiene una sola imagen cargada: ninguna herramienta lleva `vista`. Coordena
 | Paso | Herramienta | Con qué |
 |---|---|---|
 | L5 Recorte | `recortarBordes` | crop del rectángulo sin cuñas sin datos |
-| L5/L7/L10 Varios masters | `alinearMasters`, `desmezclarDualBand`, `unirCapas`, `combinarCandidatos` → `aplicarCandidato` | alinear y recortar a la zona común (`multicapa.py`; XISF con lectura propia, `xisf.py`), separar Hα y OIII del dual band (`extract_HaOIII` si el master está sin debayer), juntar capas de la misma raya, combinar con el RGB lineal calibrado |
+| L5/L6/L7/L10 Varios masters | `alinearMasters`, `componerHDR` (HDR larga + corta), `desmezclarDualBand`, `unirCapas`, `combinarCandidatos` → `aplicarCandidato` | alinear y recortar a la zona común (`multicapa.py`; XISF con lectura propia, `xisf.py`), separar Hα y OIII del dual band (`extract_HaOIII` si el master está sin debayer), juntar capas de la misma raya, combinar con el RGB lineal calibrado |
 | L16 Continuo | `restarContinuo` | banda estrecha − k·canal RGB con k por fotometría de estrellas; FITS nuevo `_CS` |
 | L8 Astrometría | `resolverAstrometria` | platesolve |
 | L9 Gradiente | `gradienteCandidatos` → `aplicarCandidato` | subsky polinomio 1 y 2, subsky RBF, GraXpert IA (CLI), SyQon DeepGradient, polinomio fuera del halo, fondo por membrana (Laplace); al aplicar, diagnóstico de manchas |
