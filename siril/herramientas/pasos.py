@@ -1562,6 +1562,16 @@ def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True,
                 r["motivo"] = "Sin recomendación hasta recortar los bordes (AVISO_RECORTE). " + str(r.get("motivo") or "")
     except Exception:
         pass
+    if r.get("AVISO_RECORTE"):
+        # aplicarCandidato se niega con estos (M31, 17 dic 2026: Qwen4 aplicó uno en SASpro pese al aviso).
+        for c in r.get("candidatos", []):
+            try:
+                fj = TRABAJO / f"{c['id']}.json"
+                dd = json.loads(fj.read_text(encoding="utf-8"))
+                dd["aviso_recorte"] = r["AVISO_RECORTE"]
+                fj.write_text(json.dumps(dd, ensure_ascii=False, default=str), encoding="utf-8")
+            except Exception:
+                pass
     _asegurar_restaurado(siril, crudo, huella, r)
     _galeria(r, info, p, "modelo")
     return r
@@ -1580,8 +1590,9 @@ def diagnosticoManchas(siril, escala=1.1, umbral=0.1, zonas=4):
 
 # --- Aplicar un candidato -----------------------------------------------------------------------------------
 
-def aplicarCandidato(siril, id):
-    """Pone en la imagen cargada el candidato 'id' de la última comparación (con deshacer)."""
+def aplicarCandidato(siril, id, forzar=False):
+    """Pone en la imagen cargada el candidato 'id' de la última comparación (con deshacer). Se niega con un gradiente que
+    salió con AVISO_RECORTE (bordes sin recortar) salvo forzar."""
     cid = str(id)
     if not cid.replace("_", "").isalnum():
         raise ValueError("id no válido.")
@@ -1590,6 +1601,10 @@ def aplicarCandidato(siril, id):
         disp = sorted(f.stem for f in TRABAJO.glob("*.npy")) if TRABAJO.exists() else []
         raise FileNotFoundError(f"No hay candidato {cid}. Disponibles: {', '.join(disp) or 'ninguno'}.")
     datos = json.loads(fj.read_text(encoding="utf-8"))
+    if datos.get("aviso_recorte") and not forzar:
+        raise RuntimeError("No aplico este gradiente: salió con AVISO_RECORTE (" + str(datos["aviso_recorte"])[:200] +
+                           "). Recorta antes (revisarRecorte con los alineados y usa los *_rec, o recortarBordes) y vuelve "
+                           "a comparar. forzar=true sólo si el usuario lo pide.")
     actual = _crudo(siril)
     if _huella(actual) != datos.get("huella_base"):
         raise RuntimeError("La imagen ha cambiado desde la comparación (otra imagen o ya se aplicó algo): repite la comparación.")

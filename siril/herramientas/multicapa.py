@@ -73,8 +73,26 @@ def _mascara_datos(L, b=8):
     return datos
 
 
+def _cobertura_comun(arrs, rect, umbral=1.25, minimo=0.7):
+    """Franjas de los bordes con menos subs (P._cobertura_ruido) dentro de rect, lo peor de cada lado en todos los masters
+    y canales; None si el recorte dejaría menos del 'minimo' del rectángulo (entonces, revisarRecorte)."""
+    x0, y0, x1, y1 = rect
+    lados = {"izquierda": 0, "derecha": 0, "arriba": 0, "abajo": 0}
+    for p in arrs:
+        sub = p[:, y0:y1, x0:x1]
+        for i in range(sub.shape[0]):
+            for k, v in P._cobertura_ruido(sub[i], umbral=umbral).items():
+                if k in lados:
+                    lados[k] = max(lados[k], int(v))
+    if (x1 - x0 - lados["izquierda"] - lados["derecha"]) < minimo * (x1 - x0) or \
+            (y1 - y0 - lados["arriba"] - lados["abajo"]) < minimo * (y1 - y0):
+        return None
+    return lados
+
+
 def alinearMasters(siril, ficheros, carpeta=None, referencia=1):
-    """Paso 5 lineal: alinea los masters contra el de 'referencia' (1 = el primero) y los recorta a la zona común."""
+    """Paso 5 lineal: alinea los masters contra el de 'referencia' (1 = el primero) y los recorta a la zona común con
+    datos en todos, sin las franjas de los bordes con menos subs (más ruido) y con 8 px de margen."""
     if isinstance(ficheros, str):
         ficheros = [x.strip() for x in ficheros.split(";") if x.strip()]
     fs = [H._ruta(f, "ficheros") for f in ficheros]
@@ -131,6 +149,12 @@ def alinearMasters(siril, ficheros, carpeta=None, referencia=1):
         m = _mascara_datos(a.mean(axis=0))
         datos = m if datos is None else (datos & m)
     x0, y0, x1, y1 = P._rect_con_datos(datos, info0["ancho"], info0["alto"])
+    # Franjas de los bordes con menos subs (más ruido), lo peor de cada lado en todos (M31, 17 dic 2026: en SASpro Qwen4
+    # alineó los originales tras revisarRecorte y las franjas del drizzle salieron azules y oscuras en la final).
+    cob = _cobertura_comun(arrs, (x0, y0, x1, y1))
+    if cob:
+        m = {k: (v + 8 if v else 0) for k, v in cob.items()}   # _rect_con_datos ya deja 8 px; otros 8 tras una franja
+        x0, y0, x1, y1 = x0 + m["izquierda"], y0 + m["arriba"], x1 - m["derecha"], y1 - m["abajo"]
     if (x1 - x0) < info0["ancho"] * 0.5 or (y1 - y0) < info0["alto"] * 0.5:
         raise RuntimeError(f"La zona común con datos es menor que la mitad ({x1 - x0}×{y1 - y0}): ¿están bien alineados?")
     for s, a, cab in zip(salidas, arrs, cabeceras):
@@ -155,6 +179,7 @@ def alinearMasters(siril, ficheros, carpeta=None, referencia=1):
             "recorte_comun": {"rect_en_el_alineado": [x0, y0, x1, y1], "quita_px": {"izquierda": x0, "arriba": y0,
                               "derecha": info0["ancho"] - x1, "abajo": info0["alto"] - y1}},
             "tam_comun": [info["ancho"], info["alto"]], "segundos": _r(time.perf_counter() - t0, 1),
+            "franjas_pocos_subs_px": cob or "no medidas (dejarían < 70 %): revisarRecorte",
             "nota": "Alineados y recortados todos al mismo rectángulo con datos en todos (sin cuñas): no hace falta "
                     "recortarBordes en ninguno. Queda cargado el primero. Sigue con cada master por su fase lineal; el dual "
                     "band, separado con desmezclarDualBand."}

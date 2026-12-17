@@ -1726,6 +1726,18 @@ def _guardar_candidato(grupo, n, a, datos):
     return cid
 
 
+def _marcar_candidatos(r, **campos):
+    """Añade campos al .json guardado de cada candidato de r (p. ej. aviso_recorte, que aplicarCandidato respeta)."""
+    for c in r.get("candidatos", []):
+        try:
+            fj = TRABAJO / f"{c['id']}.json"
+            d = json.loads(fj.read_text(encoding="utf-8"))
+            d.update(campos)
+            fj.write_text(json.dumps(d, ensure_ascii=False, default=str), encoding="utf-8")
+        except Exception:
+            pass
+
+
 def _cargar_candidato(cid):
     cid = str(cid)
     if not re.fullmatch(r"[A-Za-z0-9_]+", cid):
@@ -2504,6 +2516,8 @@ def gradienteCandidatos(ctx, vista=None, polinomio=(1, 2), rbf=True, usar_graxpe
                 r["motivo"] = "Sin recomendación hasta recortar los bordes (AVISO_RECORTE). " + str(r.get("motivo") or "")
     except Exception:
         pass
+    if r.get("AVISO_RECORTE"):
+        _marcar_candidatos(r, aviso_recorte=r["AVISO_RECORTE"])
     return _galeria(r, p, "modelo")
 
 
@@ -4831,9 +4845,14 @@ def deconvolucionCandidatos(ctx, vista=None, tipo="nebulosa", nonstellar=None, s
     return _galeria(r, p, "diferencia")
 
 
-def aplicarCandidato(ctx, id, vista=None):
+def aplicarCandidato(ctx, id, vista=None, forzar=False):
     """Pone en la vista el candidato 'id' de la última comparación (exactamente el que se midió, con deshacer)."""
     a, datos = _cargar_candidato(id)
+    if datos.get("aviso_recorte") and not forzar:
+        # M31, 17 dic 2026: Qwen4 aplicó un gradiente pese al aviso y las franjas del drizzle salieron en la final.
+        raise RuntimeError("No aplico este gradiente: salió con AVISO_RECORTE (" + str(datos["aviso_recorte"])[:200] +
+                           "). Recorta antes (revisarRecorte con los alineados y usa los *_rec, o recortarVista) y vuelve a "
+                           "comparar. forzar=true sólo si el usuario lo pide.")
     d = _doc(ctx, vista) if vista else None
     if d is None and datos.get("uid"):
         d = ctx.get_document(datos["uid"])

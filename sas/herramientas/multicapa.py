@@ -193,9 +193,28 @@ def _cabecera_recortada(cab, w, x0, y0):
     return h
 
 
+def _cobertura_comun(arrs, rect, umbral=1.25, minimo=0.7):
+    """Franjas de los bordes con menos subs (ruido > umbral × el del centro, M.cobertura_ruido) dentro de rect, lo peor de
+    cada lado en todos los masters y canales. M31, 17 dic 2026: Qwen4 alineó los masters originales después de
+    revisarRecorte y siguió con ellos; las franjas del drizzle (~100 px abajo, 1–6 px en los otros lados) acabaron azules
+    y oscuras en la final. alinearMasters ya las quita él. None si el recorte dejaría menos del 'minimo' del rectángulo."""
+    x0, y0, x1, y1 = rect
+    lados = {"izquierda": 0, "derecha": 0, "arriba": 0, "abajo": 0}
+    for p in arrs:
+        sub = p[:, y0:y1, x0:x1]
+        for i in range(sub.shape[0]):
+            for k, v in M.cobertura_ruido(sub[i], umbral=umbral).items():
+                if k in lados:
+                    lados[k] = max(lados[k], int(v))
+    if (x1 - x0 - lados["izquierda"] - lados["derecha"]) < minimo * (x1 - x0) or \
+            (y1 - y0 - lados["arriba"] - lados["abajo"]) < minimo * (y1 - y0):
+        return None
+    return lados
+
+
 def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
     """Paso 5 lineal: alinea los masters contra el de 'referencia' (1 = el primero) por su astrometría y los recorta a la
-    zona común con datos en todos. Guarda <nombre>_alin.xisf en 'carpeta' (por defecto <carpeta del primero>/alineados_sas)."""
+    zona común con datos en todos, sin las franjas de los bordes con menos subs (más ruido) ni 8 px de margen. Guarda <nombre>_alin.xisf en 'carpeta' (por defecto <carpeta del primero>/alineados_sas)."""
     from reproject import reproject_interp
     if isinstance(ficheros, str):
         ficheros = [x.strip() for x in ficheros.split(";") if x.strip()]
@@ -270,6 +289,9 @@ def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
         datos = m if datos is None else (datos & m)
         alineados.append((f, p, cab))
     x0, y0, x1, y1 = _rect_con_datos(datos)
+    cob = _cobertura_comun([q for _, q, _ in alineados], (x0, y0, x1, y1))
+    if cob:
+        x0, y0, x1, y1 = x0 + cob["izquierda"], y0 + cob["arriba"], x1 - cob["derecha"], y1 - cob["abajo"]
     # Margen de seguridad: la interpolación del reproyectado deja 1–3 px mezclados con el relleno en el borde de los
     # datos (IC 1396: línea rojiza fina en el borde de las capas SII/OIII). 8 px fuera.
     m = 8
@@ -295,6 +317,7 @@ def alinearMasters(ctx, ficheros, carpeta=None, referencia=1):
     _anotar_alineados(salidas, ruta_p10)
     r = {"alineados": salidas, "referencia": str(fs[iref]), "metodo": metodo, "ruta_paso10": ruta_p10,
          "desplazamientos": info, "recorte_comun": [x0, y0, x1, y1], "tam_comun": [x1 - x0, y1 - y0],
+         "franjas_pocos_subs_px": cob or "no medidas (dejarían < 70 %): revisarRecorte",
          "segundos": _r(time.perf_counter() - t0, 1),
          "nota": "Recortados todos al mismo rectángulo con datos en todos. Ábrelos con abrirImagen; el dual band se "
                  "separa con desmezclarDualBand."}

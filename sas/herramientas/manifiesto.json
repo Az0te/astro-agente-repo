@@ -2682,13 +2682,17 @@
    "fichero": "herramientas.py",
    "nivel": "vista",
    "timeout_s": 120,
-   "descripcion": "Pone en la vista el candidato id de la última comparación: exactamente el array que se midió, con deshacer. Se niega si la vista ha cambiado desde la comparación.",
+   "descripcion": "Pone en la vista el candidato id de la última comparación: exactamente el array que se midió, con deshacer. Se niega si la vista ha cambiado desde la comparación, y con un gradiente que salió con AVISO_RECORTE (bordes sin recortar).",
    "params": {
     "type": "object",
     "properties": {
      "id": {
       "type": "string",
       "description": "Id del candidato (gradiente_2, estirado_1, ruido_3…)."
+     },
+     "forzar": {
+      "type": "boolean",
+      "description": "Aplicar un gradiente con AVISO_RECORTE. Sólo si el usuario lo pide."
      },
      "vista": {
       "type": "string",

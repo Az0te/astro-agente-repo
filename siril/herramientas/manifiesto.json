@@ -668,11 +668,15 @@
    "fichero": "pasos.py",
    "nivel": "vista",
    "timeout_s": 120,
-   "descripcion": "Pone en la imagen cargada el candidato elegido de la última comparación (gradienteCandidatos, estirarCandidatos, reducirRuidoCandidatos, saturacionCandidatos), exactamente el que se midió, con estado de deshacer. Se niega si la imagen ha cambiado desde la comparación. Después, guardar la versión con guardarImagen.",
+   "descripcion": "Pone en la imagen cargada el candidato elegido de la última comparación (gradienteCandidatos, estirarCandidatos, reducirRuidoCandidatos, saturacionCandidatos), exactamente el que se midió, con estado de deshacer. Se niega si la imagen ha cambiado desde la comparación, y con un gradiente que salió con AVISO_RECORTE (bordes sin recortar) salvo forzar. Después, guardar la versión con guardarImagen.",
    "resumen": "Aplica el candidato id de la última comparación (con deshacer).",
    "params": {
     "type": "object",
     "properties": {
+     "forzar": {
+      "type": "boolean",
+      "description": "Aplicar un gradiente con AVISO_RECORTE. Sólo si el usuario lo pide."
+     },
      "id": {
       "type": "string",
       "description": "Id del candidato, p. ej. \"gradiente_2\" o \"estirado_1\"."
