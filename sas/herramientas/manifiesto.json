@@ -1803,7 +1803,7 @@
   "nivel": "lectura",
   "timeout_s": 1200,
   "paso": "no-lineal/05-boost.md",
-  "descripcion": "Brazos débiles de una galaxia, paso del no lineal en GALAXIAS: sobre la starless estirada, después de contrasteCandidatos y antes de saturacionCandidatos. Sube la señal débil de los brazos exteriores y del halo (justo sobre el cielo) con la luminancia apenas suavizada, sin sumar grano, más un contraste de escala media en esa misma banda para el polvo de los brazos. El peso de la banda es 0 en el cielo (hasta cielo + 3 σ), 1 en cielo + 10 σ y decae como exp(−x/x0) con x0 = 12 % del rango cielo–p99, así que nunca invierte el brillo ni toca el disco ni el núcleo. Conserva el color. Niveles (fuerza, local): suave (0,30, 0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). Mide senal_debil_ganada_pct, contraste_debil_ganado_pct, ruido_cielo_rel (≤ 1,10), cielo_cambio (±0,004) y brillante_cambio (p99,5, ±0,01). Recomienda el medio; enseña las previas de todos, porque la elección es estética. La vista NO cambia: aplicarCandidato(id).",
+  "descripcion": "Brazos débiles de una galaxia, paso del no lineal en GALAXIAS: sobre la starless estirada, después de contrasteCandidatos y antes de saturacionCandidatos. Sube la señal débil de los brazos exteriores y del halo (justo sobre el cielo) con la luminancia apenas suavizada, sin sumar grano, más un contraste de escala media en esa misma banda para el polvo de los brazos. El peso de la banda es 0 en el cielo (hasta cielo + 3 σ del cielo suavizado), 1 en cielo + 10 σ (como mucho la mitad de lo que hay hasta el p10 del objeto) y decae como exp(−x/x0) con x0 = el mayor de 12 % del rango cielo–p99 y el doble de esa subida: los límites salen de cada imagen (también tras un estirado fuerte, Dehaze o MLT), así que nunca invierte el brillo ni toca el disco ni el núcleo. Conserva el color. Niveles (fuerza, local): suave (0,30, 0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). Mide senal_debil_ganada_pct, contraste_debil_ganado_pct, ruido_cielo_rel (≤ 1,10), cielo_cambio (±0,004) y brillante_cambio (p99,5, ±0,01). Recomienda el medio; enseña las previas de todos, porque la elección es estética. La vista NO cambia: aplicarCandidato(id).",
   "resumen": "Galaxias NL: sube los brazos débiles y el halo sin tocar el cielo ni el disco (suave, medio, fuerte, solo_subir) con previas; no cambia la imagen (aplicarCandidato).",
   "params": {
    "type": "object",
@@ -2754,7 +2754,7 @@
    "nivel": "lectura",
    "timeout_s": 600,
    "paso": "no-lineal/09-recombinar-estrellas.md",
-   "descripcion": "NL9: estrellas más pequeñas y discretas (lo que hace BXT en PixInsight) sobre la capa de SOLO estrellas ya estirada, antes de recombinar: erosión 3×3 a varias cantidades y gamma que apaga halos y estrellas débiles. Mide FWHM, % de píxeles de estrella y brillo p90; con fwhm_objetivo / area_objetivo recomienda el más cercano. La vista no cambia: aplicarCandidato(id). Acepta mascara (vista o {tipo, …}) para comparar el efecto solo donde la máscara es blanca.",
+   "descripcion": "NL9: estrellas más pequeñas y discretas (lo que hace BXT en PixInsight) sobre la capa de SOLO estrellas ya estirada, antes de recombinar: erosión 3×3 a varias cantidades y gamma que apaga halos y estrellas débiles. Mide FWHM, % de píxeles de estrella y brillo p90; con fwhm_objetivo / area_objetivo recomienda el más cercano. La vista no cambia: aplicarCandidato(id). Acepta mascara (vista o {tipo, …}) para comparar el efecto solo donde la máscara es blanca. Mide visibles_pct (de las estrellas detectadas en la capa, las que llegan a 0,10 sobre el fondo) y no recomienda ninguna opción que baje del 80 % (regla de Rafael, 80–90 %); si ninguna llega, no recomienda nada: no reducir. aplicarCandidato avisa si se aplica una por debajo.",
    "resumen": "NL9: compara formas de reducir las estrellas (capa de estrellas).",
    "params": {
     "type": "object",
@@ -2884,7 +2884,7 @@
    "nivel": "vista",
    "timeout_s": 600,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "L12 color, PLAN B: sólo si calibrarColorEspectral (obligatoria) falla o da no_cumple, y se dice en el informe. White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar). matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración). comparar: true (necesita la imagen resuelta) compara como candidatos White Balance por estrellas, la espectrofotométrica propia (Gaia XP), SPCC y SSSC de SASpro 2.1.3+, cada uno sobre una copia; juzga con la mitad de estrellas que la propia no usa (residuo de color en %, dispersión, cielo teñido, recortes) y recomienda el de menor residuo. La vista NO cambia (aplicarCandidato). Nunca con banda estrecha.",
+   "descripcion": "L12 color, PLAN B: sólo si calibrarColorEspectral (obligatoria) falla o da no_cumple, y se dice en el informe. White Balance de SASpro por estrellas (neutraliza el fondo y lleva las estrellas al blanco), en LINEAL, después del gradiente y antes del ruido; se niega si la imagen ya está estirada (forzar) y si la vista ya lleva una SPCC/SFCC/SSSC o la espectrofotométrica propia (un White Balance encima la deshace: núcleo rosa en M31; forzar sólo si el usuario lo pide). Los filtros «Triband RGB» (Antlia Triband RGB Ultra…) son banda ancha. matriz: true añade la matriz avanzada 3×3 (estrellas mejor ajustadas, pero en nebulosas de emisión mueve Hα hacia naranja y deja el cielo rojizo): solo como opción y comparando; nunca con banda estrecha o dual band (se niega si el FILTER lo dice). Con el color calibrado, el estirado va enlazado (uno por canal deshace la calibración). comparar: true (necesita la imagen resuelta) compara como candidatos White Balance por estrellas, la espectrofotométrica propia (Gaia XP), SPCC y SSSC de SASpro 2.1.3+, cada uno sobre una copia; juzga con la mitad de estrellas que la propia no usa (residuo de color en %, dispersión, cielo teñido, recortes) y recomienda el de menor residuo. La vista NO cambia (aplicarCandidato). Nunca con banda estrecha.",
    "params": {
     "type": "object",
     "properties": {
@@ -2914,7 +2914,7 @@
      },
      "forzar": {
       "type": "boolean",
-      "description": "Calibrar aunque la imagen ya esté estirada (por defecto false). Solo si no hay lineal."
+      "description": "Calibrar aunque la imagen ya esté estirada (solo si no hay lineal) o aunque ya lleve una SPCC/SFCC (solo si el usuario lo pide). Por defecto false."
      },
      "comparar": {
       "type": "boolean",

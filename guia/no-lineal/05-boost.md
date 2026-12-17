@@ -47,7 +47,7 @@ Medidas de cada una: canales > 0,98, dominante y ruido de color del cielo, **ton
 
 **Levantar lo débil sin escalón.** Un realce a través de una máscara umbralizada deja meseta y borde con forma de máscara. Mejor que la imagen sea su propia máscara: `$T + k·(gran escala de $T)` o una curva por intensidades (GHS con SP en el nivel de lo débil y LP en el cielo); si se usa máscara, difuminada más allá del borde. En el disco exterior de una galaxia no subir saturación en lo muy oscuro (ganancia ≤ ×2,5 por debajo de 0,06): sale una «cúpula» parda.
 
-**Brazos débiles de galaxias** (17 dic 2026). Lo débil (brazos exteriores, halo, polvo suave sobre el cielo) no lo sube el contraste local: en M31 Rafael lo pidió en las tres mejores. Después del contraste, `brazosDebilesCandidatos`: sube esa señal ×1,3–×1,85 y le da contraste de escala media, con un peso 0 en el cielo que decae suave hacia el disco (sin invertir el brillo). Límites: ruido del cielo ≤ ×1,10, cielo ±0,004, lo brillante ±0,01. Suave, medio y fuerte con previa: elige el usuario.
+**Brazos débiles de galaxias** (17 dic 2026). Lo débil (brazos exteriores, halo, polvo suave sobre el cielo) no lo sube el contraste local: en M31 Rafael lo pidió en las tres mejores. Después del contraste, `brazosDebilesCandidatos`: sube esa señal ×1,3–×1,85 y le da contraste de escala media, con un peso 0 en el cielo que decae suave hacia el disco (sin invertir el brillo; la banda sale del ruido del cielo y del objeto de cada imagen). Límites: ruido del cielo ≤ ×1,10, cielo ±0,004, lo brillante ±0,01. Suave, medio y fuerte con previa: elige el usuario.
 
 **Contraste local**
 

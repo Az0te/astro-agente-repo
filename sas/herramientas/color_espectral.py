@@ -707,6 +707,7 @@ def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=No
                      step_name=f"SetiAstroPilot: color espectrofotométrico {fil[0].split('_')[0]} + {sensor} "
                                f"(R×{gR:.3f}, B×{gB:.3f})")
         H._anotar_color_lineal(ctx, vista)
+        H._anotar_espectral(d, "color espectrofotométrico")
         res["aplicada"] = True
         res["recortado_pct"] = H._r(recortado, 4)
         res["antes"], res["despues"] = antes, H._color(d)

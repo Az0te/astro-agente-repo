@@ -789,7 +789,7 @@
    "nivel": "vista",
    "timeout_s": 300,
    "paso": "lineal/12-spcc.md",
-   "descripcion": "Paso 12 lineal, PLAN B: sólo si calibrarColor (SPCC, obligatoria) falla, y se dice en el informe. Balance de blancos por estrellas (sin catálogo ni astrometría). En lineal, después del gradiente y antes del ruido. Neutraliza el fondo (cada canal a la misma mediana del cielo) y equilibra el blanco con el color medio de las estrellas no saturadas (o del objeto). Imagen lineal. Deja deshacer. Devuelve factores RGB, estrellas usadas y dominante del cielo antes y después. No en banda estrecha pura (paleta). Luego, estirado enlazado: uno por canal deshace el color.",
+   "descripcion": "Paso 12 lineal, PLAN B: sólo si calibrarColor (SPCC, obligatoria) falla, y se dice en el informe. Balance de blancos por estrellas (sin catálogo ni astrometría). En lineal, después del gradiente y antes del ruido. Neutraliza el fondo (cada canal a la misma mediana del cielo) y equilibra el blanco con el color medio de las estrellas no saturadas (o del objeto). Imagen lineal. Deja deshacer. Devuelve factores RGB, estrellas usadas y dominante del cielo antes y después. No en banda estrecha pura (paleta). Se niega si la imagen ya lleva una SPCC/PCC (historial; deshacer la quita): un balance encima deshace la calibración (forzar: true sólo si el usuario lo pide). Luego, estirado enlazado: uno por canal deshace el color.",
    "resumen": "Paso 12 sin catálogo: fondo neutro + blanco medio de estrellas (aproximado).",
    "params": {
     "type": "object",
@@ -801,6 +801,10 @@
        "objeto"
       ],
       "description": "Blanco de las estrellas (por defecto) o de las zonas brillantes del objeto (galaxia espiral grande)."
+     },
+     "forzar": {
+      "type": "boolean",
+      "description": "Sólo si el usuario lo pide: aplicar el balance aunque la imagen ya lleve una SPCC/PCC."
      }
     }
    }
@@ -1293,7 +1297,7 @@
    "nivel": "lectura",
    "timeout_s": 1200,
    "paso": "no-lineal/05-boost.md",
-   "descripcion": "Galaxias, NL tras el contraste del disco (sobre la starless): sube la señal débil de los brazos exteriores y del halo (justo sobre el cielo) sin tocar el cielo ni el disco brillante, con la luminancia apenas suavizada y un contraste de escala media en esa banda. Niveles (fuerza, local): suave (0,30, 0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). Mide señal y contraste débil ganados, ruido y cambio del cielo y de lo brillante; recomienda medio. La imagen no cambia: aplicarCandidato(id).",
+   "descripcion": "Galaxias, NL tras el contraste del disco (sobre la starless): sube la señal débil de los brazos exteriores y del halo (justo sobre el cielo) sin tocar el cielo ni el disco brillante, con la luminancia apenas suavizada y un contraste de escala media en esa banda (límites de la banda sacados de cada imagen: ruido del cielo y p10 del objeto). Niveles (fuerza, local): suave (0,30, 0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). Mide señal y contraste débil ganados, ruido y cambio del cielo y de lo brillante; recomienda medio. La imagen no cambia: aplicarCandidato(id).",
    "resumen": "Galaxias NL: sube los brazos débiles y el halo (suave/medio/fuerte) con previas; no cambia la imagen (aplicarCandidato).",
    "params": {
     "type": "object",
@@ -1742,7 +1746,7 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/09-recombinacion.md",
-   "descripcion": "No lineal, sobre la imagen estirada CON estrellas (o ya recombinada): compara reducir las estrellas con SyQon Parallax nano (syqon-cli, sólo la reducción, aplicación 0,5 y 1,0, si SyQon Studio está) y con una contracción de perfiles propia (fondo por apertura morfológica; cada estrella a pico·(s/pico)^g con g 1,5 y 2, que estrecha la FWHM sin borrar las débiles; la morfológica de mínimo 3×3 sólo si se pide). Mide FWHM y número de estrellas de Siril, brillo dentro de las estrellas y cambio del objeto fuera de ellas; descarta las que cambian el objeto > 1 % o pierden más del 40 % de las estrellas, y recomienda la de más FWHM reducida. La imagen NO cambia: aplicarCandidato(id).",
+   "descripcion": "No lineal, sobre la imagen estirada CON estrellas (o ya recombinada): compara reducir las estrellas con SyQon Parallax nano (syqon-cli, sólo la reducción, aplicación 0,5 y 1,0, si SyQon Studio está) y con una contracción de perfiles propia (fondo por apertura morfológica; cada estrella a pico·(s/pico)^g con g 1,5 y 2, que estrecha la FWHM sin borrar las débiles; la morfológica de mínimo 3×3 sólo si se pide). Mide FWHM y número de estrellas de Siril, brillo dentro de las estrellas y cambio del objeto fuera de ellas; descarta las que cambian el objeto > 1 % o pierden más del 40 % de las estrellas, y recomienda la de más FWHM reducida. La imagen NO cambia: aplicarCandidato(id). Mide visibles_pct (de las estrellas detectadas, las que suben 0,10 sobre su fondo local) y no recomienda ninguna que baje del 80 % (regla de Rafael, 80–90 %; si la imagen ya está por debajo, ninguna que pierda más de 3 puntos); aplicarCandidato avisa (aviso_estrellas) si se aplica una por debajo.",
    "resumen": "Reducir estrellas NL: SyQon Parallax frente a contracción propia; FWHM, estrellas, objeto; no cambia la imagen.",
    "params": {
     "type": "object",

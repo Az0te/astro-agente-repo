@@ -186,26 +186,59 @@ DEBIL_NIVELES = {
 BANDA_X0 = 0.12   # escala de la banda (fracción del rango cielo–p99): peso = exp(−x / x0)
 
 
-def mascara_debil(L, cielo, ruido, alto=None):
-    """Peso de la banda débil: 0 en el cielo (hasta cielo + 3 ruidos), sube a 1 en cielo + 10 ruidos y decae como
-    exp(−x / x0) con x la señal sobre el cielo y x0 = 12 % del rango cielo–p99 (luminancia suavizada 8 px). La subida
-    x·exp(−x/x0) nunca invierte el brillo (pendiente mínima 1 − 0,14·fuerza): con una banda que se apagaba entre el 35 y
-    el 70 % del rango subía el disco de M31 y le quitaba el contraste al polvo de dentro, y con el corte en 10–25 % el
-    borde del disco quedaba más oscuro que el halo subido (un foso; 17 dic 2026)."""
+def banda_debil(L, cielo, ruido, cie=None, obj=None):
+    """Límites de la banda débil sacados de esta imagen (17 dic 2026, M31 de Opus: tras un estirado fuerte, Dehaze y
+    MLT el ruido del cielo valía 0,007 y la banda fija «cielo + 3–10 ruidos con x0 = 12 % del rango» quedaba vacía: los
+    cuatro niveles subían la señal débil < 5 %). El ruido es el de la luminancia suavizada (8 px), la que lleva la
+    máscara, medido en el cielo (cie), no el de un píxel; la subida acaba antes de la mitad de lo que hay entre el
+    cielo y el p10 del objeto (obj) y x0 es al menos el doble de esa subida, así que siempre queda banda (peso > 0,5)
+    y no llega al disco. Devuelve {ini, fin, x0, alto, ruido_s} (fin y alto como señal sobre el cielo)."""
     Ls = _caja(_caja(L.astype(np.float32), 4), 4)
-    alto = float(np.percentile(Ls[::4, ::4], 99)) if alto is None else float(alto)
-    x0 = BANDA_X0 * max(alto - cielo, 1e-4)
-    a = np.clip((Ls - (cielo + 3 * ruido)) / max(7 * ruido, 1e-5), 0, 1)
+    alto = float(np.percentile(Ls[::4, ::4], 99))
+    rango = max(alto - cielo, 1e-4)
+    rs = None
+    if cie is not None and np.any(cie):
+        v = Ls[cie][::7]
+        if v.size > 200:
+            rs = 1.4826 * float(np.median(np.abs(v - np.median(v))))
+    rs = min(float(ruido), rs) if rs else float(ruido)
+    rs = max(rs, 1e-5)
+    ini, fin = 3 * rs, 10 * rs
+    if obj is not None and np.any(obj):
+        o10 = float(np.percentile(L[obj][::5], 10)) - cielo
+        if o10 > 0:
+            fin = min(fin, 0.5 * o10)
+    fin = min(fin, 0.25 * rango)
+    ini = min(ini, 0.4 * fin)
+    x0 = max(BANDA_X0 * rango, 2.0 * fin)
+    return {"ini": ini, "fin": fin, "x0": x0, "alto": alto, "ruido_s": rs}
+
+
+def mascara_debil(L, cielo, ruido, alto=None, banda=None):
+    """Peso de la banda débil: 0 en el cielo (hasta cielo + ini), sube a 1 en cielo + fin y decae como exp(−x / x0) con
+    x la señal sobre el cielo (luminancia suavizada 8 px). Sin banda (banda_debil), la de antes: ini = 3 ruidos, fin = 10
+    ruidos y x0 = 12 % del rango cielo–p99. La subida x·exp(−x/x0) nunca invierte el brillo (pendiente mínima
+    1 − 0,14·fuerza): con una banda que se apagaba entre el 35 y el 70 % del rango subía el disco de M31 y le quitaba el
+    contraste al polvo de dentro, y con el corte en 10–25 % el borde del disco quedaba más oscuro que el halo subido
+    (un foso; 17 dic 2026)."""
+    Ls = _caja(_caja(L.astype(np.float32), 4), 4)
+    if banda:
+        ini, fin, x0 = banda["ini"], banda["fin"], banda["x0"]
+    else:
+        alto = float(np.percentile(Ls[::4, ::4], 99)) if alto is None else float(alto)
+        x0 = BANDA_X0 * max(alto - cielo, 1e-4)
+        ini, fin = 3 * ruido, 10 * ruido
+    a = np.clip((Ls - (cielo + ini)) / max(fin - ini, 1e-5), 0, 1)
     sube = a * a * (3 - 2 * a)
     return (sube * np.exp(-np.maximum(Ls - cielo, 0) / x0)).astype(np.float32), Ls
 
 
-def realce_debil(p, cielo, ruido, fuerza=0.55, local=0.4, escala=24, pedestal=0.05):
+def realce_debil(p, cielo, ruido, fuerza=0.55, local=0.4, escala=24, pedestal=0.05, banda=None):
     """Sube la señal débil (lo que está justo sobre el cielo) con la luminancia suavizada (no añade grano) y le da
     contraste de escala media; el cielo y lo brillante quedan igual (máscara de banda). Conserva el color."""
     p = np.asarray(p, np.float32)
     L = _lum(p)
-    m, Ls = mascara_debil(L, cielo, ruido)
+    m, Ls = mascara_debil(L, cielo, ruido, banda=banda)
     # la subida con la luminancia apenas suavizada (3 px): con la de 8 px rellenaba las nubes oscuras de los brazos
     sube = fuerza * np.maximum(_caja(L.astype(np.float32), 1) - cielo, 0)
     det = 0.0
@@ -222,11 +255,11 @@ def realce_debil(p, cielo, ruido, fuerza=0.55, local=0.4, escala=24, pedestal=0.
     return np.clip(r, 0, 1).astype(np.float32)
 
 
-def medir_debil(p0, q, cielo, ruido):
+def medir_debil(p0, q, cielo, ruido, banda=None):
     """Señal de la banda débil (mediana sobre el cielo), su contraste de escala media, el cielo, el ruido del cielo,
     el cambio en lo brillante (p99,5) y los recortes."""
     L0, L1 = _lum(p0), _lum(q)
-    m, Ls0 = mascara_debil(L0, cielo, ruido)
+    m, Ls0 = mascara_debil(L0, cielo, ruido, banda=banda)
     zona = m > 0.5
     cie = Ls0 < cielo + 1.5 * ruido
     if zona.sum() < 200:

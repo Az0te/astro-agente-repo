@@ -6,7 +6,7 @@
 
 **Obligatoria: calibración espectrofotométrica (SPCC / SFCC).** Compara cada estrella con su espectro de catálogo a través de las curvas de filtros y sensor; necesita astrometría, catálogo y las curvas correctas: en una OSC, las del sensor color y, si lleva un filtro delante (tri band, antipolución), las de ese filtro; nunca los filtros de la rueda del perfil. SASpro: `calibrarColorEspectral` (lee sensor y filtro de la cabecera); Siril: `calibrarColor` (SPCC). Requisitos en la tabla de abajo. (Del 30 nov al 10 dic 2026 la guía puso por defecto el balance por estrellas; se volvió atrás porque los colores finales salían peor: con un filtro delante, el balance por estrellas no sabe qué parte del espectro corta el filtro.)
 
-**Sólo si la espectrofotométrica no se puede hacer: balance de blancos por estrellas.** Neutralizar el fondo y llevar el color medio de las estrellas no saturadas al blanco (SASpro: `calibrarColor`; Siril: `equilibrarColor`). Sin catálogo, curvas ni astrometría. Decirlo en el informe.
+**Sólo si la espectrofotométrica no se puede hacer: balance de blancos por estrellas.** Neutralizar el fondo y llevar el color medio de las estrellas no saturadas al blanco (SASpro: `calibrarColor`; Siril: `equilibrarColor`). Sin catálogo, curvas ni astrometría. Decirlo en el informe. **Nunca encima de una SPCC/SFCC ya aplicada**: la deshace (M31, 17 dic 2026: núcleo rosa); las dos herramientas se niegan.
 
 **Opcional: matriz avanzada de color.** Ajusta mejor las estrellas (3×3 en vez de tres ganancias), pero en nebulosas de emisión desplaza Hα hacia naranja y puede dejar el cielo rojizo. Sólo como opción y comparándola con el balance sin matriz. **Nunca con banda estrecha ni dual band.**
 

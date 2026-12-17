@@ -1574,6 +1574,8 @@ def procesoSAS(ctx, proceso, preset=None, vista=None):
     nuevas = [_nombre(x) for x in _docs(ctx) if id(x) not in antes]
     r = {"proceso": proceso, "vista": _nombre(d), "segundos": _r(time.perf_counter() - t0, 1), "cambio": cambio,
          "paso": _ultimo_paso(d) if _n_deshacer(d) != n0 else None}
+    if cambio and proceso in ("sfcc", "sssc"):
+        _anotar_espectral(d, proceso.upper())
     if not cambio and proceso not in ("plate_solve",):
         r["aviso"] = "La imagen no ha cambiado: revisa el preset o el registro."
     if nuevas:      # p. ej. Cosmic Clarity 5 polvo deja siempre el mapa en <vista>_dustmap (16 dic 2026)
@@ -3356,12 +3358,13 @@ def brazosDebilesCandidatos(ctx, vista=None, niveles=None, ruido_max=1.10):
     cie = z["cielo_px"]
     cielo = float(np.median(L[cie])) if cie.any() else float(np.percentile(L, 10))
     ruido = float(z["medidas"]["ruido"])
+    banda = _debil.banda_debil(L, cielo, ruido, cie, z.get("obj_px"))
     tabla = dict(_debil.DEBIL_NIVELES)
     if niveles:
         tabla = {k: tabla[k] for k in niveles if k in tabla} or tabla
     lista = [(f"Brazos débiles {k} (fuerza {v['fuerza']:g}, local {v['local']:g})", "brazos_debiles", dict(v),
-              (lambda q, **k: _debil.realce_debil(q, cielo, ruido, **k))) for k, v in tabla.items()]
-    r = _comparar(ctx, d, "debil", lista, lambda q: _debil.medir_debil(p, q, cielo, ruido))
+              (lambda q, **k: _debil.realce_debil(q, cielo, ruido, banda=banda, **k))) for k, v in tabla.items()]
+    r = _comparar(ctx, d, "debil", lista, lambda q: _debil.medir_debil(p, q, cielo, ruido, banda))
     for x in r["candidatos"]:
         x["no_cumple"] = _debil.no_cumple_debil(x["metricas"], ruido_max)
     ok = [x for x in r["candidatos"] if not x["no_cumple"]]
@@ -3380,8 +3383,10 @@ def brazosDebilesCandidatos(ctx, vista=None, niveles=None, ruido_max=1.10):
                        "fuerte): es estética.")
     else:
         r["motivo"] = "Ninguno cumple (ver no_cumple): no aplicar."
-    r["antes"] = {"cielo": _r(cielo, 4), "ruido": _r(ruido, 5)}
-    r["leyenda"] = ("senal_debil_ganada_pct: mediana sobre el cielo en la banda débil (cielo + 10 σ hasta ~8 % del rango), "
+    r["antes"] = {"cielo": _r(cielo, 4), "ruido": _r(ruido, 5),
+                  "banda": {k: _r(v, 4) for k, v in banda.items()}}
+    r["leyenda"] = ("senal_debil_ganada_pct: mediana sobre el cielo en la banda débil (de cielo + ini a cielo + fin y "
+                    "decae con x0; límites de esta imagen: ruido del cielo suavizado y p10 del objeto), "
                     "después/antes − 1. contraste_debil_ganado_pct: p10–p90 del detalle de escala media en esa banda. "
                     "ruido_cielo_rel ≤ 1,10; cielo_cambio y brillante_cambio (p99,5) cerca de 0.")
     return _galeria(r, p, None)
@@ -3610,7 +3615,9 @@ def reducirEstrellasCandidatos(ctx, vista=None, fwhm_objetivo=None, area_objetiv
     """NL9: estrellas más pequeñas y discretas (lo que hace BXT en PixInsight) sobre la capa de SOLO estrellas ya
     estirada, antes de recombinar: erosión 3×3 a varias cantidades y gamma que apaga halos y débiles. Mide FWHM, % de
     píxeles de estrella (> 0,05) y brillo p90. Con fwhm_objetivo / area_objetivo (p. ej. los de compararFinales del
-    final de PixInsight) recomienda el más cercano; si no, la erosión media. La vista no cambia."""
+    final de PixInsight) recomienda el más cercano; si no, la erosión media. Mide también visibles_pct (de las estrellas
+    detectadas, las que llegan a 0,10 sobre el fondo) y no recomienda ninguno que baje del 80 % (la regla de Rafael,
+    80–90 %; M31 de Opus, 17 dic 2026: la erosión al 50 % tras un p90 0,25 que daba 83,8 %). La vista no cambia."""
     d = _doc(ctx, vista)
     p = _p(d.image)
     if M.lineal(p[:, ::8, ::8]) and float(np.percentile(p[:, ::8, ::8], 99.9)) < 0.05:
@@ -3618,7 +3625,13 @@ def reducirEstrellasCandidatos(ctx, vista=None, fwhm_objetivo=None, area_objetiv
     L0 = M.lum(p)
     if float((L0 > 0.05).mean()) > 0.4:
         raise RuntimeError("La vista no parece una capa de SOLO estrellas (> 40 % de píxeles encendidos).")
+    objetivo_vis = _debil.VISIBLES_OBJETIVO[None]
+    try:
+        ys, xs = _debil.picos_estrellas(L0)
+    except Exception:
+        ys = xs = np.zeros(0, int)
     lista = [
+        ("erosión 3×3 al 25 %", "reducir_estrellas", {"cantidad": 0.25}),     # la suave: la del 50 % bajó del 80 %
         ("erosión 3×3 al 50 %", "reducir_estrellas", {"cantidad": 0.5}),
         ("erosión 3×3 al 100 %", "reducir_estrellas", {"cantidad": 1.0}),
         ("erosión 3×3 ×2 al 70 %", "reducir_estrellas", {"cantidad": 0.7, "pasadas": 2}),
@@ -3632,11 +3645,17 @@ def reducirEstrellasCandidatos(ctx, vista=None, fwhm_objetivo=None, area_objetiv
         L = M.lum(q)
         fw, n = _fwhm_estrellas(L)
         on = L > 0.05
+        fondo = float(np.median(L[::7, ::7]))
         return {"fwhm_px": _r(fw, 2), "estrellas_medidas": n, "area_pct": _r(100.0 * float(on.mean()), 3),
-                "p90_estrellas": _r(float(np.percentile(L[on], 90)), 3) if on.any() else None}
+                "p90_estrellas": _r(float(np.percentile(L[on], 90)), 3) if on.any() else None,
+                "visibles_pct": _r(_debil.visibles_pct(L - fondo, ys, xs), 1)}
 
     r = _comparar(ctx, d, "estrellas_red", lista, medir)
     r["antes"] = medir(p)
+    for x in r["candidatos"]:
+        v = x["metricas"].get("visibles_pct")
+        x["no_cumple"] = ([f"deja visibles el {v} % de las estrellas (< {objetivo_vis:g} %): faltarían estrellas"]
+                          if v is not None and v < objetivo_vis else [])
 
     def dist(x):
         m, s = x["metricas"], 0.0
@@ -3646,16 +3665,27 @@ def reducirEstrellasCandidatos(ctx, vista=None, fwhm_objetivo=None, area_objetiv
             s += abs(m["area_pct"] / max(float(area_objetivo), 1e-6) - 1)
         return s
 
-    if r["candidatos"]:
+    ok = [x for x in r["candidatos"] if not x["no_cumple"]]
+    v0 = r["antes"].get("visibles_pct")
+    if ok:
         if fwhm_objetivo or area_objetivo:
-            mejor = min(r["candidatos"], key=dist)
+            mejor = min(ok, key=dist)
             r["motivo"] = f"{mejor['metodo']}: el más cercano al objetivo (FWHM {fwhm_objetivo}, área {area_objetivo} %)."
         else:
-            mejor = r["candidatos"][0]
+            mejor = ok[0]
             r["motivo"] = f"{mejor['metodo']}: reducción moderada (sin objetivo). Mira la previa: sin anillos negros."
+        r["motivo"] += (f" Visibles {v0} % → {mejor['metricas'].get('visibles_pct')} % (objetivo "
+                        f"{objetivo_vis:g}–{_debil.VISIBLES_TOPE:g} %).")
         r["recomendado"] = mejor["id"]
+    elif r["candidatos"]:
+        r["recomendado"] = None
+        r["motivo"] = (f"Ninguno: todos dejan menos del {objetivo_vis:g} % de las estrellas visibles (antes {v0} %). "
+                       "No reduzcas: si las estrellas parecen gordas, estíralas de nuevo con otro p90 (estirarEstrellas) "
+                       "en vez de erosionarlas.")
     r["leyenda"] = ("fwhm_px: tamaño de las estrellas no saturadas. area_pct: píxeles de estrella encendidos (> 0,05): "
-                    "baja con halos más pequeños y menos débiles. La vista NO ha cambiado: aplicarCandidato(id).")
+                    "baja con halos más pequeños y menos débiles. visibles_pct: de las estrellas detectadas en la capa, "
+                    "las que llegan a 0,10 sobre el fondo (objetivo 80–90 %). La vista NO ha cambiado: "
+                    "aplicarCandidato(id).")
     return _galeria(r, p)
 
 
@@ -4829,6 +4859,8 @@ def aplicarCandidato(ctx, id, vista=None):
         _FONDO_PENDIENTE.clear()
     if str(id).startswith("color_"):
         _anotar_color_lineal(ctx, vista)          # referencia del aviso de color de exportarFinal
+        if "White Balance" not in str(datos.get("nombre", "")):
+            _anotar_espectral(d, str(datos.get("nombre", id)))
     if str(id).startswith(("combinacion_", "paleta_")):
         _INYECCION["hecha"] = True
     if str(id).startswith("combinacion_") and _COLOR_REF.get("rg"):
@@ -4848,9 +4880,14 @@ def aplicarCandidato(ctx, id, vista=None):
         # negó la primera exportación (0,52 frente a 1,20). Tras una paleta no hay referencia de color.
         _COLOR_REF.clear()
     m = M.cielo(_p(d.image))
-    return {"aplicado": str(id), "metodo": datos.get("nombre"), "proceso": datos.get("proceso"),
-            "preset": datos.get("preset"), "vista": _nombre(d), "medidas": M.sin_privado(m),
-            "nota": "Guarda esta versión con guardarImagen (v1, v2…) antes del paso siguiente."}
+    r = {"aplicado": str(id), "metodo": datos.get("nombre"), "proceso": datos.get("proceso"),
+         "preset": datos.get("preset"), "vista": _nombre(d), "medidas": M.sin_privado(m),
+         "nota": "Guarda esta versión con guardarImagen (v1, v2…) antes del paso siguiente."}
+    vis = (datos.get("metricas") or {}).get("visibles_pct")
+    if str(id).startswith("estrellas_red_") and vis is not None and vis < _debil.VISIBLES_OBJETIVO[None]:
+        r["aviso"] = (f"Este candidato deja visibles sólo el {vis} % de las estrellas (objetivo 80–90 %, regla de Rafael): "
+                      "faltarán estrellas en el final. Dilo en el informe, o deshaz y elige otro.")
+    return r
 
 
 # --- Pasos sencillos (un proceso de SASpro con lo que pide la guía) -----------------------------------------
@@ -4942,13 +4979,54 @@ _ESTRECHA = ("HA", "H-A", "HALPHA", "H-ALPHA", "OIII", "O3", "SII", "S2", "HB", 
              "EXTREME", "ULTIMATE", "ENHANCE", "ALP", "NBZ", "L-PRO", "LPRO", "3NM", "5NM", "6NM", "7NM", "NARROW")
 
 
+_RAYAS = ("HA", "H-A", "HALPHA", "H-ALPHA", "OIII", "O3", "SII", "S2", "HB", "HBETA", "3NM", "5NM", "6NM", "7NM",
+          "NARROW")
+
+
 def _filtro_estrecho(cab):
-    """El FILTER de la cabecera es de banda estrecha, dual, tri o quad band (None si no hay FILTER)."""
-    f = str(cab.get("FILTER") or "").strip().upper().replace(" ", "")
+    """El FILTER de la cabecera es de banda estrecha, dual, tri o quad band (None si no hay FILTER). Los «Triband RGB»
+    (Antlia Triband RGB Ultra y parecidos: tres bandas anchas R, G y B con los huecos de la contaminación) son de banda
+    ancha: 17 dic 2026, M31 con Qwen4, «TRI» los tomaba por banda estrecha y calibrarColor comparar se negaba."""
+    f = str(cab.get("FILTER") or "").strip().upper().replace(" ", "").replace("_", "")
     if not f or f in ("NOFILTER", "NONE", "CLEAR", "L", "LUM", "LUMINANCE", "R", "G", "B", "RGB", "UVIR", "UV/IR",
                       "UVIRCUT", "IRCUT"):
         return False if f else None
+    if "RGB" in f.replace("-", "") and not any(k in f for k in _RAYAS):
+        return False                              # Triband RGB, RGB Ultra…: banda ancha
     return any(k in f for k in _ESTRECHA)
+
+
+_ESPECTRAL_HECHA = {}     # uid de la vista → (paso, nº de pasos de deshacer tras aplicarla)
+_PASO_ESPECTRAL = ("espectrofotom", "SPCC", "SFCC", "SSSC", "Spectral", "Spectro")
+
+
+def _clave_vista(d):
+    return getattr(d, "uid", None) or id(d)
+
+
+def _anotar_espectral(d, paso):
+    try:
+        _ESPECTRAL_HECHA[_clave_vista(d)] = (paso, _n_deshacer(d))
+    except Exception:
+        pass
+
+
+def _espectral_aplicada(d):
+    """Nombre del paso si la vista ya tiene una calibración espectrofotométrica (SPCC, SFCC, SSSC o la propia): por el
+    historial de deshacer o por la marca que dejan calibrarColorEspectral, aplicarCandidato color_ y procesoSAS sfcc/sssc
+    (que deja de valer si se deshizo). None si no."""
+    try:
+        for x in reversed([str(x[2]) for x in d._undo]):
+            if "White Balance" not in x and any(k.lower() in x.lower() for k in _PASO_ESPECTRAL):
+                return x
+    except Exception:
+        pass
+    m = _ESPECTRAL_HECHA.get(_clave_vista(d))
+    if m:
+        n = _n_deshacer(d)
+        if n is None or m[1] is None or n >= m[1]:
+            return m[0]
+    return None
 
 
 def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerza_matriz=0.7, forzar=False,
@@ -4970,6 +5048,12 @@ def calibrarColor(ctx, vista=None, modo="star", umbral=50.0, matriz=False, fuerz
                            "al final queda a medias y recorta más). Calibra la lineal; forzar=true sólo si no la hay.")
     if comparar:
         return _color_candidatos(ctx, d, umbral, filtros, sensor, blanco)
+    hecha = _espectral_aplicada(d)
+    if hecha and not forzar:
+        # 17 dic 2026, M31 con Qwen4: SPCC aplicada, luego el White Balance encima → núcleo rosa (R altos).
+        raise RuntimeError(f"Esta vista ya tiene el color calibrado ({hecha}): un White Balance encima deshace la "
+                           "calibración espectrofotométrica (M31, 17 dic 2026: núcleo rosa). No hace falta más color "
+                           "en lineal; si la anterior salió mal, deshacer primero. forzar=true sólo si el usuario lo pide.")
     preset = {"mode": modo, "threshold": float(umbral)}
     aviso = None
     if matriz:

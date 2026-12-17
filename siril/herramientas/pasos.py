@@ -1749,7 +1749,19 @@ def _estrellas_color(q, L, sigma, max_n=3000, caja=3):
     return np.array(flujos) if flujos else np.zeros((0, 3))
 
 
-def equilibrarColor(siril, referencia="estrellas", **_):
+def _color_ya_calibrado(siril):
+    """El paso del historial de Siril si la imagen ya lleva una SPCC/PCC (deshacer la quita del historial); None si no."""
+    try:
+        hist = list(siril.get_image_history() or [])
+    except Exception:
+        return None
+    for x in reversed(hist):
+        if re.search(r"(?i)\bs?pcc\b|photometric|spectro", str(x)):
+            return str(x)
+    return None
+
+
+def equilibrarColor(siril, referencia="estrellas", forzar=False, **_):
     """Paso 12, el de por defecto (30 nov 2026: tras estirar queda casi igual que la fotométrica; SPCC con calibrarColor
     sólo si el usuario la pide). También sin catálogo (sin internet o cámara sin curvas). Neutraliza el fondo (cada canal a la
     misma mediana del cielo) y equilibra el blanco para que el color medio de las estrellas no saturadas sea neutro
@@ -1758,6 +1770,12 @@ def equilibrarColor(siril, referencia="estrellas", **_):
     info = H._info(siril)
     if info["canales"] != 3:
         raise RuntimeError("equilibrarColor necesita una imagen en color (3 canales).")
+    hecha = None if forzar else _color_ya_calibrado(siril)
+    if hecha:
+        # 17 dic 2026 (M31 en SASpro con Qwen4): SPCC aplicada y después un balance encima → núcleo rosa.
+        raise RuntimeError(f"La imagen ya tiene el color calibrado («{hecha[:80]}» en el historial): un balance encima "
+                           "deshace la SPCC. No hace falta más color en lineal; si salió mal, deshacer primero. forzar: true "
+                           "sólo si el usuario lo pide.")
     crudo = siril.get_image_pixeldata()             # orden de filas de Siril: la operación es por píxel
     p = _de_siril(crudo)
     if not _lineal(p):
@@ -5276,7 +5294,9 @@ def reducirEstrellasCandidatos(siril, syqon=(0.5, 1.0), contraccion=(1.5, 2.0), 
                                objeto_max=1.0):
     """No lineal, imagen estirada CON estrellas (o tras recombinar): compara reducir las estrellas con SyQon Parallax
     (si está) y con la contracción de perfiles propia (27-nov: la morfológica, sólo si se pide, subía la FWHM). Mide FWHM y número de estrellas de Siril, área de estrellas y cuánto
-    cambia el objeto fuera de ellas. La imagen no cambia: aplicarCandidato(id)."""
+    cambia el objeto fuera de ellas. Mide también visibles_pct (de las estrellas detectadas, las que suben 0,10 sobre su
+    fondo local) y no recomienda ninguna que baje del 80 % (regla de Rafael, 80–90 %; M31 de Opus en SASpro, 17 dic
+    2026: la erosión bajó del 83,8 % a menos del 70 %). La imagen no cambia: aplicarCandidato(id)."""
     info = H._info(siril)
     crudo = _crudo(siril)
     p = _pantalla(crudo, info)
@@ -5292,8 +5312,29 @@ def reducirEstrellasCandidatos(siril, syqon=(0.5, 1.0), contraccion=(1.5, 2.0), 
     fuera = m_est < 0.05
     L0 = x.mean(axis=0)
     area0 = float((m_est > 0.5).mean())
-    r = {"antes": {"estrellas": e0.get("n"), "fwhm_px": e0.get("fwhm_px_mediana"), "area_estrellas_pct": _r(100 * area0, 2)},
+    # fondo local sin estrellas (media de la caja de 15 px sólo con los píxeles fuera de la máscara)
+    w_f = fuera.astype(np.float32)
+    fondo_loc = _debil._caja(L0 * w_f, 7) / np.maximum(_debil._caja(w_f, 7), 1e-3)
+    try:
+        picos = _debil.picos_estrellas(L0 - fondo_loc)
+    except Exception:
+        picos = (np.zeros(0, int), np.zeros(0, int))
+    objetivo_vis = _debil.VISIBLES_OBJETIVO[None]
+
+    def visibles(L):
+        v = _debil.visibles_pct(L - fondo_loc, *picos)
+        return _r(v, 1) if v is not None else None
+
+    r = {"antes": {"estrellas": e0.get("n"), "fwhm_px": e0.get("fwhm_px_mediana"), "area_estrellas_pct": _r(100 * area0, 2),
+                   "visibles_pct": visibles(L0)},
          "candidatos": [], "errores": []}
+    # Sobre la imagen entera la medida no es la de la capa de estrellas (sobre el disco brillante una estrella sube menos):
+    # si ya sale por debajo del 80 %, el límite es no perder más de 3 puntos.
+    v0 = r["antes"]["visibles_pct"]
+    limite_vis = objetivo_vis if v0 is None or v0 >= objetivo_vis else round(v0 - 3.0, 1)
+    if v0 is not None and v0 < objetivo_vis:
+        r["aviso_visibles"] = (f"Antes de reducir ya se ven sólo el {v0} % de las estrellas (objetivo 80–90 %): mejor no "
+                               "reducirlas; si faltan, recombina con un estirado de estrellas más fuerte.")
     trabajos = ([("contraccion", v) for v in (contraccion or ())] +
                 [("morfologica", v) for v in (morfologica or ())])
     if syqon:
@@ -5328,7 +5369,7 @@ def reducirEstrellasCandidatos(siril, syqon=(0.5, 1.0), contraccion=(1.5, 2.0), 
                 cambio = 100.0 * float(np.abs(L1[fuera] - L0[fuera]).mean()) / max(float(L0[fuera].mean()), 1e-9)
                 met = {"estrellas": e1.get("n"), "fwhm_px": e1.get("fwhm_px_mediana"),
                        "brillo_estrellas_pct": _r(100.0 * float((L1 * m_est).sum()) / max(float((L0 * m_est).sum()), 1e-9), 1),
-                       "objeto_cambio_pct": _r(cambio, 2)}
+                       "objeto_cambio_pct": _r(cambio, 2), "visibles_pct": visibles(L1)}
                 if e0.get("fwhm_px_mediana") and e1.get("fwhm_px_mediana"):
                     met["fwhm_cambio_pct"] = _r(100.0 * (e1["fwhm_px_mediana"] / e0["fwhm_px_mediana"] - 1), 1)
                 fal = []
@@ -5338,8 +5379,11 @@ def reducirEstrellasCandidatos(siril, syqon=(0.5, 1.0), contraccion=(1.5, 2.0), 
                     fal.append(f"se pierden estrellas: {e1['n']} de {e0['n']} (las débiles desaparecen)")
                 if met.get("fwhm_cambio_pct") is not None and met["fwhm_cambio_pct"] >= 0:
                     fal.append(f"no baja la FWHM ({met['fwhm_cambio_pct']} %)")
+                if met["visibles_pct"] is not None and met["visibles_pct"] < limite_vis:
+                    fal.append(f"deja visibles el {met['visibles_pct']} % de las estrellas (< {_r(limite_vis, 1):g} %): "
+                               "faltarían estrellas")
                 cid = _guardar_candidato(grupo, n, res, {"nombre": nombre, "comando": texto, "huella_base": huella,
-                                                         "metricas": met})
+                                                         "metricas": met, "limite_visibles": limite_vis})
                 r["candidatos"].append({"id": cid, "metodo": nombre, "comando": texto, "metricas": met, "no_cumple": fal,
                                         "segundos": _r(time.perf_counter() - t0, 1)})
             except Exception as e:
@@ -5353,12 +5397,17 @@ def reducirEstrellasCandidatos(siril, syqon=(0.5, 1.0), contraccion=(1.5, 2.0), 
         mejor = min(ok, key=lambda c: c["metricas"]["fwhm_cambio_pct"])
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: FWHM {r['antes']['fwhm_px']} → {mejor['metricas']['fwhm_px']} px "
-                       f"({mejor['metricas']['fwhm_cambio_pct']} %), objeto fuera de estrellas {mejor['metricas']['objeto_cambio_pct']} %.")
+                       f"({mejor['metricas']['fwhm_cambio_pct']} %), objeto fuera de estrellas {mejor['metricas']['objeto_cambio_pct']} %, "
+                       f"visibles {r['antes']['visibles_pct']} → {mejor['metricas']['visibles_pct']} % (objetivo 80–90 %).")
     else:
         r["recomendado"] = None
         r["motivo"] = "Ninguno cumple o no se pudo medir la FWHM: deja las estrellas como están o baja el factor al recombinar."
+        if any(any("visibles" in f for f in c["no_cumple"]) for c in r["candidatos"]):
+            r["motivo"] += (f" Reducir deja menos del {_r(limite_vis, 1):g} % de las estrellas visibles (antes "
+                            f"{r['antes']['visibles_pct']} %): si parecen gordas, recombina con otro estirado en vez de reducir.")
     r["leyenda"] = ("fwhm_px: mediana de Siril (menos = estrellas más pequeñas). brillo_estrellas_pct: brillo que queda "
                     "dentro de la máscara de estrellas. objeto_cambio_pct: cambio medio fuera de las estrellas (debe ser ~0). "
+                    "visibles_pct: de las estrellas detectadas, las que suben 0,10 sobre su fondo local (objetivo 80–90 %). "
                     "La imagen NO ha cambiado: aplicarCandidato(id).")
     _asegurar_restaurado(siril, crudo, huella, r)
     _galeria(r, info, p, "diferencia")
@@ -5714,10 +5763,12 @@ def brazosDebilesCandidatos(siril, niveles=None, ruido_max=1.10):
     ruido = _polvo.ruido_px(L, cie) if cie.any() else None
     if ruido is None:
         ruido = float(z["ruido"])
+    banda = _debil.banda_debil(L, cielo, ruido, cie, z.get("obj_px"))
     huella = _huella(crudo)
     grupo = "debil"
     _limpiar_grupo(grupo)
-    r = {"antes": {"cielo": _r(cielo, 4), "ruido": _r(ruido, 5)}, "candidatos": [], "errores": []}
+    r = {"antes": {"cielo": _r(cielo, 4), "ruido": _r(ruido, 5), "banda": {k: _r(v, 4) for k, v in banda.items()}},
+         "candidatos": [], "errores": []}
     tabla = dict(_debil.DEBIL_NIVELES)
     if niveles:
         tabla = {k: tabla[k] for k in niveles if k in tabla} or tabla
@@ -5725,8 +5776,8 @@ def brazosDebilesCandidatos(siril, niveles=None, ruido_max=1.10):
         nombre = f"Brazos débiles {k} (fuerza {v['fuerza']:g}, local {v['local']:g})"
         t0 = time.perf_counter()
         try:
-            q = _debil.realce_debil(p, cielo, ruido, **v)
-            m = {a: _r(b, 4) for a, b in _debil.medir_debil(p, q, cielo, ruido).items()}
+            q = _debil.realce_debil(p, cielo, ruido, banda=banda, **v)
+            m = {a: _r(b, 4) for a, b in _debil.medir_debil(p, q, cielo, ruido, banda).items()}
             fal = _debil.no_cumple_debil(m, ruido_max)
             x = q if info["top_down"] else q[:, ::-1, :]
             res = _a_siril(x if x.shape[0] > 1 else x[0], crudo.dtype).reshape(crudo.shape)
@@ -5751,7 +5802,8 @@ def brazosDebilesCandidatos(siril, niveles=None, ruido_max=1.10):
     else:
         r["recomendado"] = None
         r["motivo"] = "Ninguno cumple (ver no_cumple): no aplicar."
-    r["leyenda"] = ("senal_debil_ganada_pct: mediana sobre el cielo en la banda débil (cielo + 10 σ hasta ~8 % del rango), "
+    r["leyenda"] = ("senal_debil_ganada_pct: mediana sobre el cielo en la banda débil (de cielo + ini a cielo + fin y "
+                    "decae con x0; límites de esta imagen: ruido del cielo suavizado y p10 del objeto), "
                     "después/antes − 1. contraste_debil_ganado_pct: p10–p90 del detalle de escala media en esa banda. "
                     "ruido_cielo_rel ≤ 1,10; cielo_cambio y brillante_cambio (p99,5) cerca de 0. La imagen NO ha "
                     "cambiado: aplicarCandidato(id).")
@@ -6257,6 +6309,17 @@ def _despues_exportar(r, k):
 
 def _despues_aplicar(r, k):
     cid = str(k.get("id", ""))
+    if cid.startswith("reducir_estrellas") and isinstance(r, dict):
+        try:
+            datos = json.loads((TRABAJO / f"{cid}.json").read_text(encoding="utf-8"))
+            vis = (datos.get("metricas") or {}).get("visibles_pct")
+            lim = datos.get("limite_visibles", _debil.VISIBLES_OBJETIVO[None])
+        except Exception:
+            vis = lim = None
+        if vis is not None and lim is not None and vis < lim:
+            r["aviso_estrellas"] = (f"Este candidato deja visibles sólo el {vis} % de las estrellas (objetivo 80–90 %, "
+                                    "regla de Rafael): faltarán estrellas en el final. Dilo en el informe, o deshaz y "
+                                    "elige otro.")
     if cid.startswith("fondo"):
         _ENTREGA["fondo_pendiente"] = False
     elif cid.startswith("estrellas"):

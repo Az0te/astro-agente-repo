@@ -33,7 +33,7 @@ La capa de estrellas (original − starless) lleva PSF, halos, aigrettes y resid
 - Contenerlas atenuando el brillo (por encima de 0,02, × 0,65), nunca con erosión ni transformaciones morfológicas (anillos).
 - Comprimir las luces por encima de 0,80 hasta 0,97 (núcleos neutros, sin recorte brusco).
 
-**Reducir estrellas gordas** (sin erosión). Si las estrellas quedan grandes frente al objeto, reducirlas con la starless del mismo estirado, no con erosión ni transformaciones morfológicas (dejan formas de diamante y anillos negros). Fórmula (astroimagetw), con `~x = 1 − x` y `mtf(k, x)` una transformación de medios tonos que oscurece las dos imágenes por igual:
+**Reducir estrellas gordas** (sin erosión). Nunca por debajo del 80 % de estrellas visibles: `reducirEstrellasCandidatos` mide `visibles_pct` y no recomienda las que bajan de ahí (M31, 17 dic 2026: la erosión al 50 % las dejó del 83 al 68 %); si no queda ninguna, no reducir. Si las estrellas quedan grandes frente al objeto, reducirlas con la starless del mismo estirado, no con erosión ni transformaciones morfológicas (dejan formas de diamante y anillos negros). Fórmula (astroimagetw), con `~x = 1 − x` y `mtf(k, x)` una transformación de medios tonos que oscurece las dos imágenes por igual:
 
 `reducida = ~( ( ~mtf(k, original) / ~mtf(k, starless) ) · ~starless )`
 
