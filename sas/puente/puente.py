@@ -124,6 +124,31 @@ def _normalizar_enum(v):
     return v
 
 
+# Nombres que los modelos usan por otros (sólo si la herramienta no tiene el suyo propio con ese nombre).
+SINONIMOS = {"ruta": "fichero", "archivo": "fichero", "path": "fichero", "file": "fichero", "salida": "fichero"}
+
+
+def _a_numero(v, defecto):
+    """«0.15» → 0.15 cuando el parámetro es numérico (Sonnet, M31 17 dic 2026: estirarEstrellas(p90_objetivo="0.15")
+    falló con «unsupported operand type(s) for -: 'float' and 'str'»). También dentro de listas."""
+    def num(x):
+        if isinstance(x, str):
+            try:
+                f = float(x.strip().replace(",", "."))
+            except ValueError:
+                return x
+            return int(f) if isinstance(defecto, int) and not isinstance(defecto, bool) and f.is_integer() else f
+        return x
+    if isinstance(defecto, bool) or defecto is None:
+        return v
+    if isinstance(defecto, (int, float)):
+        return num(v)
+    if isinstance(defecto, (list, tuple)) and defecto and all(isinstance(x, (int, float)) and not isinstance(x, bool)
+                                                              for x in defecto):
+        return [num(x) for x in v] if isinstance(v, (list, tuple)) else num(v)
+    return v
+
+
 def _filtrar_args(fn, args):
     """Parámetros desconocidos: error con sugerencia si parecen una errata; si no, se ignoran con aviso."""
     import difflib
@@ -138,8 +163,10 @@ def _filtrar_args(fn, args):
             k2 = _normalizar_enum(k)
             if k2 in validos and k2 not in (args or {}):
                 k = k2
+        if k not in validos and SINONIMOS.get(k) in validos and SINONIMOS[k] not in (args or {}):
+            k = SINONIMOS[k]       # «ruta» por «fichero» (Sonnet, M31 17 dic 2026: guardarImagen sin fichero)
         if k in validos:
-            buenos[k] = _normalizar_enum(v) if k in ENUMS else v
+            buenos[k] = _normalizar_enum(v) if k in ENUMS else _a_numero(v, sig.parameters[k].default)
             continue
         parecido = difflib.get_close_matches(k, validos, n=1, cutoff=0.8)
         if parecido:

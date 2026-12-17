@@ -176,6 +176,15 @@ def nucleoCandidatos(siril, fuerzas=(0.25, 0.4, 0.55), desde=None, radio=None, t
         r["motivo"] = (f"{mejor['metodo']}: {mot} ({m0.get('coma_quemada_pct')} → {mejor['medidas'].get('coma_quemada_pct')} % "
                        f"a ≥ 0,98), brillo {m0['brillo_bulbo']} → {mejor['medidas']['brillo_bulbo']}.")
         ok = []
+    # M31 con Qwen4 (17 dic 2026): sin meseta (0 px, núcleo sin quemar) la nota por estructura eligió WaveScale HDR 2,5
+    # (+96 % de «estructura») y dejó un óvalo rojo con borde duro en el núcleo. Sin nada quemado no se recomienda nada.
+    if ok and (m0["meseta_radio_px"] or 0) <= 2:
+        suave = max(ok, key=lambda x: x["medidas"]["brillo_bulbo"] or 0)
+        r["recomendado"] = None
+        r["motivo"] = (f"El núcleo no está quemado (meseta {m0['meseta_radio_px']} px): no hace falta comprimirlo; deja el "
+                       f"núcleo como está. Si aun así quieres más detalle en el bulbo, el más suave es {suave['id']} "
+                       f"({suave['metodo']}); mira la previa a 1:1 por si deja un borde o un anillo.")
+        ok = []
     if ok:
         # más estructura, menos meseta, y penaliza apagar el bulbo (×0,75 dejaba un bulbo gris y plano, M31)
         def nota(x):
@@ -186,7 +195,7 @@ def nucleoCandidatos(siril, fuerzas=(0.25, 0.4, 0.55), desde=None, radio=None, t
         mm = mejor["medidas"]
         r["motivo"] = (f"{mejor['metodo']}: meseta {m0['meseta_radio_px']} → {mm['meseta_radio_px']} px, estructura del bulbo "
                        f"+{mejor['estructura_ganada_pct']} %, brillo {m0['brillo_bulbo']} → {mm['brillo_bulbo']}, sin anillos nuevos.")
-    elif not r.get("recomendado"):
+    elif not r.get("recomendado") and not str(r.get("motivo", "")).startswith("El núcleo no está quemado"):
         r["recomendado"] = None
         r["motivo"] = "Ninguno cumple (ver no_cumple): deja el núcleo como está o prueba otro umbral (desde) o radio."
     r["leyenda"] = ("meseta_radio_px: radio equivalente de lo que pasa de 0,95 en el bulbo (menos = menos quemado). "

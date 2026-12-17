@@ -779,6 +779,11 @@ def _olvidar_imagenes(mensajes, guardar=2):
         m["content"] = m["content"][0]["text"].replace("Previas que ha devuelto", "(Ya viste las previas de") + ")"
 
 
+
+# Llamadas que se repiten con los mismos argumentos y cada vez hacen algo (17 dic 2026, M31: «deshacer» tres veces
+# para volver tres pasos atrás quedó bloqueado; «estado» de un trabajo largo se consulta varias veces seguidas).
+REPES_MAX = {"deshacer": 8, "rehacer": 8, "estado": 30}
+
 class MotorLocal:
     """Ollama con herramientas: el bucle de llamadas lo hace este script, contra el puente. Con 'api' (una entrada de
     APIS), lo mismo contra una API compatible con OpenAI (Gemini, OpenRouter con clave; Strata local sin ella)."""
@@ -1019,10 +1024,17 @@ class MotorLocal:
                 try:
                     # Freno (20 nov 2026, SASpro con RDNA-FAST: 203 resolverAstrometria fallidos cambiando la escala): tras
                     # el aviso, una herramienta que sigue fallando ya no se ejecuta.
-                    if self.repes >= 3:
+                    if self.repes >= REPES_MAX.get(nombre, 3):
                         raise RuntimeError(f"{nombre} no se ejecuta: es la {self.repes}.ª llamada seguida con exactamente "
                                            "los mismos argumentos y daría el mismo resultado. Aplica el recomendado "
                                            "(aplicarCandidato), cambia las opciones o pasa al paso siguiente.")
+                    if nombre == "guardarImagen" and isinstance(args, dict) and re.search(
+                            r"(?i)final.*\.(tiff?|jpe?g|png)$", str(args.get("fichero", ""))):
+                        # M31 (17 dic 2026): Qwen3.8 y Qwen4, con exportarFinal rechazando el cielo o los negros, guardaron
+                        # «M31_final.tif/.jpg» con guardarImagen y dieron la tarea por terminada sin pasar los controles.
+                        raise RuntimeError("guardarImagen no entrega el final: la entrega es exportarFinal, que controla cielo, "
+                                           "negros y estrellas. Corrige lo que te diga exportarFinal (deshacer, fondoCandidatos…) "
+                                           "y vuelve a exportar; si no puedes, explica el bloqueo al usuario.")
                     if self.fallos.get(nombre, 0) >= MAX_FALLOS_HERRAMIENTA + 2:
                         raise RuntimeError(f"{nombre} no se ejecuta: ha fallado {self.fallos[nombre]} veces seguidas en esta "
                                            "tarea. Sigue con el paso siguiente sin ella o explica el bloqueo.")
@@ -1070,7 +1082,7 @@ class MotorLocal:
                     exportado = exportado or res.get("estado") == "ok"
                 contenido = (f"[duración: {time.time() - t1:.1f} s]\n" + txt[:MAX_RESULTADO]
                              + ("…" if len(txt) > MAX_RESULTADO else ""))
-                if self.repes == 2:
+                if self.repes == 2 and nombre not in REPES_MAX:
                     contenido += (f"\nAVISO: es la 2.ª llamada seguida a {nombre} con los mismos argumentos: el resultado es "
                                   "el mismo. Aplica el recomendado (aplicarCandidato) o cambia las opciones; una 3.ª igual no "
                                   "se ejecutará.")

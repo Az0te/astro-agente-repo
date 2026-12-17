@@ -315,6 +315,43 @@ def _cielo_por_canal(p, celdas):
     return r
 
 
+def _dominante_zonas(p, S=64, fraccion=0.4):
+    """Color del cielo por zonas (3×3): en cada zona, las celdas de cielo (el 40 % más oscuro de la imagen) por canal, y
+    (máx − mín) / media en %. La dominante de siempre mira sólo el 10 % más oscuro y no ve un cielo neutro en los huecos
+    y teñido en el resto (M31, 17 dic 2026: Sonnet B/G 1,15–1,27 y Opus R/G 1,8 en las esquinas con dominante 0)."""
+    if p.shape[0] != 3:
+        return None
+    L = _lum(p)
+    m = _celdas(L, S)
+    ys, xs = np.nonzero(m > 1e-6)
+    if ys.size < 9:
+        return None
+    vals = m[ys, xs]
+    sel = vals <= np.percentile(vals, 100 * fraccion)
+    ys, xs = ys[sel], xs[sel]
+    H, W = m.shape
+    nomY, nomX = ["arriba", "centro", "abajo"], ["izquierda", "centro", "derecha"]
+    zonas = []
+    for zy in range(3):
+        for zx in range(3):
+            k = (ys * 3 // H == zy) & (xs * 3 // W == zx)
+            if k.sum() < 3:
+                continue
+            c = [float(np.median(np.concatenate([p[ch, y * S:(y + 1) * S:2, x * S:(x + 1) * S:2].ravel()
+                                                 for y, x in zip(ys[k], xs[k]) ]))) for ch in range(3)]
+            med = sum(c) / 3
+            if med <= 1e-6:
+                continue
+            zonas.append({"zona": f"{nomY[zy]}-{nomX[zx]}" if (zy, zx) != (1, 1) else "centro",
+                          "RGB": [_r(v, 4) for v in c], "dominante_pct": _r(100 * (max(c) - min(c)) / med, 1),
+                          "canal_alto": "RGB"[int(np.argmax(c))]})
+    if not zonas:
+        return None
+    peor = max(zonas, key=lambda z: z["dominante_pct"])
+    return {"max_pct": peor["dominante_pct"], "zona": peor["zona"], "canal_alto": peor["canal_alto"],
+            "zonas": sorted(zonas, key=lambda z: -z["dominante_pct"])[:3]}
+
+
 def _sin_privado(d):
     return {k: v for k, v in d.items() if not k.startswith("_")}
 
@@ -1389,8 +1426,11 @@ def gradienteCandidatos(siril, polinomio=(1, 2), rbf=(0.5,), usar_graxpert=True,
     def pborde(x): v = x["metricas"].get("peor_borde_sigma"); return v if v is not None else 0.0
     aviso_bordes = ""
     if mejor and seguros and pborde(mejor) >= 1.0:
+        # Borde muy marcado (≥ 3 σ): vale cualquier otro seguro (se lleva ≤ el tope del objeto). M31 con Qwen3.8 (17
+        # dic 2026): el elegido dejaba el borde de abajo a 14,3 σ y el ABE 2 (6,4 σ, 1,3 % del objeto) quedaba fuera por +0,5.
+        tol_eat = 0.5 if pborde(mejor) < 3.0 else 100.0
         alt = [x for x in seguros if resid(x) <= resid(mejor) + (0.15 if extenso else 0.05)
-               and eat(x) <= eat(mejor) + 0.5 and pborde(x) <= 0.75 * pborde(mejor)]
+               and eat(x) <= eat(mejor) + tol_eat and pborde(x) <= 0.75 * pborde(mejor)]
         if alt:
             antes, mejor = mejor, min(alt, key=pborde)
             aviso_bordes = (f" Elegido en vez de {antes['metodo']}, que dejaba un borde a {pborde(antes):g} σ del centro "
@@ -2899,6 +2939,9 @@ def _dominante_aditiva(p, celdas_px=None, S=64):
     return _r(tinte, 2), _r(propio, 1), int(len(ys))
 
 
+DOMINANTE_ZONAS_MAX = 12.0   # % entre canales en el cielo por zonas, galaxias (M31 SAS v1 aprobada: 7,9)
+
+
 def estirarCandidatos(siril, tipo=None, cielo=None, ruido_max=None,
                       metodos=("ghs_suave", "ghs_medio", "ghs", "ghs_debil", "ghs_canal", "asinh", "escalas", "autostretch",
                                "autoghs", "hiperbolico", "hiperbolico_rodilla"),
@@ -2915,6 +2958,7 @@ def estirarCandidatos(siril, tipo=None, cielo=None, ruido_max=None,
         raise RuntimeError("La imagen ya parece estirada (mediana > 0,05): el estirado parte de la starless lineal.")
     if not forzar:
         _exigir_ruido_lineal("reducirRuidoCandidatos")
+    galaxia = str(tipo or "").lower().startswith("galax")
     crudo = crudo_original
     bps_lineal = None
     neutro = None
@@ -3015,6 +3059,8 @@ def estirarCandidatos(siril, tipo=None, cielo=None, ruido_max=None,
                                         "senal_debil": _r(senal_debil, 4), "mediana_senal": med_sen,
                                         "dominante_cielo_pct": _r(dom, 1), "tinte_cielo_pct": tinte,
                                         "color_propio_fondo_pct": propio,
+                                        "dominante_zonas": (_dominante_zonas(pp[:, ::2, ::2])
+                                                            if galaxia and info["canales"] == 3 else None),
                                         "nucleo": _sat_nucleo(pp) if info["canales"] == 3 else None,
                                         "objeto_rg": _rg_sobre_cielo(pp, m_obj, m_cielo) if m_obj is not None else None,
                                         "no_cumple": fal, "detalle": detalle,
@@ -3053,6 +3099,15 @@ def estirarCandidatos(siril, tipo=None, cielo=None, ruido_max=None,
                            f"en {canal['objeto_rg']} (el estirado en luminancia conserva las proporciones lineales y la "
                            "nebulosa sale roja; PixInsight y SASpro estiran cada canal con la misma curva).")
             mejor = canal
+    if mejor and (mejor.get("dominante_zonas") or {}).get("max_pct", 0) > DOMINANTE_ZONAS_MAX:
+        # M31 (17 dic 2026, SASpro): cielo lineal neutro en las celdas más oscuras pero con restos de color de 1e-5 por
+        # zonas; el estirado al fallo los multiplica (Sonnet violeta 22 %, Opus naranja 67 %). Ningún estirado lo arregla.
+        z = mejor["dominante_zonas"]
+        r["aviso_color_cielo"] = (
+            f"Estirado, el cielo sale teñido por zonas: {z['max_pct']} % entre canales ({z['zona']}, {z['canal_alto']} "
+            f"alto); en una galaxia el cielo debe quedar neutro (< {DOMINANTE_ZONAS_MAX:g} %). Viene de la lineal: no "
+            "estires todavía; vuelve a gradienteCandidatos y aplica el de crominancia (o neutraliza el cielo por zonas), "
+            "y repite estirarCandidatos.")
     if mejor:
         r["recomendado"] = mejor["id"]
         r["motivo"] = (f"{mejor['metodo']}: señal débil del objeto {mejor.get('senal_debil')} sobre el cielo, separa "
@@ -4073,6 +4128,7 @@ def fondoCandidatos(siril, cielos=None, ceros_max=5.0, tipo=None, tinte_max=3.0,
         tope_bp = [float(np.percentile(p[k, ::2, ::2], float(recorte_canal_max))) * 0.999 for k in range(p.shape[0])]
         r["recorte_canal_max_pct"] = recorte_canal_max
     ceros_canal0 = [100.0 * float((p[k] <= 0).mean()) for k in range(p.shape[0])]
+    negros0 = _negros_interior(p[:, ::2, ::2])
     variantes = []
     for t in sorted(cielos or [], reverse=True):
         variantes += [(float(t), False), (float(t), True)] + ([(float(t), "rango")] if rango else [])                      + ([(float(t), "pie")] if tope_bp is not None else [])
@@ -4115,6 +4171,11 @@ def fondoCandidatos(siril, cielos=None, ceros_max=5.0, tipo=None, tinte_max=3.0,
             m["ceros_canal_nuevos_pct"] = [_r(100.0 * float((q[k] <= 0).mean()) - ceros_canal0[k], 4) for k in range(q.shape[0])]
             if recorte_canal_max is not None and max(m["ceros_canal_nuevos_pct"]) > 1.5 * float(recorte_canal_max):
                 fal.append(f"recorta a 0 en un canal un {max(m['ceros_canal_nuevos_pct'])} % (máx {recorte_canal_max} % por canal)")
+            # M31 con Qwen4 (17 dic 2026, SASpro): «cielo a 0,015 + rango» dejaba 1,1–1,5 % de píxeles a 0 por canal; aquí
+            # cumplía (máx 5 % de ceros nuevos) y exportarFinal lo rechazaba (máx 0,3 % por canal): atasco.
+            m["negros_interior_pct"] = [_r(v, 3) for v in _negros_interior(q[:, ::2, ::2])]
+            if max(m["negros_interior_pct"]) > max(NEGROS_MAX_PCT, max(negros0) + 0.05):
+                fal.append(f"negros a 0 por canal {m['negros_interior_pct']} % (exportarFinal admite {NEGROS_MAX_PCT:g} %)")
             senal1 = m["objeto_mediana"] - m["cielo"]
             m["senal_sobre_cielo"] = _r(senal1, 4)
             if senal0 > 0.01 and senal1 < 0.85 * senal0:
@@ -5274,8 +5335,8 @@ def exportarFinal(siril, carpeta, nombre=None, calidad=95, forzar=False, tipo=No
             raise RuntimeError(
                 f"Negros recortados: {', '.join(f'{c} {v:.2f} %' for c, v in zip('RGB', negros))} de píxeles a 0 (máx. "
                 f"{NEGROS_MAX_PCT:g} %; cielo {cielo:.3f}). Se pierde el halo exterior y el polvo débil (M31, 7 dic 2026). "
-                "Sube el punto negro: fondoCandidatos con un cielo más alto (0,035–0,05) o deshaz hasta antes del último "
-                "oscurecimiento y estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
+                "Los píxeles a 0 no se recuperan subiendo el cielo: deshaz (deshacer, una vez por paso) hasta antes del "
+                "último oscurecimiento (fondo, curva o contraste) y repite fondoCandidatos, o estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
     dest = H._ruta(carpeta, "carpeta")
     base = str(nombre or Path(info["fichero"] or "imagen").stem)
     if not re.fullmatch(r"[\w .\-]+", base) or base.strip(". ") == "":

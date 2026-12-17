@@ -108,6 +108,18 @@ def _doc(ctx, vista=None):
     return d
 
 
+def _vista_obligatoria(ctx, vista, nombre):
+    """Con varias vistas abiertas, guardar o exportar exige 'vista'. M31 con Qwen4 (17 dic 2026): guardarImagen sin vista
+    guardó la capa de ESTRELLAS (la activa) como v7_fondo, v8_nucleo, v9_contraste y v10_saturada; luego abrió esas
+    versiones para seguir y estiró la capa de estrellas."""
+    if vista:
+        return
+    abiertas = _docs(ctx)
+    if len(abiertas) > 1:
+        raise RuntimeError(f"{nombre}: hay {len(abiertas)} vistas abiertas ({', '.join(_nombre(x) for x in abiertas)}): "
+                           "indica 'vista' con la que quieres guardar (la activa puede ser otra, p. ej. la de estrellas).")
+
+
 def _docs(ctx):
     dm = getattr(ctx.app, "doc_manager", None)
     if dm is not None and hasattr(dm, "all_documents"):
@@ -574,6 +586,7 @@ def previa(ctx, vista=None, lado=1600, rect=None, enlazado=None, fichero=None, c
         q = M.autoestirar(q, enlazado=bool(enlazado))
     PREVIAS.mkdir(parents=True, exist_ok=True)
     ruta = _ruta(fichero) if fichero else PREVIAS / (f"{base}_{x0}_{y0}.jpg" if rect else f"{base}.jpg")
+    ruta.parent.mkdir(parents=True, exist_ok=True)   # carpeta nueva del modelo (M31, 17 dic 2026: FileNotFoundError)
     _jpg(q, ruta, lado=lado)
     hq, wq = int(q.shape[1]), int(q.shape[2])
     if max(hq, wq) > int(lado):
@@ -795,6 +808,7 @@ def _meta_cometa_junto(p, m, fp0=None):
 def guardarImagen(ctx, fichero, vista=None, sobrescribir=False, bits=None):
     """Guarda una vista (formato por la extensión: .fits, .xisf, .tif, .png, .jpg). No sobrescribe salvo
     sobrescribir: true. bits: '16-bit', '32-bit floating point'… (por defecto 32 bits flotante en FITS/XISF/TIFF)."""
+    _vista_obligatoria(ctx, vista, "guardarImagen")
     d = _doc(ctx, vista)
     p = _ruta(fichero)
     fmt = _FORMATOS.get(p.suffix.lower())
@@ -1076,8 +1090,8 @@ NEGROS_MAX_PCT = 0.3
 def _mensaje_negros(negros, cielo):
     return (f"Negros recortados: {', '.join(f'{c} {v:.2f} %' for c, v in zip('RGB', negros))} de píxeles a 0 (máx. "
             f"{NEGROS_MAX_PCT:g} %; cielo {cielo:.3f}). Se pierde el halo exterior y el polvo débil (M31, 7 dic 2026). Sube el "
-            "punto negro: fondoCandidatos con un cielo más alto (0,035–0,05) o deshaz hasta antes del último oscurecimiento y "
-            "estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
+            "los píxeles a 0 no se recuperan subiendo el cielo: deshaz (deshacer, una vez por paso) hasta antes del último "
+            "oscurecimiento (fondo, curva o contraste) y repite fondoCandidatos, o estira menos fuerte. forzar: true sólo si el usuario pide expresamente ese fondo.")
 
 
 def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo=None):
@@ -1085,6 +1099,7 @@ def exportarFinal(ctx, carpeta=None, nombre=None, vista=None, forzar=False, tipo
     0,01 y 0,10 (fondo ajustado) salvo forzar; con un cometa, entre 0,01 y 0,13 (objetivo ~0,10, Rafael 28-nov). Con un
     cometa (tipo 'cometa' o trayectoria en la vista) controla además cielo gris (> 0,13), recorte a 0 por canal y coma
     quemada."""
+    _vista_obligatoria(ctx, vista, "exportarFinal")
     d = _doc(ctx, vista)
     _sub = _p(d.image)[:, ::8, ::8]
     # mediana < 0,05 sola no basta: un final con el cielo en 0,02–0,03 (lo que pide fondoCandidatos) tiene la mediana en
@@ -2565,8 +2580,14 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         if len(cp) == 3:
             r["dominante_cielo"] = _r(max(cp) - min(cp), 4)
         r["mediana_senal"] = _mediana_senal(M.lum(q), float(m["cielo"]), float(m["ruido"]))
+        if galaxia and len(cp) == 3:
+            z = M.dominante_zonas(q[:, ::2, ::2])
+            if z:
+                r["dominante_zonas_pct"] = z["max_pct"]
+                r["_zona_color"] = f"{z['zona']}, {z['canal_alto']} alto"
         return r
 
+    galaxia = str(tipo or "").lower().startswith("galax")
     r = _comparar(ctx, d, "estirado", lista, medir)
     buenos = []
     for x in r["candidatos"]:
@@ -2612,12 +2633,24 @@ def estirarCandidatos(ctx, vista=None, medianas=(0.15, 0.2), ghs=True, propio=Tr
         m = mejor["metricas"]
         r["motivo"] = (f"{mejor['metodo']}: cielo {m['cielo']}, ruido relativo {m['ruido_rel']}, "
                        f"{m['cero_pct']} % a negro, {m['alto_pct']} % por encima de 0,95.")
+        dz = m.get("dominante_zonas_pct")
+        if dz is not None and dz > DOMINANTE_ZONAS_MAX:
+            # M31 (17 dic 2026): cielo lineal neutro en las celdas más oscuras pero con restos de color de 1e-5 por zonas;
+            # el estirado al fallo los multiplica (Sonnet violeta 22 %, Opus naranja 67 %). Ningún estirado lo arregla.
+            r["aviso_color_cielo"] = (
+                f"Estirado, el cielo sale teñido por zonas: {dz} % entre canales ({m.get('_zona_color')}); en una galaxia "
+                f"el cielo debe quedar neutro (< {DOMINANTE_ZONAS_MAX:g} %). Viene de la lineal: no estires todavía; vuelve "
+                "a gradienteCandidatos (con diagnostico) y aplica «Polinomio fuera del halo + crominancia» (o su cadena "
+                "con el cielo con máscara), y repite estirarCandidatos.")
+    for x in r["candidatos"]:
+        x["metricas"].pop("_zona_color", None)
     r["leyenda"] = ("cielo: nivel del fondo (la ficha pide ~0,08–0,15). ruido_rel: ruido / cielo. cero_pct y alto_pct: "
                     "recortes. dominante_cielo: diferencia entre canales en el cielo. La vista NO ha cambiado.")
     r["color_calibrado"] = calibrado
     return _galeria(r, p)
 
 
+DOMINANTE_ZONAS_MAX = 12.0   # % entre canales en el cielo por zonas, galaxias (M31 SAS v1 aprobada: 7,9; Sonnet 22–44)
 RESIDUAL_MAX = 2.0     # residual_estructura: ~1–2 solo ruido (como en PixInsight)
 SNR_DEBIL = 8.0        # SNR del objeto por debajo: capa débil (OIII/SII/Hβ de IC 1396: 2,7–4,6; Hα 39)
 
@@ -2880,6 +2913,15 @@ def nucleoCandidatos(ctx, vista=None, fuerzas=(0.25, 0.4, 0.55), hdr=(1.5, 2.5),
                        f"{mejor['metricas'].get('coma_quemada_pct')} % a ≥ 0,98), brillo {m0['brillo_bulbo']} → "
                        f"{mejor['metricas']['brillo_bulbo']}.")
         ok = []
+    # M31 con Qwen4 (17 dic 2026): sin meseta (0 px, núcleo sin quemar) la nota por estructura eligió WaveScale HDR 2,5
+    # (+96 % de «estructura») y dejó un óvalo rojo con borde duro en el núcleo. Sin nada quemado no se recomienda nada.
+    if ok and (m0["meseta_radio_px"] or 0) <= 2:
+        suave = max(ok, key=lambda x: x["metricas"]["brillo_bulbo"] or 0)
+        r["recomendado"] = None
+        r["motivo"] = (f"El núcleo no está quemado (meseta {m0['meseta_radio_px']} px): no hace falta comprimirlo; deja el "
+                       f"núcleo como está. Si aun así quieres más detalle en el bulbo, el más suave es {suave['id']} "
+                       f"({suave['metodo']}); mira la previa a 1:1 por si deja un borde o un anillo.")
+        ok = []
     if ok:
         # La más suave que deja la meseta en su mínimo (M31 en SASpro, 13 nov 2026: las tres llegaban a 0 px y la
         # puntuación por estructura elegía ×0,55, con el bulbo gris y plano). Si ninguna la quita, como en Siril.
@@ -2897,7 +2939,7 @@ def nucleoCandidatos(ctx, vista=None, fuerzas=(0.25, 0.4, 0.55), hdr=(1.5, 2.5),
         r["motivo"] = (f"{mejor['metodo']}: meseta {m0['meseta_radio_px']} → {mm['meseta_radio_px']} px, estructura del "
                        f"bulbo {mejor['estructura_ganada_pct']:+} %, brillo {m0['brillo_bulbo']} → {mm['brillo_bulbo']}, "
                        "sin anillos nuevos.")
-    elif not r.get("recomendado"):
+    elif not r.get("recomendado") and not r.get("motivo", "").startswith("El núcleo no está quemado"):
         r["motivo"] = "Ninguno cumple (ver no_cumple): deja el núcleo como está o prueba otro umbral (desde) o radio."
     cy, cx = n["centro"]
     r.update(antes=m0, centro_px=[int(cx), int(cy)], umbral=_r(n["u"], 3), radio_base_px=n["r_b"])
@@ -3753,6 +3795,7 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
     if recorte_canal_max is not None:
         tope_bp = [float(np.percentile(p[k, ::2, ::2], float(recorte_canal_max))) * 0.999 for k in range(p.shape[0])]
     ceros_canal0 = [100.0 * float((p[k] <= 0).mean()) for k in range(p.shape[0])]
+    negros0 = M.negros_interior(p[:, ::2, ::2])
 
     def rg(q):                                   # color del objeto: R/G mediano en la zona del objeto
         return float(np.median(q[0][obj_px])) / max(float(np.median(q[1][obj_px])), 1e-6) if q.shape[0] == 3 else 1.0
@@ -3782,6 +3825,7 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
                 "ruido_rel": _r(float(c["ruido"]) / max(r0, 1e-9), 3), "objeto_rg_x": _r(rg(q) / max(rg0, 1e-6), 3),
                 "objeto_rg_sobre_cielo_x": _r(rg_sobre(q, rgb) / max(rgs0, 1e-6), 3) if rgs0 > 0 else None,
                 "ceros_canal_nuevos_pct": [_r(100.0 * float((q[k] <= 0).mean()) - ceros_canal0[k], 4) for k in range(q.shape[0])],
+                "negros_interior_pct": [_r(v, 3) for v in M.negros_interior(q[:, ::2, ::2])],
                 **M.recortes(q)}
 
     lista = []
@@ -3820,6 +3864,10 @@ def fondoCandidatos(ctx, vista=None, cielos=None, ceros_max=5.0, tinte_max=3.0, 
         m["ceros_nuevos_pct"] = _r(m["ceros_pct"] - rec0["ceros_pct"], 3)
         x["no_cumple"] = ([f"recorta a 0 un {m['ceros_nuevos_pct']} % más (máx {ceros_max} %)"]
                           if m["ceros_nuevos_pct"] > ceros_max else [])
+        # M31 con Qwen4 (17 dic 2026): «cielo a 0,015 + rango» dejaba 1,1–1,5 % de píxeles a 0 por canal; aquí cumplía
+        # (máx 5 % de ceros nuevos) y exportarFinal lo rechazaba (máx 0,3 % por canal): el modelo quedó atascado.
+        if max(m["negros_interior_pct"]) > max(NEGROS_MAX_PCT, max(negros0) + 0.05):
+            x["no_cumple"].append(f"negros a 0 por canal {m['negros_interior_pct']} % (exportarFinal admite {NEGROS_MAX_PCT:g} %)")
         if recorte_canal_max is not None and max(m["ceros_canal_nuevos_pct"]) > 1.5 * float(recorte_canal_max):
             x["no_cumple"].append(f"recorta a 0 en un canal un {max(m['ceros_canal_nuevos_pct'])} % (máx {recorte_canal_max} % por canal)")
         senal1 = m["objeto_mediana"] - m["cielo"]

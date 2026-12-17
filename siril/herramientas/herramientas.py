@@ -238,6 +238,7 @@ def previa(siril, lado=1600, rect=None, enlazado=None, fichero=None):
     else:
         base = Path(info["fichero"] or "imagen").stem
         p = PREVIAS / (f"{base}_{x0}_{y0}.jpg" if rect else f"{base}.jpg")
+    p.parent.mkdir(parents=True, exist_ok=True)   # carpeta nueva del modelo (M31, 17 dic 2026: FileNotFoundError)
     img.save(p, "JPEG", quality=90)
     return {"fichero": str(p), "ancho": img.size[0], "alto": img.size[1], "enlazado": bool(enlazado),
             "escala": _r(img.size[0] / (x1 - x0), 3), "rect": [x0, y0, x1, y1] if rect else None}

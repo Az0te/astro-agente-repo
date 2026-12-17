@@ -141,6 +141,43 @@ def cielo(p, S=64):
     }
 
 
+def dominante_zonas(p, S=64, fraccion=0.4):
+    """Color del cielo por zonas (3×3): en cada zona, las celdas de cielo (el 40 % más oscuro de la imagen) por canal, y
+    (máx − mín) / media en %. La dominante de siempre mira sólo el 10 % más oscuro y no ve un cielo neutro en los huecos
+    y teñido en el resto (M31, 17 dic 2026: Sonnet B/G 1,15–1,27 y Opus R/G 1,8 en las esquinas con dominante 0)."""
+    if p.shape[0] != 3:
+        return None
+    L = lum(p)
+    m = celdas(L, S)
+    ys, xs = np.nonzero(m > 1e-6)
+    if ys.size < 9:
+        return None
+    vals = m[ys, xs]
+    sel = vals <= np.percentile(vals, 100 * fraccion)
+    ys, xs = ys[sel], xs[sel]
+    H, W = m.shape
+    nomY, nomX = ["arriba", "centro", "abajo"], ["izquierda", "centro", "derecha"]
+    zonas = []
+    for zy in range(3):
+        for zx in range(3):
+            k = (ys * 3 // H == zy) & (xs * 3 // W == zx)
+            if k.sum() < 3:
+                continue
+            c = [float(np.median(np.concatenate([p[ch, y * S:(y + 1) * S:2, x * S:(x + 1) * S:2].ravel()
+                                                 for y, x in zip(ys[k], xs[k]) ]))) for ch in range(3)]
+            med = sum(c) / 3
+            if med <= 1e-6:
+                continue
+            zonas.append({"zona": f"{nomY[zy]}-{nomX[zx]}" if (zy, zx) != (1, 1) else "centro",
+                          "RGB": [_r(v, 4) for v in c], "dominante_pct": _r(100 * (max(c) - min(c)) / med, 1),
+                          "canal_alto": "RGB"[int(np.argmax(c))]})
+    if not zonas:
+        return None
+    peor = max(zonas, key=lambda z: z["dominante_pct"])
+    return {"max_pct": peor["dominante_pct"], "zona": peor["zona"], "canal_alto": peor["canal_alto"],
+            "zonas": sorted(zonas, key=lambda z: -z["dominante_pct"])[:3]}
+
+
 def cielo_por_canal(p, cel):
     ys, xs, S = cel
     r = []
@@ -419,8 +456,11 @@ def elegir_gradiente(c, objeto_campo_pct, tipo=None):
     def pborde(x): v = x["metricas"].get("peor_borde_sigma"); return v if v is not None else 0.0
     aviso_bordes = ""
     if mejor and seguros and pborde(mejor) >= 1.0:
+        # Borde muy marcado (≥ 3 σ): vale cualquier otro seguro (se lleva ≤ el tope del objeto). M31 con Qwen3.8 (17
+        # dic 2026): el elegido dejaba el borde de abajo a 14,3 σ y el ABE 2 (6,4 σ, 1,3 % del objeto) quedaba fuera por +0,5.
+        tol_eat = 0.5 if pborde(mejor) < 3.0 else 100.0
         alt = [x for x in seguros if resid(x) <= resid(mejor) + (0.15 if extenso else 0.05)
-               and eat(x) <= eat(mejor) + 0.5 and pborde(x) <= 0.75 * pborde(mejor)]
+               and eat(x) <= eat(mejor) + tol_eat and pborde(x) <= 0.75 * pborde(mejor)]
         if alt:
             antes, mejor = mejor, min(alt, key=pborde)
             aviso_bordes = (f" Elegido en vez de {antes['metodo']}, que dejaba un borde a {pborde(antes):g} σ del centro "
