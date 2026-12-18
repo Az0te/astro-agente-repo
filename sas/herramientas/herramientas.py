@@ -4540,6 +4540,27 @@ def estirarEstrellas(ctx, vista, factores=(3.0, 5.0), color=1.0, p90_objetivo=0.
     return _galeria(r, p)
 
 
+def _medidas_distintas(ctx, d, e, a, b):
+    """M31 Qwen4 (18 dic 2026): quedaba abierta una capa de estrellas de una pasada anterior (6120 px, sin recortar) y el
+    modelo la probó 5 veces contra la starless de 6118. El error dice qué capas de estrellas abiertas sí miden igual."""
+    t = f"La vista de estrellas '{_nombre(e)}' mide {b.shape[2]}×{b.shape[1]} y la starless {a.shape[2]}×{a.shape[1]}: no son de la misma imagen (no se recorta para encajarlas: las estrellas quedarían desplazadas)."
+    iguales = []
+    for x in _docs(ctx):
+        if x is d or x is e:
+            continue
+        try:
+            q = _p(x.image)
+        except Exception:
+            continue
+        if q.shape[1:] == a.shape[1:] and re.search(r"estr|star(?!less)", _nombre(x), re.I):
+            iguales.append(_nombre(x))
+    if iguales:
+        t += f" Capas de estrellas abiertas con la medida de la starless: {', '.join(iguales)} (la que sacó separarEstrellas de esta imagen)."
+    else:
+        t += " Ninguna capa de estrellas abierta mide igual: abre la que guardaste al separar (separarEstrellas) esta misma imagen."
+    return t
+
+
 def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0, forzar=False, atenuar=0.0):
     """NL9: une la starless (vista) con la vista de estrellas (screen o suma), con deshacer en la starless.
     Ambas deben estar estiradas; si la de estrellas sigue lineal, estírala antes con estirarEstrellas. atenuar (0–0,8):
@@ -4550,7 +4571,7 @@ def recombinarEstrellas(ctx, estrellas, vista=None, metodo="screen", factor=1.0,
         raise ValueError("'estrellas' y 'vista' son la misma vista.")
     a, b = _p(d.image), _p(e.image)
     if a.shape[1:] != b.shape[1:]:
-        raise RuntimeError(f"La vista de estrellas mide {b.shape[2]}×{b.shape[1]} y la starless {a.shape[2]}×{a.shape[1]}.")
+        raise RuntimeError(_medidas_distintas(ctx, d, e, a, b))
     if b.shape[0] != a.shape[0]:
         b = np.repeat(b, a.shape[0], axis=0) if b.shape[0] == 1 else b[:1].repeat(a.shape[0], axis=0)
     if metodo not in ("screen", "suma"):
@@ -4644,7 +4665,7 @@ def estrellasNebulosaCandidatos(ctx, estrellas, vista=None, atenuaciones=(0.0, 0
         raise ValueError("'estrellas' y 'vista' son la misma vista.")
     a, b = _p(d.image), _p(e.image)
     if a.shape[1:] != b.shape[1:]:
-        raise RuntimeError(f"La vista de estrellas mide {b.shape[2]}×{b.shape[1]} y la starless {a.shape[2]}×{a.shape[1]}.")
+        raise RuntimeError(_medidas_distintas(ctx, d, e, a, b))
     if b.shape[0] != a.shape[0]:
         b = np.repeat(b, a.shape[0], axis=0) if b.shape[0] == 1 else b[:1].repeat(a.shape[0], axis=0)
     if metodo not in ("screen", "suma"):

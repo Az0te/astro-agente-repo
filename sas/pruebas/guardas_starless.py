@@ -62,6 +62,14 @@ def main():
         d = docs["m31_starless"]
         h, w = d.image.shape[:2]
         app.doc_manager.open_array(capa_estrellas(h, w), {}, "estrellas_m31")
+        # 18 dic 2026: una capa de estrellas de otra pasada (2 px más ancha) da un error que nombra la que sí encaja
+        app.doc_manager.open_array(capa_estrellas(h, w + 2), {}, "vieja_estr")
+        try:
+            H.recombinarEstrellas(ctx, "vieja_estr", vista="m31_starless")
+            raise AssertionError("recombinó capas de distinto tamaño")
+        except RuntimeError as ex:
+            assert "estrellas_m31" in str(ex), ex
+            print("OK medidas distintas: nombra la capa que encaja")
         r = H.recombinarEstrellas(ctx, "estrellas_m31", vista="m31_starless")
         assert r.get("aplicado"), r
         print("OK recombinarEstrellas sobre la starless de M31 (grumos al 1,2–1,4 %): aplicado")
