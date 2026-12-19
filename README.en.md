@@ -6,7 +6,7 @@
 > **The PixInsight part has been withdrawn** (PiAstroPilot, PiAstroPilot Lite and their MCP server).
 > The PCL License 3.0 (section 4.d) does not allow an external agent to run functions in PixInsight, and Pleiades Astrophoto has confirmed that it grants no exceptions. There will be no further versions or support. AstroPilot carries on with Siril and Seti Astro Suite Pro.
 
-This project lets an AI assistant process deep-sky astrophotographs in Siril and SASpro **working with you**: you decide and supervise, the AI runs, measures and proposes.
+It runs on **Windows and Linux** (installers for both). This project lets an AI assistant process deep-sky astrophotographs in Siril and SASpro **working with you**: you decide and supervise, the AI runs, measures and proposes.
 
 It includes these parts:
 
@@ -50,7 +50,7 @@ or, with the repository already downloaded, `bash instalar/instalar.sh`. It does
 
 The assistant for **Siril** (`siril/`). It is a bridge written from scratch with sirilpy, plus a chat inside Siril. It works with a local Ollama model (e.g. Qwen), with Claude or with free APIs with a key (Gemini, OpenRouter; less reliable). It follows the common guide, with the Siril how-to in Annex I. The tools come from a whitelist and compare candidates at every step, from stacking to export.
 
-1. Requirements: Siril 1.4.x (with Python and sirilpy).
+1. Requirements: Siril 1.4.x (with Python and sirilpy), on Windows or Linux.
 2. In Siril, Preferences > Scripts: add the `siril/puente` folder.
 3. Launch **Scripts > SirilAstroPilot**: it starts the bridge and opens the chat.
 
@@ -61,7 +61,7 @@ Details and MCP setup (Claude Code, Codex) in [`siril/README.md`](siril/README.m
 The assistant for **Seti Astro Suite Pro (SASpro)** (`sas/`). The bridge runs inside SASpro, which runs user scripts in its own process, and it comes with a chat like the Siril one: local AI, Claude, Codex or APIs with a key. It follows the common guide, with the SASpro how-to in Annex K and whitelisted tools that compare candidates at every step. Tested end to end in SASpro 1.24.2 with an M31 master.
 
 1. Requirements: a recent Seti Astro Suite Pro (with the Scripts menu), and Node.js 18 or later if you use it through MCP from Claude Code or Codex.
-2. In SASpro, **Scripts > Open Scripts Folder** (on Windows `%LOCALAPPDATA%\SASpro\scripts`): copy `sas/puente/SetiAstroPilot.py` and `sas/puente/SetiAstroPilot_Chat.py` there. If the repository is not in `~/astro-agente-repo`, set the `SETIASTROPILOT_REPO` variable.
+2. In SASpro, **Scripts > Open Scripts Folder** (on Windows `%LOCALAPPDATA%\SASpro\scripts`, on Linux `~/.local/share/SASpro/scripts`): copy `sas/puente/SetiAstroPilot.py` and `sas/puente/SetiAstroPilot_Chat.py` there. If the repository is not in `~/astro-agente-repo`, set the `SETIASTROPILOT_REPO` variable.
 3. Reload the scripts and launch **Workflows > Scripts > AstroPilot > SetiAstroPilot (chat)** (in SASpro 1.x, the Scripts > AstroPilot menu): it starts the bridge and opens the chat.
 
 Details, tools and MCP setup in [`sas/README.md`](sas/README.md) (Spanish).
@@ -86,8 +86,8 @@ The Siril and SASpro chats follow the same guide with the model you choose. The 
 
 For those without a subscription: **Claude Code has no free plan** (typing `claude` in a terminal asks for a subscription or an API key), but the **Claude Desktop** app does work with a free claude.ai account and talks to Siril and SASpro through MCP.
 
-1. Install [Claude Desktop](https://claude.ai/download) and sign in (or use the [installer](#quick-install-on-windows), option 1, and answer that you have no subscription).
-2. Register the servers in `%APPDATA%\Claude\claude_desktop_config.json` (the installer does it, and `instalar\Claude-MCP.cmd` does only this step; both keep a `.antes-astropilot` backup):
+1. Install [Claude Desktop](https://claude.ai/download) (on Linux, the official beta) and sign in (or use the [installer](#quick-install-on-windows), option 1, and answer that you have no subscription).
+2. Register the servers in `%APPDATA%\Claude\claude_desktop_config.json` (on Linux, `~/.config/Claude/claude_desktop_config.json`; the installer does it, and `instalar\Claude-MCP.cmd` or `bash instalar/instalar.sh --solo-mcp` do only this step; both keep a `.antes-astropilot` backup):
 
    ```json
    {
@@ -140,7 +140,7 @@ This is the local setup that has worked best, measured on an AMD RX 7900 XTX (24
 - `--spec 2` (MTP with draft 2: ~80 % accepted), `--kv int8` and `--prefill 4096`.
 - If the PC has integrated graphics, check that the config says `"gpu": 0`: the installer may pick the integrated GPU and the engine then fails to start.
 
-**In the Siril or SASpro chat:** provider *Strata (local, Qwen4)*. It goes to `http://127.0.0.1:8080/v1` with nothing to set up (another address: `STRATA_URL` variable). When you pick it, the chat unloads the Ollama model and, if Strata is not running, starts it without a window using its config (`%LOCALAPPDATA%\Strata\strata-qwen4-35b-a3b-ud-iq4_xs.json`; another one: `STRATA_CONFIG` variable); going back to Ollama makes Strata unload its model. The model, context and memory are set by that config, not by the chat. (Until 17 December 2026 this provider was *RDNA-FAST*, the llama-server on port 1234; it was removed because Strata works better.)
+**In the Siril or SASpro chat:** provider *Strata (local, Qwen4)*. It goes to `http://127.0.0.1:8080/v1` with nothing to set up (another address: `STRATA_URL` variable). When you pick it, the chat unloads the Ollama model and, if Strata is not running, starts it without a window using its config (`%LOCALAPPDATA%\Strata\strata-qwen4-35b-a3b-ud-iq4_xs.json`, on Linux `~/.local/share/Strata/…`; another one: `STRATA_CONFIG` variable; on Linux the server folder goes in `STRATA_CONTROL`); going back to Ollama makes Strata unload its model. The model, context and memory are set by that config, not by the chat. (Until 17 December 2026 this provider was *RDNA-FAST*, the llama-server on port 1234; it was removed because Strata works better.)
 
 **Requirements with these settings:** with SASpro working at the same time, peak VRAM was 15.4 GB (Strata 10.7 + SASpro 2.1) and total RAM about 35 GB. It fits on a 16 GB card; with 32 GB of RAM it is very tight and needs a large page file (16 GB or more).
 
@@ -197,7 +197,7 @@ Variables in each MCP's `env` (prefix `SETIASTROPILOT_` for SASpro, `SIRILASTROP
 | `PLANCHA=0` | on | Separate previews (one image each) instead of the sheet. Also in the program's environment for its chat. |
 | `IMAGENES=n` | 6 | With `PLANCHA=0`, how many candidates get a preview; 0 removes all previews (the sheet too). |
 
-Example in `%APPDATA%\Claude\claude_desktop_config.json` (fully restart Claude Desktop afterwards):
+Example in `%APPDATA%\Claude\claude_desktop_config.json` (Linux: `~/.config/Claude/`; fully restart Claude Desktop afterwards):
 
 ```json
 "setiastropilot": { "command": "node", "args": ["C:/Users/<your_user>/astro-agente-repo/sas/mcp/dist/setiastropilot-mcp.mjs"],
