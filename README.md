@@ -163,9 +163,9 @@ Desde el 19 dic 2026 el MCP gasta mucho menos por defecto. Medido en SASpro con 
 | Antiguo: lista larga de 86 herramientas + skill subida | ~44 400 tokens | ~73 200 |
 | Lista completa compacta + skill subida | ~32 700 | ~61 500 |
 | Por pasos, previas sueltas (`PLANCHA=0`) | ~600 | ~35 700 |
-| **Por pasos + plancha de previas (por defecto)** | **~600** | **~23 100** |
+| **Por pasos + plancha de previas (por defecto)** | **~600** | **~25 000** |
 
-Previas de ese recorrido: 13 680 tokens sueltas (20 imágenes) → 2 793 en plancha (2 imágenes), −80 %. En total, −68 % frente a la forma antigua.
+Previas de ese recorrido: 13 680 tokens sueltas (20 imágenes) → 2 793 en plancha (2 imágenes), −80 %. En total, −66 % frente a la forma antigua (≈ 24 970 tokens, contando el resumen de reglas de ~1 965 que llega al conectar).
 
 Cómo funciona:
 

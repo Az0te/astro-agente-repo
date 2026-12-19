@@ -123,6 +123,6 @@ Mismo recorrido por pasos en el SASpro real, con la plancha (opción C elegida p
 |---|---:|---:|
 | Imágenes de previas | 20 (13 680 tokens) | 2 (2 793 tokens: gradiente 1 553, estirado 1 240) |
 | Texto de las llamadas | 74 816 car. | 68 970 car. |
-| Contexto al final | ≈ 35 650 | **≈ 23 100** |
+| Contexto al final | ≈ 35 650 | **≈ 24 970** |
 
-Resultados iguales: 15 candidatos de gradiente y 11 de estirado, recomendados SRGC + bordes y estadístico por canal 0,15. `verPrevia` de un gradiente eliminado suelto: 684 tokens. Frente a la forma antigua (≈ 73 200), −68 %. Medidas en `D:\Astronomia\Master\master\M31\Pruebas_mcp_por_pasos_2026-12-19\plancha\medidas.json`.
+Resultados iguales: 15 candidatos de gradiente y 11 de estirado, recomendados SRGC + bordes y estadístico por canal 0,15. `verPrevia` de un gradiente eliminado suelto: 684 tokens. Frente a la forma antigua (≈ 73 200), −66 %. El contexto incluye el resumen de reglas (1 965 tokens), que con SASpro abierto llega al conectar en vez de con `paso('reglas')`; la primera versión de esta nota daba ≈ 23 100 porque no lo sumaba. Medidas en `D:\Astronomia\Master\master\M31\Pruebas_mcp_por_pasos_2026-12-19\plancha\medidas.json`.
