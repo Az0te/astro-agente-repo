@@ -82,15 +82,17 @@ For those without a subscription: **Claude Code has no free plan** (typing `clau
    ```json
    {
      "mcpServers": {
-       "sirilastropilot": { "command": "node", "args": ["C:/Users/<your_user>/astro-agente-repo/siril/mcp/dist/sirilastropilot-mcp.mjs"] },
-       "setiastropilot": { "command": "node", "args": ["C:/Users/<your_user>/astro-agente-repo/sas/mcp/dist/setiastropilot-mcp.mjs"] }
+       "sirilastropilot": { "command": "node", "args": ["C:/Users/<your_user>/astro-agente-repo/siril/mcp/dist/sirilastropilot-mcp.mjs"],
+                            "env": { "SIRILASTROPILOT_COMPACTO": "1" } },
+       "setiastropilot": { "command": "node", "args": ["C:/Users/<your_user>/astro-agente-repo/sas/mcp/dist/setiastropilot-mcp.mjs"],
+                           "env": { "SETIASTROPILOT_COMPACTO": "1" } }
      }
    }
    ```
 
    Quit the app completely (also from the tray) and open it again.
 3. With the free account, pick **Sonnet** in the app's model picker and use only that one.
-4. In the chat, press **+**, pick the program's connector and add `SKILL.md` to load the guide. Then ask for the step you want with the program open and the bridge running.
+4. Open the program (with the bridge running) before starting the conversation and ask for the step you want. **No need to add `SKILL.md`**: the MCP sends the rules on connect and each step's card with `paso()` (see [Token savings](#token-savings-with-the-mcp)).
 
 > **The free quota is small and can run out halfway through a processing session**: every step sends measurements and thumbnails, and a full session uses many messages. When it runs out you have to wait a few hours. To work without interruptions, carry on with [Gemini](#gemini-free-with-a-key) (free with a key, less reliable) or [local Qwen](#local-with-ollama) if your graphics card can take it, or move to a subscription.
 
@@ -152,12 +154,50 @@ To create the variable by hand: Start > "environment variables" > *Edit environm
 2. **Siril and SASpro chats**: choose *OpenRouter (API)* and press **Key…**. It is stored in `OPENROUTER_API_KEY`.
 3. Change the model with the `OPENROUTER_MODELO` variable, and for Gemini with `GEMINI_MODELO`. The OpenRouter model does not see the previews: it works from the measurements only.
 
+## Token savings with the MCP
+
+Since 19 Dec 2026 the MCP uses far fewer tokens by default. Measured in SASpro with the same M31 run (open, gradient candidates, stretch candidates, close), with identical results in all three modes ([comparison](pruebas/comparativa-tokens-2026-12-19.md), in Spanish):
+
+| Mode | Fixed in every message | Context at the end |
+|---|---:|---:|
+| Old: long list of 86 tools + uploaded skill | ~44,400 tokens | ~73,200 |
+| Full compact list + uploaded skill | ~32,700 | ~61,500 |
+| **Step by step (default)** | **~600** | **~35,700** |
+
+How it works:
+
+- **Step by step.** With the program open the client only sees three tools: `estado`, `paso` and `ejecutar`. `paso('L9')` returns the step's card, its row of the annex and the step's tools with their parameters; `ejecutar(funcion, args)` runs them.
+- **Instructions on connect.** The MCP sends a summary of the rules in `SKILL.md` (~2,000 tokens), so **Claude Desktop no longer needs the skill**. With both the Siril and SASpro MCPs configured, only the open program's MCP sends it; the other sends one line, and the rules come with `paso('reglas')`.
+- **Depending on the open program.** With the program closed, its MCP only offers `estado` (~290 tokens).
+- **Long jobs.** If the client restarts in the middle of a long tool, `estado(trabajo=<id>)` still collects the result (the bridge keeps the last 40 responses).
+- **Previews.** Previews are now the largest cost (~684 tokens each; 6 candidates per comparison).
+
+Variables in each MCP's `env` (prefix `SETIASTROPILOT_` for SASpro, `SIRILASTROPILOT_` for Siril):
+
+| Variable | Default | What it does |
+|---|---|---|
+| (none) | — | Step by step, instructions on connect and only `estado` with the program closed. **Recommended.** |
+| `COMPACTO=1` | off (the installer sets it in Claude Desktop) | Short tool descriptions. |
+| `COMPLETO=1` | off | Whole tool list instead of `estado` + `paso` + `ejecutar` (the old way). |
+| `SIEMPRE=1` | off | Whole list even with the program closed, and no instructions (used by the Siril and SASpro chats). |
+| `INSTRUCCIONES=0` | on | No rules summary on connect (then add the skill). |
+| `IMAGENES=n` | 6 | How many candidates to show with a preview (0, none). |
+
+Example in `%APPDATA%\Claude\claude_desktop_config.json` (fully restart Claude Desktop afterwards):
+
+```json
+"setiastropilot": { "command": "node", "args": ["C:/Users/<your_user>/astro-agente-repo/sas/mcp/dist/setiastropilot-mcp.mjs"],
+                    "env": { "SETIASTROPILOT_COMPACTO": "1", "SETIASTROPILOT_IMAGENES": "4" } }
+```
+
+To go back to the old way: `COMPLETO=1` and `INSTRUCCIONES=0`, and add `SKILL.md` to the conversation.
+
 ## Loading the guide in your agent
 
 The Siril and SASpro chats load it on their own. If you use the MCP from another client:
 
 1. The entry point is `guia/SKILL.md` (common core of rules and index, ~4,000 tokens; skill `astro-procesado`) together with the start-up section of the program's annex (Annex I for Siril, Annex K for SASpro); the rest is read step by step.
-   - Claude: the `guia/` folder as a *skill*.
+   - Claude: the `guia/` folder as a *skill* (not needed with the step-by-step MCP: see [Token savings](#token-savings-with-the-mcp)).
    - ChatGPT or another MCP client: [`guia/envolturas/chatgpt.md`](guia/envolturas/chatgpt.md).
    - Local model (Ollama): [`guia/envolturas/local.md`](guia/envolturas/local.md).
 2. Copy `guia/perfil-ejemplo.md` to `guia/perfil.md` and fill it in with your equipment, your sky, your paths and your preferences. That file is excluded from Git.
