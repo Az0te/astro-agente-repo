@@ -67,7 +67,47 @@ def _get(url, timeout=2.0):
         return None
 
 
+def _gpu_linux():
+    """Linux (19 dic 2026): la gráfica con más VRAM. AMD por sysfs del driver amdgpu (sin programas aparte; la RX 7900
+    da mem_info_vram_used/total y gpu_busy_percent) y, si no hay AMD, NVIDIA por nvidia-smi. Mismo dict que en Windows."""
+    import glob
+    mejor = None
+    for d in glob.glob("/sys/class/drm/card*/device"):
+        try:
+            with open(os.path.join(d, "mem_info_vram_total")) as f:
+                tot = float(f.read().strip())
+            with open(os.path.join(d, "mem_info_vram_used")) as f:
+                uso_mem = float(f.read().strip())
+            try:
+                with open(os.path.join(d, "gpu_busy_percent")) as f:
+                    carga = float(f.read().strip())
+            except (OSError, ValueError):
+                carga = 0.0
+        except (OSError, ValueError):
+            continue
+        if tot > 0 and (mejor is None or tot > mejor["total"]):
+            mejor = {"gpu": round(min(100.0, carga), 1), "motor": "amdgpu", "vram": uso_mem, "total": tot}
+    if mejor:
+        return mejor
+    try:
+        p = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=8)
+        filas = [[float(x) for x in ln.split(",")] for ln in (p.stdout or "").splitlines() if ln.count(",") == 2]
+        if filas:
+            c, u, tot = max(filas, key=lambda r: r[2])
+            return {"gpu": round(min(100.0, c), 1), "motor": "nvidia", "vram": u * 1024 ** 2, "total": tot * 1024 ** 2}
+    except Exception:
+        pass
+    return None
+
+
 def _gpu():
+    if sys.platform.startswith("linux"):
+        try:
+            d = _gpu_linux()
+            return d if d and d.get("vram", 0) > 0 else None
+        except Exception:
+            return None
     if sys.platform != "win32":
         return None
     try:
@@ -599,8 +639,13 @@ PUERTO_RDNA = 8080                          # Strata
 _SIN_VENTANA = 0x08000000                   # CREATE_NO_WINDOW
 _GRUPO_NUEVO = 0x00000200                   # CREATE_NEW_PROCESS_GROUP
 LOG_RDNA = os.path.join(os.path.expanduser("~"), ".sirilastropilot", "strata.log")
-_LOCAL = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
-STRATA_CONTROL = os.path.join(_LOCAL, "Programs", "Strata", "control")
+if sys.platform == "win32":
+    _LOCAL = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    _STRATA_CONTROL = os.path.join(_LOCAL, "Programs", "Strata", "control")
+else:                                       # Linux (19 dic 2026): ~/.local/share/Strata, o STRATA_CONTROL
+    _LOCAL = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    _STRATA_CONTROL = os.path.join(_LOCAL, "Strata", "control")
+STRATA_CONTROL = os.environ.get("STRATA_CONTROL") or _STRATA_CONTROL
 
 
 def cambio_auto():
@@ -747,7 +792,15 @@ def liberar_strata(url_local, nombre, args=None, aviso=None, en=False):
 
 
 def _pid_en_puerto(puerto):
-    """PID del proceso que escucha en localhost:puerto (netstat -ano), o None."""
+    """PID del proceso que escucha en localhost:puerto (netstat -ano), o None. Fuera de Windows sólo se sabe si hay
+    alguien escuchando: devuelve -1 (verdadero) en ese caso."""
+    if sys.platform != "win32":
+        import socket
+        try:
+            socket.create_connection(("127.0.0.1", puerto), timeout=0.5).close()
+            return -1
+        except OSError:
+            return None
     try:
         p = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, timeout=10,
                            encoding="oem", errors="replace", creationflags=_SIN_VENTANA)   # consola en cp850
@@ -763,6 +816,8 @@ def _pid_en_puerto(puerto):
 
 
 def _nombre_proceso(pid):
+    if sys.platform != "win32":
+        return None
     try:
         p = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, timeout=10,
                            encoding="oem", errors="replace", creationflags=_SIN_VENTANA)
@@ -799,17 +854,32 @@ def config_strata():
     return next((c for c in cands if c and os.path.isfile(c)), None)
 
 
+def python_strata():
+    """Python con la que se lanza Strata: STRATA_PYTHON, la que trae su carpeta (python/python.exe en Windows;
+    python/bin/python3 o .venv/bin/python en Linux) o, fuera de Windows, python3 del sistema. None si no hay."""
+    import shutil
+    cands = [os.environ.get("STRATA_PYTHON", "")]
+    if sys.platform == "win32":
+        cands.append(os.path.join(STRATA_CONTROL, "python", "python.exe"))
+    else:
+        cands += [os.path.join(STRATA_CONTROL, "python", "bin", "python3"), os.path.join(STRATA_CONTROL, ".venv", "bin", "python"),
+                  os.path.join(STRATA_CONTROL, "venv", "bin", "python")]
+        if os.path.isfile(os.path.join(STRATA_CONTROL, "serve", "server.py")):
+            cands.append(shutil.which("python3") or "")
+    return next((c for c in cands if c and os.path.isfile(c)), None)
+
+
 def arrancar_rdna(url_rdna, avisar, en=False, espera=240.0):
     """Si Strata no está sano, lo arranca (proceso aparte sin ventana) y espera a /health 200. True si queda sano.
     Si ya hay alguien en el puerto (Strata cargando), sólo espera."""
     if rdna_sano(url_rdna):
         return True
-    if not rdna_gestionable(url_rdna) or sys.platform != "win32":
+    if not rdna_gestionable(url_rdna):
         return False
     if not _pid_en_puerto(PUERTO_RDNA):
         cfg = config_strata()
-        py = os.path.join(STRATA_CONTROL, "python", "python.exe")
-        if not cfg or not os.path.isfile(py):
+        py = python_strata()
+        if not cfg or not py:
             avisar("No encuentro Strata o su config (STRATA_CONFIG o «strata_config» en config.json)."
                    if not en else "Strata or its config not found (STRATA_CONFIG or \"strata_config\" in config.json).")
             return False
@@ -822,7 +892,8 @@ def arrancar_rdna(url_rdna, avisar, en=False, espera=240.0):
                 subprocess.Popen([py, os.path.join("serve", "server.py"), "--engine", "strata", "--config", cfg,
                                   "--port", str(PUERTO_RDNA)], stdin=subprocess.DEVNULL, stdout=salida,
                                  stderr=subprocess.STDOUT, cwd=STRATA_CONTROL, env=env,
-                                 creationflags=_SIN_VENTANA | _GRUPO_NUEVO)
+                                 **({"creationflags": _SIN_VENTANA | _GRUPO_NUEVO} if sys.platform == "win32"
+                                    else {"start_new_session": True}))
         except Exception as e:
             avisar(f"No pude arrancar Strata: {e}" if not en else f"Could not start Strata: {e}")
             return False

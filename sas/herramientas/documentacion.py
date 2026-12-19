@@ -52,7 +52,9 @@ def carpeta_docs():
     for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432"), r"C:\Program Files"):
         if base:
             candidatas.append(Path(base) / "SetiAstroSuitePro" / "_internal" / "setiastro" / "saspro" / "docs")
-    candidatas += [Path("/Applications/SetiAstroSuitePro.app/Contents/Resources/setiastro/saspro/docs"),
+    candidatas += [Path("/opt/SetiAstroSuitePro/_internal/setiastro/saspro/docs"),             # Linux (paquete descomprimido)
+                   Path.home() / "SetiAstroSuitePro" / "_internal" / "setiastro" / "saspro" / "docs",
+                   Path("/Applications/SetiAstroSuitePro.app/Contents/Resources/setiastro/saspro/docs"),
                    Path("/Applications/SetiAstroSuitePro.app/Contents/Frameworks/setiastro/saspro/docs")]
     for c in candidatas:
         try:

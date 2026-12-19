@@ -82,6 +82,8 @@ def _sasp_data():
     except Exception:
         pass
     cands.append(r"C:\Program Files\SetiAstroSuitePro\_internal\data\SASP_data.fits")
+    cands += ["/opt/SetiAstroSuitePro/_internal/data/SASP_data.fits",
+              os.path.expanduser("~/SetiAstroSuitePro/_internal/data/SASP_data.fits")]       # Linux (paquete descomprimido)
     for c in cands:
         if os.path.exists(c):
             return c
@@ -301,7 +303,9 @@ def _get(url, datos=None, timeout=60):
         return f.read().decode("utf-8", errors="replace")
 
 
-SIRIL_CAT = Path(os.environ.get("LOCALAPPDATA", "")) / "siril" / "siril_cat_healpix8_astro.dat"
+# Gaia astrométrico local de Siril: %LOCALAPPDATA%\siril en Windows, $XDG_DATA_HOME/siril (~/.local/share/siril) en Linux.
+SIRIL_CAT = (Path(os.environ.get("LOCALAPPDATA", "")) if os.name == "nt" else
+             Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")) / "siril" / "siril_cat_healpix8_astro.dat"
 _NSIDE = 256  # HEALPix nivel 8, esquema anidado
 
 

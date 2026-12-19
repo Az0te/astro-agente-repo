@@ -36,6 +36,16 @@ If you already have it, double-click `instalar\Instalar.cmd`. The script:
 
 Before touching a config file it keeps a `.antes-astropilot` copy, and `-Simular` shows what it would do without changing anything. Run it again later to update. Options and details in [`instalar/README.en.md`](instalar/README.en.md).
 
+## Install on Linux
+
+Siril, SASpro, the MCP servers, Claude Code, Ollama and the Claude Desktop app (Linux beta) also work on Linux. Open a terminal and paste:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Az0te/astro-agente-repo/main/instalar/instalar.sh | bash
+```
+
+or, with the repository already downloaded, `bash instalar/instalar.sh`. It does the same as the Windows one (`--simular` shows what it would do); details in [`instalar/README.en.md`](instalar/README.en.md#linux). External programs (GraXpert, StarNet2, RC Astro, ASTAP) are found by themselves in `/opt`, `/usr/local`, `~/Applications`, `~/.local/bin`, `~/bin` and `~`; if they are elsewhere, put their path in `~/.sirilastropilot/config.json`.
+
 ## SirilAstroPilot
 
 The assistant for **Siril** (`siril/`). It is a bridge written from scratch with sirilpy, plus a chat inside Siril. It works with a local Ollama model (e.g. Qwen), with Claude or with free APIs with a key (Gemini, OpenRouter; less reliable). It follows the common guide, with the Siril how-to in Annex I. The tools come from a whitelist and compare candidates at every step, from stacking to export.

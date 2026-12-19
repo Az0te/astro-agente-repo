@@ -2,6 +2,12 @@
 
 ## Sin publicar
 
+- **Linux** (19 dic 2026, Rafael: «¿funcionaría en Linux?»; `instalar/instalar.sh` nuevo, `herramientas.py`, `chat.py`, `panel_local.py` de Siril y SAS, `siril/herramientas/pasos.py`, `cosmic.py`, `sas/herramientas/color_espectral.py`, `documentacion.py`, READMEs). En Windows todo sigue igual:
+  - `instalar.sh`: lo mismo que `instalar.ps1` (programas, repositorio, Node, Claude Code/Ollama, MCP en Claude Desktop/Claude Code/Codex, `script_path` de Siril, lanzadores de SASpro, `perfil.md`), con `--simular` y copias `.antes-astropilot`.
+  - GraXpert, StarNet2, RC Astro CLI y ASTAP se buscan también en `/opt`, `/usr/local`, `~/Applications`, `~/.local/bin`, `~/bin` y `~` (`programas_instalados`); Gaia local de Siril y runtime de SASpro en `~/.local/share` (`dir_datos_usuario`, la misma carpeta que usan Siril y SASpro).
+  - Panel de IA local: VRAM y carga por sysfs (amdgpu) o `nvidia-smi`. Strata arranca en Linux (`STRATA_CONTROL`, `STRATA_PYTHON`); sin `netstat` ni ventanas de Windows.
+  - Chat: regla de lectura de Claude CLI con `//home/…` (antes `///home/…`); enlaces a ficheros con el programa del escritorio.
+
 - **Previas en plancha** (19 dic 2026, Rafael eligió la opción C, `sas/herramientas/plancha.py` y `siril/herramientas/plancha.py` nuevos, `herramientas.py`, `siril/herramientas/pasos.py`, `chat.py`, `manifiesto.json`, `index.ts` y `dist/` de los dos MCP, anexos I y K):
   - Cada `…Candidatos` guarda además `<grupo>_plancha.jpg`: la de partida y los 6 mejores (mismo orden que antes), con número, id, método, «RECOMENDADO» y `no_cumple`; en gradiente, resultado y gradiente eliminado. El JSON lleva `plancha` y `plancha_orden`.
   - El MCP y los chats mandan al modelo esa plancha en vez de una imagen por previa: en M31, 13 680 → 2 773 tokens de previas (−80 %). La galería del chat sigue con las sueltas.

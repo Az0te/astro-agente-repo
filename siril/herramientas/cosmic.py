@@ -90,8 +90,12 @@ def python():
     if importlib.util.find_spec("torch") is not None:
         return sys.executable
     base = os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))
+    if sys.platform != "win32":          # SASpro en Linux/macOS deja su runtime en la carpeta de datos del usuario
+        base = str(Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")) if sys.platform != "darwin" \
+            else str(Path.home() / "Library" / "Application Support")
     for x in (os.path.join(base, "SASpro", "runtime", "py312", "venv", "Scripts", "python.exe"),
-              os.path.join(base, "SASpro", "runtime", "py312", "venv", "bin", "python")):
+              os.path.join(base, "SASpro", "runtime", "py312", "venv", "bin", "python"),
+              os.path.join(base, "SASpro", "runtime", "py313", "venv", "bin", "python")):
         if os.path.isfile(x) and _tiene_torch(x):
             return x
     return None

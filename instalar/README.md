@@ -68,3 +68,23 @@ instalar.ps1 [-Carpeta <ruta>] [-Simular] [-SinPreguntas] [-IA "1,3"] [-SinConfi
 - `-SoloMCP`: solo registra los MCP en Claude Desktop y Claude Code (es lo que hace `Claude-MCP.cmd`).
 - `-SinGit`: usa el ZIP aunque tengas Git.
 - `-Idioma`: `es` o `en`; si no, el de Windows.
+
+
+## Linux
+
+`instalar.sh` (19 dic 2026) hace lo mismo en Linux. Sin el repositorio:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Az0te/astro-agente-repo/main/instalar/instalar.sh | bash
+```
+
+Con el repositorio: `bash instalar/instalar.sh`. Opciones: `--carpeta <ruta>`, `--simular`, `--sin-preguntas`, `--solo-mcp`, `--sin-configurar`, `--sin-git`, `--idioma es|en` (si no, el de `LANG`).
+
+- **Programas**: Siril (en el PATH, Flatpak `org.siril.Siril` o AppImage) y SASpro (`setiastrosuitepro` o `~/.local/share/SASpro`).
+- **Node.js 18+**: si falta, dice cómo instalarlo con el gestor de paquetes. No usa `sudo`.
+- **IA**: ofrece Claude Code y Ollama con sus instaladores oficiales (los dos con «no» por defecto) y el modelo Qwen según la memoria de la gráfica (AMD por sysfs, NVIDIA por `nvidia-smi`). Claude Desktop para Linux se instala desde https://claude.com/download (beta).
+- **MCP**: Claude Desktop (`~/.config/Claude/claude_desktop_config.json`), Claude Code (`claude mcp add --scope user`) y Codex (`~/.codex/config.toml`).
+- **Siril**: añade `siril/puente` a `script_path` de `~/.config/siril/config.*.ini` (en Flatpak, `~/.var/app/org.siril.Siril/config/siril`). Siril cerrado.
+- **SASpro**: copia los lanzadores a `~/.local/share/SASpro/scripts` y, si el repositorio no está en `~/astro-agente-repo`, pone `SETIASTROPILOT_REPO` en `~/.config/environment.d/astropilot.conf` y en `~/.profile` (vale tras volver a iniciar sesión).
+- **Programas externos**: GraXpert, StarNet2, RC Astro CLI y ASTAP se buscan en `/opt`, `/usr/local`, `~/Applications`, `~/.local/bin`, `~/bin` y `~`. Si no, su ruta va en `~/.sirilastropilot/config.json` (o `~/.setiastropilot/config.json`): `{"graxpert": "...", "starnet2": "...", "rcastro": "..."}`.
+- **Strata** (IA local del chat): si `STRATA_CONTROL` no se define, se busca en `~/.local/share/Strata/control`; la Python, en `STRATA_PYTHON`, en su carpeta o `python3`. El panel de IA local lee la gráfica por sysfs (AMD) o `nvidia-smi`.

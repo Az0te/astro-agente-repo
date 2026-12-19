@@ -68,3 +68,23 @@ instalar.ps1 [-Carpeta <path>] [-Simular] [-SinPreguntas] [-IA "1,3"] [-SinConfi
 - `-SoloMCP`: only registers the MCP servers in Claude Desktop and Claude Code (what `Claude-MCP.cmd` does).
 - `-SinGit`: uses the ZIP even if you have Git.
 - `-Idioma`: `es` or `en`; otherwise the Windows language.
+
+
+## Linux
+
+`instalar.sh` (19 Dec 2026) does the same on Linux. Without the repository:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Az0te/astro-agente-repo/main/instalar/instalar.sh | bash
+```
+
+With the repository: `bash instalar/instalar.sh`. Options: `--carpeta <ruta>`, `--simular`, `--sin-preguntas`, `--solo-mcp`, `--sin-configurar`, `--sin-git`, `--idioma es|en` (default: from `LANG`).
+
+- **Programs**: Siril (on the PATH, Flatpak `org.siril.Siril` or AppImage) and SASpro (`setiastrosuitepro` or `~/.local/share/SASpro`).
+- **Node.js 18+**: if missing, it says how to install it with the package manager. It does not use `sudo`.
+- **AI**: offers Claude Code and Ollama with their official installers (both default to no) and the Qwen model for your GPU memory (AMD via sysfs, NVIDIA via `nvidia-smi`). Claude Desktop for Linux is installed from https://claude.com/download (beta).
+- **MCP**: Claude Desktop (`~/.config/Claude/claude_desktop_config.json`), Claude Code (`claude mcp add --scope user`) and Codex (`~/.codex/config.toml`).
+- **Siril**: adds `siril/puente` to `script_path` in `~/.config/siril/config.*.ini` (Flatpak: `~/.var/app/org.siril.Siril/config/siril`). Siril must be closed.
+- **SASpro**: copies the launchers to `~/.local/share/SASpro/scripts` and, if the repository is not in `~/astro-agente-repo`, sets `SETIASTROPILOT_REPO` in `~/.config/environment.d/astropilot.conf` and `~/.profile` (takes effect after logging in again).
+- **External programs**: GraXpert, StarNet2, RC Astro CLI and ASTAP are searched in `/opt`, `/usr/local`, `~/Applications`, `~/.local/bin`, `~/bin` and `~`. Otherwise put their path in `~/.sirilastropilot/config.json` (or `~/.setiastropilot/config.json`): `{"graxpert": "...", "starnet2": "...", "rcastro": "..."}`.
+- **Strata** (the chat's local AI): without `STRATA_CONTROL` it is looked for in `~/.local/share/Strata/control`; its Python in `STRATA_PYTHON`, its folder or `python3`. The local AI panel reads the GPU via sysfs (AMD) or `nvidia-smi`.
