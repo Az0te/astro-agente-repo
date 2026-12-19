@@ -170,7 +170,7 @@ Cómo funciona:
 - **Instrucciones al conectar.** El MCP manda un resumen de las reglas de `SKILL.md` (~2 000 tokens), así que **en Claude Desktop ya no hace falta añadir la skill**. Si están configurados los MCP de Siril y de SASpro, sólo lo manda el del programa abierto; el otro, una línea, y las reglas con `paso('reglas')`.
 - **Según el programa abierto.** Con el programa cerrado, su MCP sólo ofrece `estado` (~290 tokens).
 - **Trabajos largos.** Si el cliente se reinicia a mitad de una herramienta larga, `estado(trabajo=<id>)` recoge el resultado igualmente (el puente guarda las últimas 40 respuestas).
-- **Previas.** Lo que más pesa ahora son las previas (~684 tokens cada una; 6 candidatos por comparación).
+- **Previas en plancha.** En una comparación el modelo recibe **una sola imagen** con la de partida y los 6 mejores candidatos numerados (método, «RECOMENDADO», `no_cumple`; en gradiente, también el gradiente eliminado): en M31, 13 680 → 2 773 tokens de previas (−80 %). Las previas sueltas a tamaño completo se siguen guardando en disco y van en el JSON (`previa`, `previa_quita`, `previa_recorte`) para el dosier y la galería del chat; el modelo ve una en detalle con `verPrevia` (en SASpro también `previa(candidato, rect)` para un recorte nuevo).
 
 Variables del `env` de cada MCP (prefijo `SETIASTROPILOT_` para SASpro, `SIRILASTROPILOT_` para Siril):
 
@@ -181,7 +181,8 @@ Variables del `env` de cada MCP (prefijo `SETIASTROPILOT_` para SASpro, `SIRILAS
 | `COMPLETO=1` | apagada | Lista entera de herramientas en vez de `estado` + `paso` + `ejecutar` (la forma antigua). |
 | `SIEMPRE=1` | apagada | Lista entera aunque el programa esté cerrado y sin instrucciones (la usan los chats de Siril y SASpro). |
 | `INSTRUCCIONES=0` | encendidas | Sin el resumen de reglas al conectar (entonces hay que añadir la skill). |
-| `IMAGENES=n` | 6 | Cuántos candidatos enseñar con previa (0, ninguno). |
+| `PLANCHA=0` | encendida | Previas sueltas (una imagen por previa) en vez de la plancha. También en el entorno del programa para su chat. |
+| `IMAGENES=n` | 6 | Con `PLANCHA=0`, cuántos candidatos enseñar con previa; 0 quita todas las previas (también la plancha). |
 
 Ejemplo en `%APPDATA%\Claude\claude_desktop_config.json` (reinicia Claude Desktop del todo después):
 

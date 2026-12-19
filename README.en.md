@@ -170,7 +170,7 @@ How it works:
 - **Instructions on connect.** The MCP sends a summary of the rules in `SKILL.md` (~2,000 tokens), so **Claude Desktop no longer needs the skill**. With both the Siril and SASpro MCPs configured, only the open program's MCP sends it; the other sends one line, and the rules come with `paso('reglas')`.
 - **Depending on the open program.** With the program closed, its MCP only offers `estado` (~290 tokens).
 - **Long jobs.** If the client restarts in the middle of a long tool, `estado(trabajo=<id>)` still collects the result (the bridge keeps the last 40 responses).
-- **Previews.** Previews are now the largest cost (~684 tokens each; 6 candidates per comparison).
+- **Previews in one sheet.** In a comparison the model receives **a single image** with the starting image and the 6 best candidates numbered (method, «RECOMENDADO», `no_cumple`; for gradients, the removed gradient too): in M31, 13,680 → 2,773 preview tokens (−80 %). The full-size separate previews are still saved on disk and listed in the JSON (`previa`, `previa_quita`, `previa_recorte`) for the dossier and the chat gallery; the model sees one in detail with `verPrevia` (in SASpro also `previa(candidato, rect)` for a new crop).
 
 Variables in each MCP's `env` (prefix `SETIASTROPILOT_` for SASpro, `SIRILASTROPILOT_` for Siril):
 
@@ -181,7 +181,8 @@ Variables in each MCP's `env` (prefix `SETIASTROPILOT_` for SASpro, `SIRILASTROP
 | `COMPLETO=1` | off | Whole tool list instead of `estado` + `paso` + `ejecutar` (the old way). |
 | `SIEMPRE=1` | off | Whole list even with the program closed, and no instructions (used by the Siril and SASpro chats). |
 | `INSTRUCCIONES=0` | on | No rules summary on connect (then add the skill). |
-| `IMAGENES=n` | 6 | How many candidates to show with a preview (0, none). |
+| `PLANCHA=0` | on | Separate previews (one image each) instead of the sheet. Also in the program's environment for its chat. |
+| `IMAGENES=n` | 6 | With `PLANCHA=0`, how many candidates get a preview; 0 removes all previews (the sheet too). |
 
 Example in `%APPDATA%\Claude\claude_desktop_config.json` (fully restart Claude Desktop afterwards):
 

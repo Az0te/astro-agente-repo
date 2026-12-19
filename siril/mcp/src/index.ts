@@ -140,6 +140,10 @@ const texto = (t: string, error = false) => ({ content: [{ type: "text" as const
 // etiqueta y hasta dos imágenes (resultado + lo que quita, o resultado + recorte al 100 %); en un paso, sus JPG.
 // SIRILASTROPILOT_IMAGENES=0 lo desactiva.
 const MAX_IMAGENES = Math.max(0, Number(process.env.SIRILASTROPILOT_IMAGENES ?? 6));
+// Plancha (19 dic 2026): en una comparación, UNA imagen con la de partida y los 6 mejores (la hace el puente,
+// herramientas/plancha.py) en vez de una por previa: en M31, 13 680 → 2 773 tokens de previas. Las sueltas siguen en
+// disco y en el JSON; verPrevia las enseña en detalle. SIRILASTROPILOT_PLANCHA=0 vuelve a las sueltas (limitadas por IMAGENES).
+const PLANCHA = (process.env.SIRILASTROPILOT_PLANCHA ?? "1").trim() !== "0";
 const MAX_BYTES_IMAGEN = 3_000_000;                  // un JPG final a tamaño completo no se adjunta (se da la ruta)
 
 type Obj = Record<string, unknown>;
@@ -184,6 +188,22 @@ function previas(res: unknown): Bloque[] {
   const cs = Array.isArray(res.candidatos) ? (res.candidatos as unknown[]).filter(esObj).filter((c) => c.id) : [];
   if (cs.some((c) => esJpg(c.previa))) {
     const orden = ordenCandidatos(cs, res.recomendado);
+    const pl = PLANCHA && esJpg(res.plancha) ? imagen(res.plancha) : null;
+    if (pl) {
+      const ids = Array.isArray(res.plancha_orden) ? (res.plancha_orden as unknown[]).map(String) : orden.slice(0, 6).map((c) => String(c.id));
+      const lineas = ids.map((id, i) => {
+        const c = cs.find((x) => x.id === id) ?? {};
+        const rec = c.recomendado === true || id === res.recomendado;
+        const nc = Array.isArray(c.no_cumple) && c.no_cumple.length ? ` · ✗ ${c.no_cumple.length} no_cumple` : "";
+        return `${i + 1}. ${id} — ${String(c.metodo ?? "")}${rec ? " ★ recomendado" : ""}${nc}`;
+      });
+      const resto = orden.length - ids.length;
+      return [{ type: "text", text: "PLANCHA DE PREVIAS (enséñasela al usuario con el número, método y métricas de cada uno; "
+        + "arriba a la izquierda la de partida, luego los mejores en orden; en cada candidato, el resultado y lo que quita "
+        + "(en gradiente, el gradiente eliminado) o el recorte al 100 %)"
+        + `${resto > 0 ? `; +${resto} candidatos más en el JSON` : ""}. Para ver uno en detalle: verPrevia(ficheros=[rutas `
+        + "previa, previa_quita o previa_recorte del JSON]).\n" + lineas.join("\n") }, pl];
+    }
     const top = orden.slice(0, MAX_IMAGENES);
     if (esObj(res.original)) poner("De partida (original)", [res.original.previa, res.original.previa_recorte]);
     top.forEach((c, i) => {

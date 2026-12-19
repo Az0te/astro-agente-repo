@@ -59,7 +59,7 @@ gana a no hacer nada se salta y se dice):
 
 Para el HaRGB y el HOO de Bernhard (combinación en no lineal o paleta lineal), sus recetas: [flujos de Bernhard](#flujos-bernhard).
 
-**Siempre disponibles:** `ping`, `vistas`, `imagen`, `cabecera`, `estadisticas`, `previa` (también de un candidato y de un recorte), `registro`, `abrirImagen`, `guardarImagen`, `duplicarVista`, `activarVista`, `cerrarVista`, `deshacer`, `rehacer`, `procesoSAS`, `ayudaProceso`, `estado` (trabajos largos), `diagnosticoManchas`, `compararFinales`.
+**Siempre disponibles:** `ping`, `vistas`, `imagen`, `cabecera`, `estadisticas`, `previa` (también de un candidato y de un recorte), `verPrevia` (previas sueltas de una comparación en detalle), `registro`, `abrirImagen`, `guardarImagen`, `duplicarVista`, `activarVista`, `cerrarVista`, `deshacer`, `rehacer`, `procesoSAS`, `ayudaProceso`, `estado` (trabajos largos), `diagnosticoManchas`, `compararFinales`.
 
 **Guardar.** Las versiones van en `.xisf` (32 bits en coma flotante) con nombre nuevo, en una carpeta nueva junto al master. Nunca sobre el master.
 

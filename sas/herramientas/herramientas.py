@@ -31,6 +31,7 @@ import orton as _orton
 import polvo as _polvo
 import debil as _debil
 import medidas as M
+import plancha as _plancha
 from medidas import _r
 
 VERSION = "0.1.0"
@@ -555,6 +556,11 @@ def estadisticas(ctx, vista=None, rect=None, bordes=None):
         r["caida_vs_centro"] = {z: [_r(m - c) for m, c in zip(med[z], med["centro"])]
                                 for z in ("izquierda", "derecha", "arriba", "abajo")}
     return r
+
+
+def verPrevia(ctx, ficheros=None):
+    """Devuelve previas que ya existen (las sueltas de una comparación) para mirarlas en detalle."""
+    return _plancha.ver(ficheros)
 
 
 def previa(ctx, vista=None, lado=1600, rect=None, enlazado=None, fichero=None, candidato=None, estirar=None):
@@ -1886,6 +1892,10 @@ def _galeria(r, base_p, modo=None, lado=800, original=True):
             c["previa_error"] = str(e)[:120]
         if c.get("id") == r.get("recomendado"):
             c["recomendado"] = True
+    try:                                        # plancha para el modelo (19 dic 2026); las sueltas siguen en el JSON
+        _plancha.hacer(r, TRABAJO)
+    except Exception as e:
+        r["plancha_error"] = str(e)[:120]
     return r
 
 
@@ -5731,6 +5741,7 @@ LISTA = {
     "cabecera": cabecera,
     "estadisticas": estadisticas,
     "previa": previa,
+    "verPrevia": verPrevia,
     "analizarMaster": analizarMaster,
     "registro": registro,
     "abrirImagen": abrirImagen,

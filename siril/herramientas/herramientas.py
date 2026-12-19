@@ -199,6 +199,12 @@ def estadisticas(siril, rect=None, bordes=None):
     return r
 
 
+def verPrevia(siril, ficheros=None):
+    """Devuelve previas que ya existen (las sueltas de una comparación) para mirarlas en detalle."""
+    import plancha as _plancha
+    return _plancha.ver(ficheros)
+
+
 def previa(siril, lado=1600, rect=None, enlazado=None, fichero=None):
     """JPG con el autoestirado de Siril (sin tocar la imagen). Con rect, recorte al 100 % si cabe en 'lado'.
     enlazado: por defecto, por canal si la imagen es lineal (un master sin calibrar sale azul o verde con el estirado
@@ -792,6 +798,7 @@ LISTA = {
     "imagen": imagen,
     "estadisticas": estadisticas,
     "previa": previa,
+    "verPrevia": verPrevia,
     "analizarMaster": analizarMaster,
     "estrellas": estrellas,
     "medirRendimiento": medirRendimiento,

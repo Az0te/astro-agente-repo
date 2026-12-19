@@ -86,6 +86,29 @@
    }
   },
   {
+   "nombre": "verPrevia",
+   "fichero": "herramientas.py",
+   "nivel": "lectura",
+   "timeout_s": 30,
+   "descripcion": "Te enseña a tamaño completo previas que ya existen: las sueltas de una comparación (previa, previa_quita, previa_recorte de cada candidato, o las de partida en original), cuando la plancha no basta para ver el detalle. Hasta 6 por llamada. No crea ni toca nada.",
+   "resumen": "Ver en detalle previas sueltas ya hechas (rutas del JSON de una comparación).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "ficheros": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "Rutas .jpg tal cual vienen en el resultado (previa, previa_quita, previa_recorte)."
+     }
+    },
+    "required": [
+     "ficheros"
+    ]
+   }
+  },
+  {
    "nombre": "analizarMaster",
    "fichero": "herramientas.py",
    "nivel": "lectura",

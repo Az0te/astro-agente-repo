@@ -267,6 +267,11 @@ def _galeria(r, info, base, modo=None, lado=800, original=True):
             c["previa_error"] = str(e)[:120]
         if c.get("id") == r.get("recomendado"):
             c["recomendado"] = True
+    try:                                        # plancha para el modelo (19 dic 2026); las sueltas siguen en el JSON
+        import plancha as _plancha
+        _plancha.hacer(r, TRABAJO)
+    except Exception as e:
+        r["plancha_error"] = str(e)[:120]
     return r
 
 

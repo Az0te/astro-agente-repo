@@ -2,6 +2,12 @@
 
 ## Sin publicar
 
+- **Previas en plancha** (19 dic 2026, Rafael eligió la opción C, `sas/herramientas/plancha.py` y `siril/herramientas/plancha.py` nuevos, `herramientas.py`, `siril/herramientas/pasos.py`, `chat.py`, `manifiesto.json`, `index.ts` y `dist/` de los dos MCP, anexos I y K):
+  - Cada `…Candidatos` guarda además `<grupo>_plancha.jpg`: la de partida y los 6 mejores (mismo orden que antes), con número, id, método, «RECOMENDADO» y `no_cumple`; en gradiente, resultado y gradiente eliminado. El JSON lleva `plancha` y `plancha_orden`.
+  - El MCP y los chats mandan al modelo esa plancha en vez de una imagen por previa: en M31, 13 680 → 2 773 tokens de previas (−80 %). La galería del chat sigue con las sueltas.
+  - Las previas sueltas a tamaño completo no cambian (disco y JSON) y sirven para el dosier; `verPrevia(ficheros)` (nueva, de las de siempre) se las enseña al modelo en detalle.
+  - `*_PLANCHA=0` vuelve a las sueltas (con `IMAGENES=n`). Si falta PIL o falla la plancha, también.
+
 - **Arreglos del MCP por pasos y comparativa de tokens** (19 dic 2026, Rafael, `sas/herramientas/medidas.py`, `sas/herramientas/herramientas.py`, `siril/herramientas/pasos.py`, `sas/puente/puente.py`, `siril/puente/SirilAstroPilot.py`, `index.ts` y `dist/` de los dos MCP, `pruebas/comparativa-tokens-2026-12-19.md` nuevo):
   - `gradienteCandidatos` repetía cada `no_cumple` (se medía dos veces el aplanado); ahora una vez, y las galerías de todas las `…Candidatos` quitan repetidos.
   - La planitud estirada ya no cambia el recomendado a uno con `no_cumple`; si no queda otro, el motivo lo dice. En M31 recomendaba un candidato que se llevaba un 9,5 % de estructura; ahora SRGC + bordes.

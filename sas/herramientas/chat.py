@@ -94,6 +94,9 @@ MAL_FORMADA = ("Tu última respuesta tenía una llamada a herramienta mal formad
                "siguiente.")
 MAX_FALLOS_HERRAMIENTA = 3                              # fallos seguidos de una herramienta antes de pedir que la deje
 RECORTE_BLOQUE = 0.6                                    # al desbordar, el historial se deja de una vez en el 60 % del límite
+# Plancha (19 dic 2026): en una comparación se manda al modelo UNA imagen con la de partida y los 6 mejores en
+# vez de una por previa (−80 % de tokens en M31); la galería del chat sigue con las sueltas. SETIASTROPILOT_PLANCHA=0 la quita.
+PLANCHA = os.environ.get("SETIASTROPILOT_PLANCHA", "1").strip() != "0"
 MAX_IMAGENES = 6                                        # previas por resultado que se mandan a un modelo con visión
 MAX_RESULTADO = 6000                                    # caracteres de cada resultado que vuelven al modelo local
 MAX_EMPUJONES = 2                                       # turnos vacíos seguidos (todo en «thinking») que se reintentan
@@ -299,7 +302,7 @@ def prompt_sistema(funcs, internet, idioma="es", por_pasos=False):
 # Traspaso al pulsar «Limpiar» (29 nov 2026, IC 434: tras limpiar, «siguiente paso» repitió la deconvolución ya hecha).
 # La ventana apunta las llamadas que hacen algo (no las de sólo mirar) y la última respuesta; tras «Limpiar», el primer
 # mensaje lleva ese resumen corto en vez de todo el historial.
-SOLO_MIRAR = {"vistas", "imagen", "estadisticas", "previa", "cabecera", "registro", "estado", "ping", "ficha", "paso",
+SOLO_MIRAR = {"vistas", "imagen", "estadisticas", "previa", "verPrevia", "cabecera", "registro", "estado", "ping", "ficha", "paso",
               "ayudaProceso", "listaCurvas", "ToolSearch", "Glob", "Grep", "Read", "LS", "simbad", "wikipedia", "leerWeb",
               "WebSearch", "WebFetch", "TodoWrite"}
 MAX_BITACORA = 40
@@ -433,7 +436,8 @@ def _galeria_de(txt):
         return None
     cs = _orden_candidatos(cs, o.get("recomendado"))
     return {"candidatos": cs[:MAX_GALERIA], "ocultos": max(0, len(cs) - MAX_GALERIA), "recomendado": o.get("recomendado"),
-            "motivo": o.get("motivo"), "original": o.get("original") if isinstance(o.get("original"), dict) else None}
+            "motivo": o.get("motivo"), "original": o.get("original") if isinstance(o.get("original"), dict) else None,
+            "plancha": o.get("plancha") if PLANCHA else None}
 
 
 def _resumir(txt, n=450):
@@ -834,7 +838,9 @@ def mensaje_imagenes(nombre, rutas):
     if not partes:
         return None
     return {"role": "user", "_imagenes": True,
-            "content": [{"type": "text", "text": f"Previas que ha devuelto {nombre} (en una comparación, los mejores candidatos primero):"}] + partes}
+            "content": [{"type": "text", "text": f"Previas que ha devuelto {nombre} (en una comparación, una plancha con la de "
+                                                 "partida y los mejores numerados; las sueltas a tamaño completo están en el "
+                                                 "resultado y verPrevia las enseña en detalle):"}] + partes}
 
 
 def _olvidar_imagenes(mensajes, guardar=2):
@@ -1164,7 +1170,8 @@ class MotorLocal:
                     if reg:
                         reg.resultado(i_ll, nombre, contenido, res.get("estado"), txt, round(time.time() - t1, 1))
                     if self.api.get("vision") and res.get("estado") == "ok":
-                        nuevas = [c["previa"] for c in gal["candidatos"] if c.get("previa")] if gal else _jpgs(txt)
+                        nuevas = ([gal["plancha"]] if gal and gal.get("plancha") else
+                                  [c["previa"] for c in gal["candidatos"] if c.get("previa")] if gal else _jpgs(txt))
                         imagenes += [p for p in nuevas if p not in imagenes]
                 else:
                     self.mensajes.append({"role": "tool", "tool_name": nombre, "content": contenido})

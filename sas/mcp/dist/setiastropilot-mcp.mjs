@@ -17481,6 +17481,7 @@ var trabajos = /* @__PURE__ */ new Map();
 var esperarHasta = (p, s) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), s * 1e3))]);
 var texto = (t, error2 = false) => ({ content: [{ type: "text", text: t }], ...error2 ? { isError: true } : {} });
 var MAX_IMAGENES = Math.max(0, Number(process.env.SETIASTROPILOT_IMAGENES ?? 6));
+var PLANCHA = (process.env.SETIASTROPILOT_PLANCHA ?? "1").trim() !== "0";
 var MAX_BYTES_IMAGEN = 3e6;
 var esObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 var esJpg = (x) => typeof x === "string" && /\.jpe?g$/i.test(x);
@@ -17521,6 +17522,19 @@ function previas(res) {
   const cs = Array.isArray(res.candidatos) ? res.candidatos.filter(esObj).filter((c) => c.id) : [];
   if (cs.some((c) => esJpg(c.previa))) {
     const orden = ordenCandidatos(cs, res.recomendado);
+    const pl = PLANCHA && esJpg(res.plancha) ? imagen(res.plancha) : null;
+    if (pl) {
+      const ids = Array.isArray(res.plancha_orden) ? res.plancha_orden.map(String) : orden.slice(0, 6).map((c) => String(c.id));
+      const lineas = ids.map((id, i) => {
+        const c = cs.find((x) => x.id === id) ?? {};
+        const rec = c.recomendado === true || id === res.recomendado;
+        const nc = Array.isArray(c.no_cumple) && c.no_cumple.length ? ` \xB7 \u2717 ${c.no_cumple.length} no_cumple` : "";
+        return `${i + 1}. ${id} \u2014 ${String(c.metodo ?? "")}${rec ? " \u2605 recomendado" : ""}${nc}`;
+      });
+      const resto2 = orden.length - ids.length;
+      return [{ type: "text", text: `PLANCHA DE PREVIAS (ens\xE9\xF1asela al usuario con el n\xFAmero, m\xE9todo y m\xE9tricas de cada uno; arriba a la izquierda la de partida, luego los mejores en orden; en cada candidato, el resultado y lo que quita (en gradiente, el gradiente eliminado) o el recorte al 100 %)${resto2 > 0 ? `; +${resto2} candidatos m\xE1s en el JSON` : ""}. Para ver uno en detalle: verPrevia(ficheros=[rutas previa, previa_quita o previa_recorte del JSON]); en SASpro, previa(candidato=<id>, rect=[\u2026]) para un recorte nuevo.
+` + lineas.join("\n") }, pl];
+    }
     const top = orden.slice(0, MAX_IMAGENES);
     if (esObj(res.original)) poner("De partida (original)", [res.original.previa, res.original.previa_recorte]);
     top.forEach((c, i) => {

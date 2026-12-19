@@ -83,3 +83,7 @@ Desde el 19 dic 2026 (tarde), el resumen entero sólo lo manda el MCP cuyo progr
 ## Comparativa con el SASpro real (19 dic 2026)
 
 Mismo recorrido (M31 HDR: abrir, `gradienteCandidatos`, `estirarCandidatos`, cerrar) en los tres modos: contexto al final ≈ 73 200 tokens con la lista larga (más la skill), ≈ 61 450 con la compacta y ≈ 35 650 por pasos; fijo por petición 44 440 / 32 680 / 600. Resultados idénticos (candidatos, métricas, recomendado, orden de previas) y sin errores. Detalle en [comparativa-tokens-2026-12-19.md](comparativa-tokens-2026-12-19.md).
+
+## Previas en plancha (19 dic 2026)
+
+Rafael eligió la opción C de las tres probadas (A: una imagen de 881 px por previa, 13 680 tokens en gradiente + estirado de M31; B: a 512 px, 4 620; C: una plancha por comparación, 2 773). Desde ahora el MCP y los chats mandan la plancha (`plancha.py`, ~1 530 tokens en gradiente y ~1 240 en estirado); las sueltas siguen en disco y en el JSON, y `verPrevia` enseña una en detalle cuando hace falta (~684 tokens cada una). `*_PLANCHA=0` vuelve a las sueltas. Con esto, el recorrido de M31 por pasos baja de ≈ 35 650 a ≈ 23 100 tokens de contexto al final (medido en el SASpro real: gradiente 1 553 + estirado 1 240 tokens de imagen; resultados iguales, 15 y 11 candidatos, mismo recomendado; `verPrevia` de un gradiente eliminado, 684).
