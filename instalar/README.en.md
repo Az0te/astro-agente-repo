@@ -72,6 +72,8 @@ instalar.ps1 [-Carpeta <path>] [-Simular] [-SinPreguntas] [-IA "1,3"] [-SinConfi
 
 ## Linux
 
+> **Untested beta**: only tested in a simulated environment. Step-by-step instructions in the [main README](../README.en.md#install-on-linux-untested-beta).
+
 `instalar.sh` (19 Dec 2026) does the same on Linux. Without the repository:
 
 ```

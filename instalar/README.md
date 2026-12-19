@@ -72,6 +72,8 @@ instalar.ps1 [-Carpeta <ruta>] [-Simular] [-SinPreguntas] [-IA "1,3"] [-SinConfi
 
 ## Linux
 
+> **Beta sin probar**: solo se ha probado en un entorno simulado. Instrucciones paso a paso en el [README principal](../README.md#instalación-en-linux-beta-sin-probar).
+
 `instalar.sh` (19 dic 2026) hace lo mismo en Linux. Sin el repositorio:
 
 ```
