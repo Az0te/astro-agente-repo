@@ -17412,8 +17412,24 @@ async function estado(args) {
   const lineas = [];
   if (args?.trabajo) {
     const t = trabajos.get(args.trabajo);
-    if (!t) lineas.push(`Trabajo ${args.trabajo}: desconocido o ya recogido.`);
-    else {
+    if (!t) {
+      const seg = Math.max(0, Math.min(ESPERA_MAX_S, args.esperar_s ?? ESPERA_MAX_S));
+      const hasta = Date.now() + seg * 1e3;
+      let x = null;
+      let fallo = "";
+      for (; ; ) {
+        const g = await pedir("__recoger", { id: args.trabajo });
+        x = g.estado === "ok" ? g.resultado : null;
+        fallo = g.estado === "ok" ? "" : String(g.error ?? "sin respuesta");
+        if (x?.encontrado && x.respuesta) return formatear(x.respuesta);
+        if (!(x?.en_marcha || x?.en_cola) || Date.now() >= hasta) break;
+        await new Promise((ok) => setTimeout(ok, 2e3));
+      }
+      if (x?.en_marcha) lineas.push(`Trabajo ${args.trabajo} (${x.herramienta}) sin terminar: sigue en marcha en Siril desde hace ${x.desde_s} s; vuelve a llamar a estado con este trabajo.`);
+      else if (x?.en_cola) lineas.push(`Trabajo ${args.trabajo} sin terminar: en cola en Siril; vuelve a llamar a estado con este trabajo.`);
+      else if (fallo) lineas.push(`Trabajo ${args.trabajo}: no he podido preguntar al puente (${fallo}).`);
+      else lineas.push(`Trabajo ${args.trabajo}: desconocido (ni en marcha ni entre las \xFAltimas respuestas guardadas).`);
+    } else {
       const seg = Math.max(0, Math.min(ESPERA_MAX_S, args.esperar_s ?? ESPERA_MAX_S));
       const r = t.r ?? await esperarHasta(t.promesa, seg);
       if (r) {
@@ -17428,7 +17444,7 @@ async function estado(args) {
     if (!listaCompleta) {
       listaCompleta = true;
       avisarLista();
-      lineas.push(MODO_PASOS ? `Herramientas de Siril cargadas por pasos: paso(<c\xF3digo>) da la ficha y las herramientas de cada paso, ejecutar(funcion, args) las lanza. Si tu cliente no ve paso ni ejecutar, empieza una conversaci\xF3n nueva con Siril abierto.` : `Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todav\xEDa, empieza una conversaci\xF3n nueva con Siril abierto.`);
+      lineas.push(MODO_PASOS ? `Herramientas de Siril cargadas por pasos: paso(<c\xF3digo>) da la ficha y las herramientas de cada paso, ejecutar(funcion, args) las lanza. Si tu cliente no ve paso ni ejecutar, empieza una conversaci\xF3n nueva con Siril abierto.${reglasPendientes ? " ANTES DE PROCESAR, paso('reglas'): las reglas de la gu\xEDa no llegaron al conectar (Siril estaba cerrado)." : ""}` : `Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todav\xEDa, empieza una conversaci\xF3n nueva con Siril abierto.`);
     }
     const x = e.resultado;
     lineas.push(`Puente de Siril: abierto (versi\xF3n ${x.version})`);
@@ -17467,14 +17483,18 @@ function fichasGuia() {
 }
 var avisarLista = () => {
 };
+var reglasPendientes = false;
+var instruccionesCerrado = `Gu\xEDa de procesado de astrofotograf\xEDa (skill astro-procesado) para Siril. Siril est\xE1 cerrado ahora. Cuando el usuario quiera procesar en Siril: que lo abra, llama a estado y luego a paso('reglas') (las reglas de la gu\xEDa, obligatorias antes de procesar); despu\xE9s paso(<c\xF3digo>) por cada paso y ejecutar(funcion, args).`;
 async function puenteAbierto() {
   const r = await esperarHasta(pedir("__estado", {}), 1.5);
   return r === null || r.estado === "ok";
 }
 async function main() {
+  const reglasCortas = INSTRUCCIONES && MODO_PASOS && !await puenteAbierto();
+  if (reglasCortas) reglasPendientes = true;
   const server = new Server({ name: "sirilastropilot", version: VERSION }, {
     capabilities: { tools: { listChanged: true }, resources: {} },
-    ...INSTRUCCIONES ? { instructions: instrucciones(GUIA, "Siril") } : {}
+    ...INSTRUCCIONES ? { instructions: reglasCortas ? instruccionesCerrado : instrucciones(GUIA, "Siril") } : {}
   });
   avisarLista = () => {
     server.sendToolListChanged().catch(() => {
@@ -17492,7 +17512,7 @@ async function main() {
   const herramientaPaso = {
     name: "paso",
     description: "Gu\xEDa y herramientas de Siril por pasos: devuelve la ficha del paso (guia/), su fila de la tabla \xABHerramientas por paso\xBB del anexo y las herramientas que tocan con sus par\xE1metros. Ll\xE1malo al empezar cada paso; no hace falta leer la ficha aparte. Tambi\xE9n paso('siempre') (las de siempre), paso('lineal'|'no_lineal'|'todas') (lista con resumen) o paso('<herramienta>') (su esquema).",
-    inputSchema: { type: "object", required: ["paso"], properties: { paso: { type: "string", description: "C\xF3digo de la tabla del anexo (L1\u2026L17, NL1\u2026NL11), 'cometa', 'siempre', 'lineal', 'no_lineal', 'todas' o el nombre de una herramienta." } } }
+    inputSchema: { type: "object", required: ["paso"], properties: { paso: { type: "string", description: "C\xF3digo de la tabla del anexo (L1\u2026L17, NL1\u2026NL11), 'cometa', 'siempre', 'lineal', 'no_lineal', 'todas', 'reglas' (reglas de la gu\xEDa) o el nombre de una herramienta." } } }
   };
   const herramientaEjecutar = {
     name: "ejecutar",
@@ -17519,6 +17539,10 @@ async function main() {
     try {
       if (name === "estado") return await estado(args ?? {});
       if (name === "paso") {
+        if (/^(reglas|rules|guia|guía)$/i.test(String(args?.paso ?? "").trim())) {
+          reglasPendientes = false;
+          return texto(instrucciones(GUIA, "Siril") || "No encuentro guia/SKILL.md.");
+        }
         const funcs = leerManifiesto();
         return texto(JSON.stringify(new Pasos(GUIA, ANEXO, funcs).leer(String(args?.paso ?? ""), funcs), null, 1));
       }

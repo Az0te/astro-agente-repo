@@ -194,6 +194,10 @@ def _galeria(r, info, base, modo=None, lado=800, original=True):
     estrellas, el del recomendado, porque la de partida tiene otro fondo) para que las diferencias se vean de verdad.
     modo: 'modelo' (gradiente), 'estrellas', 'diferencia' (ruido, contraste, saturación, núcleo: añade un recorte al
     100 % del centro, previa_recorte) o None. Marca el recomendado. Si algo falla, la comparación sigue sin galería."""
+    for c in r.get("candidatos", []):            # sin avisos repetidos (19 dic 2026: no_cumple doble en gradiente)
+        for k in ("no_cumple", "avisos"):
+            if isinstance(c.get(k), list):
+                c[k] = list(dict.fromkeys(c[k]))
     paso = max(1, int(np.ceil(max(info["alto"], info["ancho"]) / lado)))
     b = base[:, ::paso, ::paso].astype(np.float32)
     cands = r.get("candidatos", [])
@@ -948,8 +952,9 @@ def _aplanado_gradiente(c, extenso, umbral=5.0):
         x["metricas"]["aplanado_vs_p1_pct"] = _r(ap, 1)
         if extenso and ap > umbral:
             fuera.append(x["id"])
-            x.setdefault("no_cumple", []).append(f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1 "
-                                                  f"(> {umbral:g} %): se lleva nebulosa extensa")
+            t = f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1 (> {umbral:g} %): se lleva nebulosa extensa"
+            if t not in x.setdefault("no_cumple", []):  # sin repetir si se llama dos veces (como en SASpro)
+                x["no_cumple"].append(t)
     return fuera
 
 
@@ -1262,6 +1267,9 @@ def _planitud_gradiente(r, base, tipo, info):
         q0 = rec["metricas"].get("objeto_quitado_pct") or 0
         pool = [c for c in r["candidatos"] if abs(c["metricas"].get("objeto_quitado_pct") or 0) <= max(q0 + 2, 5)
                 and abs(c["metricas"].get("copia_objeto") or 0) <= 0.5]
+        # Sin no_cumple si hay alguno que lo cumpla todo: en M31 por el MCP (19 dic 2026) se recomendaba por planitud el
+        # «fuera del halo + crominancia + cielo con máscara», marcado no_cumple por aplanar, y salía primero con su ✗.
+        pool = [c for c in pool if not c.get("no_cumple")] or pool
         mejor = min(pool, key=lambda c: c["metricas"]["planitud_estirada"], default=None)
         if mejor is not None and mejor["id"] != rec["id"] and (
                 mejor["metricas"]["planitud_estirada"] <= _debil.PLANITUD_TOPE
@@ -1270,7 +1278,9 @@ def _planitud_gradiente(r, base, tipo, info):
             r["recomendado"] = mejor["id"]
             r["motivo"] = (f"Por planitud estirada: {rec['metodo']} deja {rec['metricas']['planitud_estirada']} en "
                            f"{rec['metricas']['planitud_zona']} (máx {_debil.PLANITUD_TOPE}); {mejor['metodo']} deja "
-                           f"{mejor['metricas']['planitud_estirada']} sin llevarse más objeto. Antes: " + str(r.get("motivo") or ""))
+                           f"{mejor['metricas']['planitud_estirada']} sin llevarse más objeto"
+                           + (" (OJO: tiene no_cumple; no hay otro más plano que lo cumpla todo)" if mejor.get("no_cumple") else "")
+                           + ". Antes: " + str(r.get("motivo") or ""))
             rec = mejor
         if rec["metricas"]["planitud_estirada"] > _debil.PLANITUD_TOPE:
             r["AVISO_PLANITUD"] = (f"Ningún candidato deja el cielo plano al estirar: el recomendado deja "

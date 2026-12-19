@@ -2,6 +2,14 @@
 
 ## Sin publicar
 
+- **Arreglos del MCP por pasos y comparativa de tokens** (19 dic 2026, Rafael, `sas/herramientas/medidas.py`, `sas/herramientas/herramientas.py`, `siril/herramientas/pasos.py`, `sas/puente/puente.py`, `siril/puente/SirilAstroPilot.py`, `index.ts` y `dist/` de los dos MCP, `pruebas/comparativa-tokens-2026-12-19.md` nuevo):
+  - `gradienteCandidatos` repetía cada `no_cumple` (se medía dos veces el aplanado); ahora una vez, y las galerías de todas las `…Candidatos` quitan repetidos.
+  - La planitud estirada ya no cambia el recomendado a uno con `no_cumple`; si no queda otro, el motivo lo dice. En M31 recomendaba un candidato que se llevaba un 9,5 % de estructura; ahora SRGC + bordes.
+  - Trabajos largos tras reconectar: el puente guarda las últimas 40 respuestas (`respuestas/<id>.json`) y `estado(trabajo)` las recoge con `__recoger` aunque el MCP se haya reiniciado; espera como con un trabajo propio.
+  - El puente relanzado en el mismo SASpro cargaba las herramientas viejas de `sys.modules`; ahora las descarta.
+  - Con SAS y Siril configurados, el resumen de reglas sólo lo manda el MCP del programa abierto al conectar (antes, dos copias: ~3 900 tokens); el otro, una línea, y `paso('reglas')`.
+  - Comparativa en el SASpro real, mismo recorrido en los modos antiguo, compacto y por pasos: ≈ 73 200 / 61 450 / 35 650 tokens de contexto al final, 44 440 / 32 680 / 600 fijos por petición; resultados idénticos y sin errores. Reconexión a mitad de gradiente probada. **Siril sin probar dentro del programa; Claude Desktop sin probar** (pasos para Rafael en la comparativa).
+
 - **Previas de cada paso y de los candidatos en las tres interfaces** (19 dic 2026, Rafael, `sas/mcp/src/index.ts`, `siril/mcp/src/index.ts` y sus `dist/`, `sas/herramientas/chat.py`, `siril/herramientas/chat.py`, `siril/herramientas/pasos.py`, `guia/SKILL.md`):
   - El MCP de SAS y el de Siril adjuntan las previas como imágenes en el resultado: en una comparación, la de partida y los 6 mejores candidatos (recomendado primero, luego por número de `no_cumple`), cada uno con su etiqueta y dos imágenes (previa y gradiente eliminado o recorte al 100 %); en un paso, sus JPG. Antes sólo devolvían texto. `*_IMAGENES` cambia el tope (6).
   - Los chats con Claude (CLI) o Codex no pintaban la galería: el resultado llega como «nombre (x s):» + JSON y no se leía. Ahora se lee, la galería enseña los 6 mejores y avisa de los ocultos; a la IA local le llegan las previas en ese orden.

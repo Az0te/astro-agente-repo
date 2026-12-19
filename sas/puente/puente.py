@@ -27,6 +27,13 @@ CARPETA_H = AQUI.parent / "herramientas"
 if str(CARPETA_H) not in sys.path:
     sys.path.insert(0, str(CARPETA_H))
 
+# Puente relanzado en el mismo SASpro (arranque_mcp.py carga este fichero de nuevo): las herramientas de la vez anterior
+# siguen en sys.modules y «import herramientas» daba el código viejo, sin recargar porque el sello ya era el de los
+# ficheros nuevos (19 dic 2026: los arreglos de gradiente no se veían tras reiniciar el puente). Se descartan antes.
+for _n, _m in list(sys.modules.items()):
+    if _n != "chat" and str(getattr(_m, "__file__", "") or "").lower().startswith(str(CARPETA_H.resolve()).lower()):
+        del sys.modules[_n]
+
 import herramientas as H  # noqa: E402  (después de ajustar sys.path)
 
 DATOS = Path(os.environ.get("SETIASTROPILOT_DATOS") or Path.home() / ".setiastropilot")   # otra en las pruebas
@@ -98,6 +105,41 @@ def _resumen(r, n=1500):
     except Exception:
         t = str(r)
     return t if len(t) <= n else t[:n] + "…"
+
+
+# Respuestas guardadas (19 dic 2026): si el cliente se cierra con una herramienta larga en marcha (Claude Desktop
+# reiniciado, el script de prueba del MCP), la respuesta se perdía. Ahora cada una se guarda en <DATOS>/respuestas/<id>.json
+# (las 40 últimas) y __recoger(id) la devuelve, o dice si sigue en marcha o en cola.
+RESPUESTAS_MAX = 40
+
+
+def guardar_respuesta(d):
+    try:
+        if not d.get("id"):
+            return
+        carpeta = DATOS / "respuestas"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / f"{d['id']}.json").write_text(json.dumps(d, default=a_json, ensure_ascii=False), encoding="utf-8")
+        viejas = sorted(carpeta.glob("*.json"), key=lambda f: f.stat().st_mtime)[:-RESPUESTAS_MAX]
+        for f in viejas:
+            f.unlink(missing_ok=True)
+    except Exception as e:
+        print(f"[respuestas] no se pudo guardar: {e}", flush=True)
+
+
+def recoger_respuesta(id_, actual, cola):
+    id_ = str(id_ or "")
+    if not id_ or "/" in id_ or "\\" in id_ or ".." in id_:
+        return {"encontrado": False}
+    f = DATOS / "respuestas" / f"{id_}.json"
+    if f.exists():
+        return {"encontrado": True, "respuesta": json.loads(f.read_text(encoding="utf-8"))}
+    if actual is not None and actual.id == id_:
+        return {"encontrado": False, "en_marcha": True, "herramienta": actual.nombre,
+                "desde_s": round(time.time() - actual.inicio, 1)}
+    if any(getattr(t, "id", None) == id_ for t in list(cola.queue)):
+        return {"encontrado": False, "en_cola": True}
+    return {"encontrado": False}
 
 
 class Trabajo:
@@ -296,6 +338,9 @@ class Puente:
                         "en_cola": puente.cola.qsize(),
                         "sesion_mcp": puente.trazas.sesion_abierta(),   # registro (5 dic 2026)
                     }})
+                if nombre == "__recoger":
+                    return self.enviar({"estado": "ok", "resultado": recoger_respuesta(
+                        (p.get("args") or {}).get("id"), puente.actual, puente.cola)})
                 if nombre == "__historial":
                     n = max(1, min(HIST_MAX, int((p.get("args") or {}).get("n", 20) or 20)))
                     return self.enviar({"estado": "ok", "resultado": puente.historial[-n:]})
@@ -402,8 +447,6 @@ class Puente:
         except Exception as e:
             t.respuesta = {"estado": "error", "error": f"{type(e).__name__}: {e}"}
             self.log(f"{t.nombre}: {e}\n{traceback.format_exc()}")
-        finally:
-            self.actual = None
         t.respuesta.update(herramienta=t.nombre, duracion_ms=int((time.time() - t.inicio) * 1000))
         if getattr(t, "permiso", None):
             t.respuesta["permiso"] = t.permiso
@@ -416,6 +459,10 @@ class Puente:
         if self.trazas.aviso:
             self.log(self.trazas.aviso)
             self.trazas.aviso = None
+        # La respuesta se guarda antes de soltar «actual»: si no, estado(trabajo) tras reconectar caía en el hueco entre
+        # los dos y daba el trabajo por desconocido (19 dic 2026).
+        guardar_respuesta({"id": t.id, **t.respuesta})
+        self.actual = None
         t.hecho.set()
 
     def _permitido(self, t, motivo):

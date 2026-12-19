@@ -351,6 +351,14 @@ def medir_esquinas(base, C):
             "bordes_sigma": bo, "peor_borde_sigma": max(abs(x) for x in bo) if bo else None}
 
 
+def _anadir_una_vez(x, clave, texto):
+    """Añade el aviso sólo si no está: aplanado_gradiente se llama dos veces sobre los mismos candidatos (recomendación
+    y diagnóstico de manchas) y cada aviso salía repetido (M31 por el MCP, 19 dic 2026)."""
+    lista = x.setdefault(clave, [])
+    if texto not in lista:
+        lista.append(texto)
+
+
 def aplanado_gradiente(c, extenso, umbral=5.0):
     """Cuánto más aplana cada modelo la estructura grande que el polinomio 1 (aplanado_vs_p1_pct). En campos con objeto
     extenso, los que aplanan > 'umbral' % más no se recomiendan (se devuelven sus ids). Igual que en Siril."""
@@ -374,13 +382,13 @@ def aplanado_gradiente(c, extenso, umbral=5.0):
         # La excepción no vale para las cadenas que acaban en el modelo del cielo con máscara (SRGC + bordes + cielo con
         # máscara): ese modelo sí aplana la nebulosa que llena el campo (18–63 % en IC 1396).
         if extenso and ap > umbral and (x.get("proceso") == "srgc" or str(x.get("metodo", "")).startswith("SRGC"))                 and "cielo con máscara" not in str(x.get("metodo", "")):
-            x.setdefault("avisos", []).append(f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1; "
-                                              "SRGC sigue el gradiente real del survey, no se descarta por esto")
+            _anadir_una_vez(x, "avisos", f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1; "
+                                         "SRGC sigue el gradiente real del survey, no se descarta por esto")
             continue
         if extenso and ap > umbral:
             fuera.append(x["id"])
-            x.setdefault("no_cumple", []).append(f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1 "
-                                                  f"(> {umbral:g} %): se lleva nebulosa extensa")
+            _anadir_una_vez(x, "no_cumple", f"aplana la estructura grande un {_r(ap, 1)} % más que el polinomio 1 "
+                                            f"(> {umbral:g} %): se lleva nebulosa extensa")
     return fuera
 
 

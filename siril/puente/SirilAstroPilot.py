@@ -116,6 +116,41 @@ def a_json(o):
     return str(o)
 
 
+# Respuestas guardadas (19 dic 2026): si el cliente se cierra con una herramienta larga en marcha (Claude Desktop
+# reiniciado, el script de prueba del MCP), la respuesta se perdía. Ahora cada una se guarda en <DATOS>/respuestas/<id>.json
+# (las 40 últimas) y __recoger(id) la devuelve, o dice si sigue en marcha o en cola.
+RESPUESTAS_MAX = 40
+
+
+def guardar_respuesta(d):
+    try:
+        if not d.get("id"):
+            return
+        carpeta = DATOS / "respuestas"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        (carpeta / f"{d['id']}.json").write_text(json.dumps(d, default=a_json, ensure_ascii=False), encoding="utf-8")
+        viejas = sorted(carpeta.glob("*.json"), key=lambda f: f.stat().st_mtime)[:-RESPUESTAS_MAX]
+        for f in viejas:
+            f.unlink(missing_ok=True)
+    except Exception as e:
+        print(f"[respuestas] no se pudo guardar: {e}", flush=True)
+
+
+def recoger_respuesta(id_, actual, cola):
+    id_ = str(id_ or "")
+    if not id_ or "/" in id_ or "\\" in id_ or ".." in id_:
+        return {"encontrado": False}
+    f = DATOS / "respuestas" / f"{id_}.json"
+    if f.exists():
+        return {"encontrado": True, "respuesta": json.loads(f.read_text(encoding="utf-8"))}
+    if actual is not None and actual.id == id_:
+        return {"encontrado": False, "en_marcha": True, "herramienta": actual.nombre,
+                "desde_s": round(time.time() - actual.inicio, 1)}
+    if any(getattr(t, "id", None) == id_ for t in list(cola.queue)):
+        return {"encontrado": False, "en_cola": True}
+    return {"encontrado": False}
+
+
 class Manejador(socketserver.StreamRequestHandler):
     def enviar(self, d):
         try:
@@ -142,6 +177,9 @@ class Manejador(socketserver.StreamRequestHandler):
                 "en_cola": cola.qsize(),
                 "sesion_mcp": TRAZAS.sesion_abierta(),   # registro: sesión del MCP abierta (5 dic 2026)
             }})
+        if nombre == "__recoger":
+            return self.enviar({"estado": "ok", "resultado": recoger_respuesta(
+                (p.get("args") or {}).get("id"), actual["trabajo"], cola)})
         if nombre == "__historial":
             n = max(1, min(HIST_MAX, int(p.get("args", {}).get("n", 20) or 20)))
             return self.enviar({"estado": "ok", "resultado": historial[-n:]})
@@ -332,8 +370,6 @@ def ejecutar(siril, t: Trabajo):
         t.respuesta = {"estado": "error", "error": f"{type(e).__name__}: {e}"}
         _log_error(siril, t, e)
         traceback.print_exc()
-    finally:
-        actual["trabajo"] = None
     t.respuesta.update(herramienta=t.nombre, duracion_ms=int((time.time() - t.inicio) * 1000))
     historial.append({"hora": time.strftime("%H:%M:%S", time.localtime(t.inicio)), "herramienta": t.nombre,
                       "args": _resumen(t.args, 300), "estado": t.respuesta.get("estado"),
@@ -344,6 +380,10 @@ def ejecutar(siril, t: Trabajo):
     if TRAZAS.aviso:
         siril.log(f"[SirilAstroPilot] {TRAZAS.aviso}", s.LogColor.SALMON)
         TRAZAS.aviso = None
+    # La respuesta se guarda antes de soltar «actual»: si no, estado(trabajo) tras reconectar caía en el hueco entre
+    # los dos y daba el trabajo por desconocido (19 dic 2026).
+    guardar_respuesta({"id": t.id, **t.respuesta})
+    actual["trabajo"] = None
     t.hecho.set()
 
 

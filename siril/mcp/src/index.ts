@@ -211,11 +211,32 @@ function formatear(r: Respuesta) {
   return t;
 }
 
+type Recogido = { encontrado?: boolean; respuesta?: Respuesta; en_marcha?: boolean; en_cola?: boolean; herramienta?: string; desde_s?: number };
+
 async function estado(args: { trabajo?: string; esperar_s?: number }) {
   const lineas: string[] = [];
   if (args?.trabajo) {
     const t = trabajos.get(args.trabajo);
-    if (!t) lineas.push(`Trabajo ${args.trabajo}: desconocido o ya recogido.`);
+    if (!t) {
+      // Otro proceso del MCP (cliente reiniciado) o ya recogido: el puente guarda las últimas respuestas (19 dic 2026).
+      // Espera como con un trabajo propio: pregunta cada 2 s hasta esperar_s.
+      const seg = Math.max(0, Math.min(ESPERA_MAX_S, args.esperar_s ?? ESPERA_MAX_S));
+      const hasta = Date.now() + seg * 1000;
+      let x: Recogido | null = null;
+      let fallo = "";
+      for (;;) {
+        const g = await pedir("__recoger", { id: args.trabajo });
+        x = g.estado === "ok" ? (g.resultado as Recogido) : null;
+        fallo = g.estado === "ok" ? "" : String(g.error ?? "sin respuesta");
+        if (x?.encontrado && x.respuesta) return formatear(x.respuesta);
+        if (!(x?.en_marcha || x?.en_cola) || Date.now() >= hasta) break;
+        await new Promise((ok) => setTimeout(ok, 2000));
+      }
+      if (x?.en_marcha) lineas.push(`Trabajo ${args.trabajo} (${x.herramienta}) sin terminar: sigue en marcha en Siril desde hace ${x.desde_s} s; vuelve a llamar a estado con este trabajo.`);
+      else if (x?.en_cola) lineas.push(`Trabajo ${args.trabajo} sin terminar: en cola en Siril; vuelve a llamar a estado con este trabajo.`);
+      else if (fallo) lineas.push(`Trabajo ${args.trabajo}: no he podido preguntar al puente (${fallo}).`);
+      else lineas.push(`Trabajo ${args.trabajo}: desconocido (ni en marcha ni entre las últimas respuestas guardadas).`);
+    }
     else {
       const seg = Math.max(0, Math.min(ESPERA_MAX_S, args.esperar_s ?? ESPERA_MAX_S));
       const r = t.r ?? (await esperarHasta(t.promesa, seg));
@@ -228,7 +249,7 @@ async function estado(args: { trabajo?: string; esperar_s?: number }) {
     if (!listaCompleta) {
       listaCompleta = true;
       avisarLista();
-      lineas.push(MODO_PASOS ? `Herramientas de Siril cargadas por pasos: paso(<código>) da la ficha y las herramientas de cada paso, ejecutar(funcion, args) las lanza. Si tu cliente no ve paso ni ejecutar, empieza una conversación nueva con Siril abierto.`
+      lineas.push(MODO_PASOS ? `Herramientas de Siril cargadas por pasos: paso(<código>) da la ficha y las herramientas de cada paso, ejecutar(funcion, args) las lanza. Si tu cliente no ve paso ni ejecutar, empieza una conversación nueva con Siril abierto.${reglasPendientes ? " ANTES DE PROCESAR, paso('reglas'): las reglas de la guía no llegaron al conectar (Siril estaba cerrado)." : ""}`
         : `Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todavía, empieza una conversación nueva con Siril abierto.`);
     }
     const x = e.resultado as { version: string; ejecutando: { herramienta: string; desde_s: number } | null; en_cola: number };
@@ -269,6 +290,10 @@ function fichasGuia(): string[] {
 // --- Servidor -----------------------------------------------------------------------------------------------
 
 let avisarLista: () => void = () => {};
+let reglasPendientes = false;      // conectó con Siril cerrado: las reglas no fueron en las instrucciones
+const instruccionesCerrado = `Guía de procesado de astrofotografía (skill astro-procesado) para Siril. Siril está cerrado ahora. `
+  + `Cuando el usuario quiera procesar en Siril: que lo abra, llama a estado y luego a paso('reglas') (las reglas de la guía, `
+  + `obligatorias antes de procesar); después paso(<código>) por cada paso y ejecutar(funcion, args).`;
 
 // ¿Contesta el puente? Sin puente, pedir() falla al momento (sin puente.json o conexión rechazada); si tarda más de
 // 1,5 s es que hay alguien escuchando (el puente ocupado con una herramienta): cuenta como abierto.
@@ -278,8 +303,12 @@ async function puenteAbierto(): Promise<boolean> {
 }
 
 async function main() {
+  // Con los dos MCP configurados (SAS y Siril), el cliente recibía el resumen de reglas dos veces (~1 970 tokens cada
+  // uno). Ahora sólo lo manda el del programa abierto al conectar; el otro, una línea, y las reglas con paso('reglas').
+  const reglasCortas = INSTRUCCIONES && MODO_PASOS && !(await puenteAbierto());
+  if (reglasCortas) reglasPendientes = true;
   const server = new Server({ name: "sirilastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} },
-      ...(INSTRUCCIONES ? { instructions: instrucciones(GUIA, "Siril") } : {}) });
+      ...(INSTRUCCIONES ? { instructions: reglasCortas ? instruccionesCerrado : instrucciones(GUIA, "Siril") } : {}) });
   avisarLista = () => { server.sendToolListChanged().catch(() => { /* cliente sin avisos */ }); };
 
   const herramientaEstado = {
@@ -300,7 +329,7 @@ async function main() {
       + "la ficha aparte. También paso('siempre') (las de siempre), paso('lineal'|'no_lineal'|'todas') (lista con resumen) o "
       + "paso('<herramienta>') (su esquema).",
     inputSchema: { type: "object", required: ["paso"], properties: { paso: { type: "string", description:
-      "Código de la tabla del anexo (L1…L17, NL1…NL11), 'cometa', 'siempre', 'lineal', 'no_lineal', 'todas' o el nombre de una herramienta." } } },
+      "Código de la tabla del anexo (L1…L17, NL1…NL11), 'cometa', 'siempre', 'lineal', 'no_lineal', 'todas', 'reglas' (reglas de la guía) o el nombre de una herramienta." } } },
   };
   const herramientaEjecutar = {
     name: "ejecutar",
@@ -330,6 +359,10 @@ async function main() {
     try {
       if (name === "estado") return await estado((args ?? {}) as { trabajo?: string; esperar_s?: number });
       if (name === "paso") {
+        if (/^(reglas|rules|guia|guía)$/i.test(String((args as { paso?: unknown })?.paso ?? "").trim())) {
+          reglasPendientes = false;
+          return texto(instrucciones(GUIA, "Siril") || "No encuentro guia/SKILL.md.");
+        }
         const funcs = leerManifiesto();
         return texto(JSON.stringify(new Pasos(GUIA, ANEXO, funcs).leer(String((args as { paso?: unknown })?.paso ?? ""), funcs), null, 1));
       }

@@ -1815,6 +1815,10 @@ def _galeria(r, base_p, modo=None, lado=800, original=True):
     (r["original"]). Si es lineal, TODAS con el mismo estirado (el de la de partida; en gradiente, el del recomendado,
     porque la de partida tiene otro fondo) para que las diferencias se vean de verdad. Con modo 'diferencia' (ruido,
     nitidez, deconvolución, núcleo, contraste) añade un recorte al 100 % del centro (previa_recorte)."""
+    for c in r.get("candidatos", []):            # sin avisos repetidos (19 dic 2026: no_cumple doble en gradiente)
+        for k in ("no_cumple", "avisos"):
+            if isinstance(c.get(k), list):
+                c[k] = list(dict.fromkeys(c[k]))
     b = _reducir(base_p, lado).astype(np.float32)
     cands = r.get("candidatos", [])
     lineal = M.lineal(b)
@@ -2303,6 +2307,9 @@ def _planitud_gradiente(r, base, tipo):
         q0 = rec["metricas"].get("objeto_quitado_pct") or 0
         pool = [c for c in r["candidatos"] if (c["metricas"].get("objeto_quitado_pct") or 0) <= max(q0 + 2, 5)
                 and (c["metricas"].get("copia_objeto") or 0) <= 0.5]
+        # Sin no_cumple si hay alguno que lo cumpla todo: en M31 por el MCP (19 dic 2026) se recomendaba por planitud el
+        # «fuera del halo + crominancia + cielo con máscara», marcado no_cumple por aplanar, y salía primero con su ✗.
+        pool = [c for c in pool if not c.get("no_cumple")] or pool
         mejor = min(pool, key=lambda c: c["metricas"]["planitud_estirada"], default=None)
         if mejor is not None and mejor["id"] != rec["id"] and (
                 mejor["metricas"]["planitud_estirada"] <= _debil.PLANITUD_TOPE
@@ -2311,7 +2318,9 @@ def _planitud_gradiente(r, base, tipo):
             r["recomendado"] = mejor["id"]
             r["motivo"] = (f"Por planitud estirada: {rec['metodo']} deja {rec['metricas']['planitud_estirada']} en "
                            f"{rec['metricas']['planitud_zona']} (máx {_debil.PLANITUD_TOPE}); {mejor['metodo']} deja "
-                           f"{mejor['metricas']['planitud_estirada']} sin llevarse más objeto. Antes: " + str(r.get("motivo") or ""))
+                           f"{mejor['metricas']['planitud_estirada']} sin llevarse más objeto"
+                           + (" (OJO: tiene no_cumple; no hay otro más plano que lo cumpla todo)" if mejor.get("no_cumple") else "")
+                           + ". Antes: " + str(r.get("motivo") or ""))
             rec = mejor
         if rec["metricas"]["planitud_estirada"] > _debil.PLANITUD_TOPE:
             r["AVISO_PLANITUD"] = (f"Ningún candidato deja el cielo plano al estirar: el recomendado deja "

@@ -77,3 +77,9 @@ Nota: las medidas de arriba («Herramientas … compactas: 82 011») sólo suman
 El MCP manda al conectarse un resumen de `SKILL.md` (Principio, Reglas, Imágenes e ids, Siguiente paso, Entorno): 6 878 car., **~1 970 tokens**, igual en SAS y Siril (si están los dos configurados, el cliente recibe las dos copias: ~3 900).
 
 Claude Desktop con SAS abierto, por pasos, **sin subir la skill**: ~500 (herramientas SAS) + ~200 (Siril cerrado) + ~1 970 × 2 (instrucciones) ≈ **4 650 tokens fijos**; con sólo el MCP de SAS configurado, ~2 700. Con la skill subida además (no hace falta): +6 500.
+
+Desde el 19 dic 2026 (tarde), el resumen entero sólo lo manda el MCP cuyo programa contesta al conectar; el otro manda una línea (~90 tokens) y las reglas se piden con `paso('reglas')` (`estado` lo recuerda). Con los dos MCP configurados y SAS abierto: ~500 + ~1 970 (SAS) + ~290 (Siril cerrado: `estado` y una línea) ≈ **2 760 tokens fijos**.
+
+## Comparativa con el SASpro real (19 dic 2026)
+
+Mismo recorrido (M31 HDR: abrir, `gradienteCandidatos`, `estirarCandidatos`, cerrar) en los tres modos: contexto al final ≈ 73 200 tokens con la lista larga (más la skill), ≈ 61 450 con la compacta y ≈ 35 650 por pasos; fijo por petición 44 440 / 32 680 / 600. Resultados idénticos (candidatos, métricas, recomendado, orden de previas) y sin errores. Detalle en [comparativa-tokens-2026-12-19.md](comparativa-tokens-2026-12-19.md).
