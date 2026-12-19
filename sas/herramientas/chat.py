@@ -341,37 +341,99 @@ class Emisor(QObject):
     evento = pyqtSignal(dict)
 
 
-def _jpgs(texto):
-    return re.findall(r'"fichero":\s*"([^"]+?\.jpe?g)"', texto.replace("\\\\", "\\"))
+# El MCP antepone «<herramienta> (x s):» al JSON del resultado. Con el motor «Claude (CLI)» el resultado llega así y
+# json.loads fallaba: ni galería de candidatos ni previas de los pasos en el chat (19 dic 2026).
+_CABECERA_MCP = re.compile(r"^[\w.-]+ \([\d.,]+ s\):\s*")
+MAX_GALERIA = 6                                         # candidatos con previa en el chat: los 6 mejores
+
+
+def _json_de(t):
+    """json.loads tolerante con la cabecera «<herramienta> (x s):» del MCP. None si no es JSON."""
+    try:
+        return json.loads(t)
+    except (ValueError, TypeError):
+        pass
+    m = _CABECERA_MCP.match(t) if isinstance(t, str) else None
+    if m:
+        try:
+            return json.loads(t[m.end():])
+        except (ValueError, TypeError):
+            return None
+    return None
+
+
+def _texto_mcp(cont):
+    """Contenido de un resultado del MCP (cadena o lista de bloques) → el texto del primer bloque de texto (el JSON del
+    resultado). Los bloques de imagen (las previas que el MCP adjunta) no se pasan a texto: serían megas de base64."""
+    if isinstance(cont, list):
+        for b in cont:
+            if isinstance(b, dict) and b.get("type") == "text":
+                return b.get("text", "")
+        return json.dumps([b for b in cont if not (isinstance(b, dict) and b.get("type") == "image")], ensure_ascii=False)
+    return cont if isinstance(cont, str) else json.dumps(cont, ensure_ascii=False)
 
 
 def _objeto(txt):
     """Resultado de herramienta (texto) → dict, si se puede (Claude lo da a veces como lista de bloques de texto)."""
-    try:
-        o = json.loads(txt)
-    except (ValueError, TypeError):
-        return None
+    o = _json_de(txt)
     if isinstance(o, list):
         for b in o:
             if isinstance(b, dict) and b.get("type") == "text":
-                try:
-                    return json.loads(b["text"])
-                except (ValueError, TypeError):
-                    return None
+                return _objeto(b.get("text"))
         return None
     if isinstance(o, dict) and isinstance(o.get("resultado"), dict):
         return o["resultado"]
     return o if isinstance(o, dict) else None
 
 
+def _jpgs(texto):
+    """JPG de un resultado sin galería, para enseñarlos: la previa («fichero») y las de un paso («previa», «previa_*»,
+    «*_jpg»), hasta MAX_IMAGENES. Antes sólo «fichero», con una expresión que no casaba con el JSON del CLI de Claude."""
+    o = _objeto(texto)
+    if o is None:
+        return re.findall(r'"fichero":\s*"([^"]+?\.jpe?g)"', str(texto or "").replace("\\\\", "\\"))[:MAX_IMAGENES]
+    out = []
+
+    def mirar(x, prof):
+        if prof > 3:
+            return
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if isinstance(v, str):
+                    if (re.search(r"(?i)\.jpe?g$", v) and (k == "fichero" or k.startswith("previa") or k.endswith("jpg"))
+                            and v not in out):
+                        out.append(v)
+                elif isinstance(v, (dict, list)):
+                    mirar(v, prof + 1)
+        elif isinstance(x, list):
+            for v in x:
+                mirar(v, prof + 1)
+    mirar(o, 0)
+    return out[:MAX_IMAGENES]
+
+
+def _orden_candidatos(cs, recomendado=None):
+    """Los mejores primero, con la valoración que ya hace cada *Candidatos: el recomendado, luego los que no tienen
+    no_cumple, luego por número de fallos; a igualdad, el orden de la herramienta."""
+    def clave(ic):
+        i, c = ic
+        rec = c.get("recomendado") is True or (recomendado is not None and c.get("id") == recomendado)
+        nc = c.get("no_cumple") or []
+        return (0 if rec else 1, len(nc) if isinstance(nc, list) else 1, i)
+    return [c for _, c in sorted(enumerate(cs), key=clave)]
+
+
 def _galeria_de(txt):
+    """Galería de una comparación: la de partida y los MAX_GALERIA mejores candidatos con previa, ordenados."""
     o = _objeto(txt)
     if not o or not isinstance(o.get("candidatos"), list):
         return None
     cs = [c for c in o["candidatos"] if isinstance(c, dict) and c.get("id")]
-    return ({"candidatos": cs, "recomendado": o.get("recomendado"), "motivo": o.get("motivo"),
-             "original": o.get("original") if isinstance(o.get("original"), dict) else None}
-            if any(c.get("previa") for c in cs) else None)
+    if not any(c.get("previa") for c in cs):
+        return None
+    cs = _orden_candidatos(cs, o.get("recomendado"))
+    return {"candidatos": cs[:MAX_GALERIA], "ocultos": max(0, len(cs) - MAX_GALERIA), "recomendado": o.get("recomendado"),
+            "motivo": o.get("motivo"), "original": o.get("original") if isinstance(o.get("original"), dict) else None}
 
 
 def _resumir(txt, n=450):
@@ -772,7 +834,7 @@ def mensaje_imagenes(nombre, rutas):
     if not partes:
         return None
     return {"role": "user", "_imagenes": True,
-            "content": [{"type": "text", "text": f"Previas que ha devuelto {nombre} (en el orden del resultado):"}] + partes}
+            "content": [{"type": "text", "text": f"Previas que ha devuelto {nombre} (en una comparación, los mejores candidatos primero):"}] + partes}
 
 
 def _olvidar_imagenes(mensajes, guardar=2):
@@ -1102,8 +1164,8 @@ class MotorLocal:
                     if reg:
                         reg.resultado(i_ll, nombre, contenido, res.get("estado"), txt, round(time.time() - t1, 1))
                     if self.api.get("vision") and res.get("estado") == "ok":
-                        imagenes += [p for p in re.findall(r'"([^"]+?\.jpe?g)"', txt.replace("\\\\", "\\"))
-                                     if p not in imagenes]
+                        nuevas = [c["previa"] for c in gal["candidatos"] if c.get("previa")] if gal else _jpgs(txt)
+                        imagenes += [p for p in nuevas if p not in imagenes]
                 else:
                     self.mensajes.append({"role": "tool", "tool_name": nombre, "content": contenido})
                     if reg:
@@ -1273,7 +1335,7 @@ class MotorClaude:
         MINIS.mkdir(parents=True, exist_ok=True)
         cfg = MINIS / "mcp.json"
         cfg.write_text(json.dumps({"mcpServers": {"setiastropilot": {"command": "node", "args": [str(MCP_JS)],
-                                                                     "env": {"SETIASTROPILOT_COMPACTO": "1"}}}}),
+                                                                     "env": {"SETIASTROPILOT_COMPACTO": "1", "SETIASTROPILOT_SIEMPRE": "1"}}}}),
                        encoding="utf-8")
         # Read sólo de la carpeta de datos (previas, galerías de candidatos): sin --add-dir el CLI pide permiso y en -p
         # no hay quien lo dé (11 nov 2026: «requested permissions to read from …\previas»).
@@ -1350,7 +1412,7 @@ class MotorClaude:
                     if isinstance(c, dict) and c.get("type") == "tool_result":
                         nombre, t1 = pendientes.pop(c.get("tool_use_id"), ("?", time.time()))
                         cont = c.get("content")
-                        txt = cont if isinstance(cont, str) else json.dumps(cont, ensure_ascii=False)
+                        txt = _texto_mcp(cont)
                         gal = _galeria_de(txt)
                         emitir({"tipo": "resultado", "nombre": nombre, "estado": "error" if c.get("is_error") else "ok",
                                 "segundos": round(time.time() - t1, 1), "resumen": txt[:300], "jpgs": [] if gal else _jpgs(txt)})
@@ -1403,7 +1465,7 @@ class MotorCodex(MotorClaude):
         mcp = Path(MCP_JS).as_posix()
         conf = ["-c", f'mcp_servers.{servidor}.command="node"',
                 "-c", f'mcp_servers.{servidor}.args=["{mcp}"]',
-                "-c", f'mcp_servers.{servidor}.env={{{servidor.upper()}_COMPACTO="1"}}',
+                "-c", f'mcp_servers.{servidor}.env={{{servidor.upper()}_COMPACTO="1", {servidor.upper()}_SIEMPRE="1"}}',
                 "-c", f"mcp_servers.{servidor}.startup_timeout_sec=30",
                 "-c", f"mcp_servers.{servidor}.tool_timeout_sec=900"]
         if internet:
@@ -1461,7 +1523,7 @@ class MotorCodex(MotorClaude):
                     res = item.get("result") or {}
                     cont = res.get("content") if isinstance(res, dict) else res
                     if isinstance(cont, list):
-                        txt = "".join(c.get("text", "") for c in cont if isinstance(c, dict)) or json.dumps(cont, ensure_ascii=False)
+                        txt = _texto_mcp(cont)
                     else:
                         txt = str(cont if cont is not None else (item.get("error") or ""))
                     error = bool(item.get("error")) or item.get("status") == "failed"
@@ -1529,6 +1591,7 @@ TEXTOS = {
         "voz_mal": "No se pudo lanzar la voz: {e}",
         "elegir_yo": "Elegir yo", "elegir_yo_tip": "Tras cada comparativa el modelo enseña la galería y espera a que elijas (no aplica el ganador solo).",
         "hasta_final": "Hasta el final", "hasta_final_tip": "El modelo encadena los pasos de la guía sin preguntar «¿sigo?» y sólo se para si algo no cumple, falla o necesita tu decisión.",
+        "ocultos": "+{n} candidatos más sin previa aquí: se enseñan los {m} mejores (el resto está en el resultado).",
         "elegir": "Elegir este", "recomendado": "recomendado", "pedir_elegir": "aplica el candidato {id}",
         "contexto": " · contexto ~{n} tok",
         "aviso_ctx": "⚠ El contexto va por ~{n} tokens y cada llamada lo vuelve a leer entero (gasta cuota y es más lento). Si cambias de tarea, pulsa «Limpiar»: lo hecho en SASpro se queda.",
@@ -1562,6 +1625,7 @@ TEXTOS = {
         "voz_mal": "Couldn't start the voice: {e}",
         "elegir_yo": "I choose", "elegir_yo_tip": "After each comparison the model shows the gallery and waits for your choice (it doesn't apply the winner itself).",
         "hasta_final": "To the end", "hasta_final_tip": "The model chains the guide's steps without asking “shall I go on?” and only stops if something fails, doesn't pass or needs your decision.",
+        "ocultos": "+{n} more candidates not shown here: only the best {m} (the rest are in the result).",
         "elegir": "Choose this", "recomendado": "recommended", "pedir_elegir": "apply candidate {id}",
         "contexto": " · context ~{n} tok",
         "aviso_ctx": "⚠ The context is at ~{n} tokens and every call reads it all again (uses quota and is slower). If you move to another task, press «Clear»: what was done in SASpro stays.",
@@ -2399,6 +2463,9 @@ class Ventana(QMainWindow):
                 + f'<br><span class="tool">{html.escape(datos)}</span>'
                 + (f'<br><span style="color:{c["mal"]}">✗ {html.escape("; ".join(map(str, nc)))}</span>' if nc else "")
                 + f'<br><a href="accion:{pedir}">{self.T("elegir")}</a></td></tr>')
+        if g.get("ocultos"):
+            filas.append(f'<tr><td colspan="2"><span class="tool">{html.escape(self.T("ocultos", n=g["ocultos"], m=MAX_GALERIA))}'
+                         '</span></td></tr>')
         if filas:
             self.poner(f'<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;'
                        f'border-color:{c["borde"]}">' + "".join(filas) + "</table>")

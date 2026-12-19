@@ -17057,6 +17057,8 @@ var DATOS = process.env.SETIASTROPILOT_DATOS ?? join(homedir(), ".setiastropilot
 var ESPERA_MAX_S = Number(process.env.SETIASTROPILOT_ESPERA_S ?? 45);
 var COMPACTO = /^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_COMPACTO ?? "");
 var FASE = (process.env.SETIASTROPILOT_FASE ?? "").trim().toLowerCase();
+var SIEMPRE = /^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_SIEMPRE ?? "");
+var listaCompleta = SIEMPRE;
 var AUTOARRANQUE = !/^(0|false|no)$/i.test(process.env.SETIASTROPILOT_AUTOARRANQUE ?? "");
 var SCRIPT_ARRANQUE = process.env.SETIASTROPILOT_ARRANQUE_SCRIPT ?? join(SAS_DIR, "puente", "arranque_mcp.py");
 var ARRANQUE_ESPERA_S = Number(process.env.SETIASTROPILOT_ARRANQUE_ESPERA_S ?? 10);
@@ -17251,10 +17253,72 @@ async function pedirConArranque(herramienta, args, id = randomUUID()) {
 var trabajos = /* @__PURE__ */ new Map();
 var esperarHasta = (p, s) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), s * 1e3))]);
 var texto = (t, error2 = false) => ({ content: [{ type: "text", text: t }], ...error2 ? { isError: true } : {} });
+var MAX_IMAGENES = Math.max(0, Number(process.env.SETIASTROPILOT_IMAGENES ?? 6));
+var MAX_BYTES_IMAGEN = 3e6;
+var esObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+var esJpg = (x) => typeof x === "string" && /\.jpe?g$/i.test(x);
+function imagen(ruta) {
+  try {
+    const st = statSync(ruta);
+    if (!st.isFile() || st.size > MAX_BYTES_IMAGEN) return null;
+    return { type: "image", data: readFileSync(ruta).toString("base64"), mimeType: "image/jpeg" };
+  } catch {
+    return null;
+  }
+}
+function ordenCandidatos(cs, recomendado) {
+  const clave = (c, i) => {
+    const rec = c.recomendado === true || recomendado != null && c.id === recomendado;
+    const nc = c.no_cumple;
+    return [rec ? 0 : 1, Array.isArray(nc) ? nc.length : nc ? 1 : 0, i];
+  };
+  return cs.map((c, i) => ({ c, k: clave(c, i) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.k[2] - b.k[2]).map((x) => x.c);
+}
+function jpgsDePaso(o, prof = 0, out = []) {
+  if (prof > 3) return out;
+  if (Array.isArray(o)) for (const v of o) jpgsDePaso(v, prof + 1, out);
+  else if (esObj(o)) for (const [k, v] of Object.entries(o)) {
+    if (esJpg(v)) {
+      if ((k === "fichero" || k.startsWith("previa") || k.endsWith("jpg")) && !out.includes(v)) out.push(v);
+    } else if (v && typeof v === "object") jpgsDePaso(v, prof + 1, out);
+  }
+  return out;
+}
+function previas(res) {
+  if (MAX_IMAGENES <= 0 || !esObj(res)) return [];
+  const out = [];
+  const poner = (etiqueta, rutas2) => {
+    const imgs = rutas2.filter(esJpg).map(imagen).filter((b) => b !== null);
+    if (imgs.length) out.push({ type: "text", text: etiqueta }, ...imgs);
+  };
+  const cs = Array.isArray(res.candidatos) ? res.candidatos.filter(esObj).filter((c) => c.id) : [];
+  if (cs.some((c) => esJpg(c.previa))) {
+    const orden = ordenCandidatos(cs, res.recomendado);
+    const top = orden.slice(0, MAX_IMAGENES);
+    if (esObj(res.original)) poner("De partida (original)", [res.original.previa, res.original.previa_recorte]);
+    top.forEach((c, i) => {
+      const rec = c.recomendado === true || c.id === res.recomendado;
+      const nc = Array.isArray(c.no_cumple) && c.no_cumple.length ? ` \xB7 \u2717 ${c.no_cumple.length} no_cumple` : "";
+      poner(
+        `${i + 1}. ${c.id} \u2014 ${String(c.metodo ?? "")}${rec ? " \u2605 recomendado" : ""}${nc}`,
+        [c.previa, esJpg(c.previa_quita) ? c.previa_quita : c.previa_recorte]
+      );
+    });
+    if (!out.length) return [];
+    const resto = orden.length - top.length;
+    out.unshift({ type: "text", text: `PREVIAS (ens\xE9\xF1aselas al usuario con su n\xFAmero, m\xE9todo y m\xE9tricas; mejores primero${resto > 0 ? `; s\xF3lo las ${top.length} mejores, +${resto} m\xE1s en el JSON` : ""}). En cada candidato: resultado y lo que quita (en gradiente, el gradiente eliminado) o el recorte al 100 % del centro.` });
+    return out;
+  }
+  const rutas = jpgsDePaso(res).slice(0, MAX_IMAGENES);
+  rutas.forEach((r) => poner(`Previa: ${r}`, [r]));
+  return out;
+}
 function formatear(r) {
   if (r.estado === "error") return texto(`Error en ${r.herramienta ?? "la petici\xF3n"}: ${r.error}`, true);
-  return texto(`${r.herramienta} (${((r.duracion_ms ?? 0) / 1e3).toFixed(1)} s):
+  const t = texto(`${r.herramienta} (${((r.duracion_ms ?? 0) / 1e3).toFixed(1)} s):
 ${JSON.stringify(r.resultado, null, 1)}`);
+  t.content.push(...previas(r.resultado));
+  return t;
 }
 async function estado(args) {
   const lineas = [];
@@ -17273,6 +17337,11 @@ async function estado(args) {
   }
   const e = await pedirConArranque("__estado", {});
   if (e.estado === "ok") {
+    if (!listaCompleta) {
+      listaCompleta = true;
+      avisarLista();
+      lineas.push(`Herramientas de SASpro cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todav\xEDa, empieza una conversaci\xF3n nueva con SASpro abierto.`);
+    }
     const x = e.resultado;
     lineas.push(`Puente de SASpro: abierto (versi\xF3n ${x.version})`);
     lineas.push(x.ejecutando ? `Ejecutando: ${x.ejecutando.herramienta} desde hace ${x.ejecutando.desde_s} s` : "Ejecutando: nada");
@@ -17308,6 +17377,12 @@ function fichasGuia() {
   }
   return r.sort();
 }
+var avisarLista = () => {
+};
+async function puenteAbierto() {
+  const r = await esperarHasta(pedir("__estado", {}), 1.5);
+  return r === null || r.estado === "ok";
+}
 function conMotivo(params) {
   const p = params;
   return { ...params, properties: { ...p.properties ?? {}, motivo: {
@@ -17316,7 +17391,11 @@ function conMotivo(params) {
   } } };
 }
 async function main() {
-  const server = new Server({ name: "setiastropilot", version: VERSION }, { capabilities: { tools: {}, resources: {} } });
+  const server = new Server({ name: "setiastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} } });
+  avisarLista = () => {
+    server.sendToolListChanged().catch(() => {
+    });
+  };
   const herramientaEstado = {
     name: "estado",
     description: `Estado del puente de SASpro: si est\xE1 abierto, qu\xE9 herramienta se ejecuta y cu\xE1ntas hay en cola. Con trabajo=<id> espera (hasta ${ESPERA_MAX_S} s por llamada) y recoge el resultado de una herramienta larga; si a\xFAn no ha terminado, vuelve a llamar.`,
@@ -17325,7 +17404,10 @@ async function main() {
       esperar_s: { type: "number", description: `Segundos m\xE1ximos de espera (0\u2013${ESPERA_MAX_S}). 0 = solo mirar.` }
     } }
   };
+  const herramientaCerrado = { ...herramientaEstado, description: `SASpro no est\xE1 abierto (o su puente no contesta), as\xED que sus herramientas de procesado no est\xE1n cargadas. Abre SASpro (con una imagen cargada) y llama a estado: arranca el puente si hace falta y carga la lista completa. ` + herramientaEstado.description };
   server.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (!listaCompleta && await puenteAbierto()) listaCompleta = true;
+    if (!listaCompleta) return { tools: [herramientaCerrado] };
     const permiso = pedirPermiso();
     return {
       tools: [herramientaEstado, ...herramientasVisibles().map((f) => ({

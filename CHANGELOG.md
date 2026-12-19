@@ -2,6 +2,17 @@
 
 ## Sin publicar
 
+- **Previas de cada paso y de los candidatos en las tres interfaces** (19 dic 2026, Rafael, `sas/mcp/src/index.ts`, `siril/mcp/src/index.ts` y sus `dist/`, `sas/herramientas/chat.py`, `siril/herramientas/chat.py`, `siril/herramientas/pasos.py`, `guia/SKILL.md`):
+  - El MCP de SAS y el de Siril adjuntan las previas como imágenes en el resultado: en una comparación, la de partida y los 6 mejores candidatos (recomendado primero, luego por número de `no_cumple`), cada uno con su etiqueta y dos imágenes (previa y gradiente eliminado o recorte al 100 %); en un paso, sus JPG. Antes sólo devolvían texto. `*_IMAGENES` cambia el tope (6).
+  - Los chats con Claude (CLI) o Codex no pintaban la galería: el resultado llega como «nombre (x s):» + JSON y no se leía. Ahora se lee, la galería enseña los 6 mejores y avisa de los ocultos; a la IA local le llegan las previas en ese orden.
+  - Galerías de Siril: el estirado común estaba detrás de un `raise` desde 785f2cf; ahora todos los candidatos lineales con el mismo estirado y, en gradiente, el negro de cada canal anclado al cielo de cada candidato (como en SASpro).
+  - Guía (regla 6): enseñar siempre las previas; con más de 6 candidatos, los 6 mejores. Hay que resubir la skill a claude.ai.
+  - Probado con un puente falso (9 candidatos) y con datos sintéticos; **sin probar todavía dentro de Siril ni de SASpro**.
+
+- **MCP según el programa abierto** (19 dic 2026, `sas/mcp/src/index.ts`, `siril/mcp/src/index.ts` y sus `dist/`, chats): con el programa cerrado el MCP sólo ofrece `estado` (~200 tokens en vez de 15 000–35 000); en cuanto el puente contesta (al pedir la lista o al llamar a `estado`, que en SAS arranca el puente si SASpro está abierto) da la lista completa y manda `tools/list_changed`. `*_SIEMPRE=1` lo desactiva; los chats de Siril y SAS lo ponen. Probado con un puente falso (cerrado → 1 herramienta, abrir → aviso y 86/64 herramientas); **sin comprobar si Claude Desktop recarga la lista con el aviso**: si no, abrir el programa antes de empezar la conversación.
+
+- **Tokens fijos por interfaz** (19 dic 2026, `pruebas/tokens-por-interfaz.md` nuevo): qué guía lee cada interfaz y cuánto pesa cada pieza (chat de SAS ~41 000 tokens fijos por mensaje, Siril ~32 000, Claude Desktop sin `COMPACTO` 45 000–70 000+). En el Claude Desktop de Rafael se puso `COMPACTO=1` a SAS y Siril (~22 000 tokens menos); el instalador todavía no lo pone.
+
 - **Drizzle en el apilado de Siril y SASpro** (30 nov 2026, Rafael, `siril/herramientas/apilado.py`, `sas/herramientas/apilado.py`, `sas/herramientas/drizzle.py` nuevo, manifiestos, ficha 04-preprocesado, Anexos I y K). `apilarCandidatos` compara ahora el drizzle en vez de dejarlo a petición:
   - `drizzle='auto'` por defecto: en OSC con dithering suficiente, Bayer drizzle ×1 (cada fotosito a su canal, sin debayer; pixfrac 1, núcleo cuadrado) frente al debayer normal; ×2 solo con FWHM mediana de las tomas < 2 px y ≥ 50 tomas (mono con pixfrac 0,5 y 0,7). Usa el rechazo y los pesos del mejor apilado normal. También `'ambos'`, una escala o `false`.
   - Mide el dithering tras el registro (ocupación de las posiciones subpíxel en el periodo Bayer de 2 px en OSC o en el píxel en mono, y amplitud) y no hace drizzle en `'auto'` si no llega (< 15 tomas u ocupación < 0,5).

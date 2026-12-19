@@ -20,7 +20,7 @@ Se lee entero al empezar, junto con el `perfil.md` del usuario y el **arranque d
 3. **Estirar con un método de estirado probado** (GHS por pasadas cortas al fallo, arcsinh, estadístico, hiperbólico en luminancia, por escalas (Siril) o transformación de histograma; la herramienta de estirado compara los que tenga el programa); el estirado propio de estrellas sólo para la capa de estrellas lineal, en el paso de estrellas (no lineal 8), justo antes de recombinar. Nunca fórmulas inventadas. Antes de estirar, quitar la visualización automática de la imagen (las herramientas de estirado lo hacen solas) y saber el tipo de objeto (preguntarlo o sacarlo de la ficha del objeto).
 4. **Comprobar cada paso** con las estadísticas por canal antes y después y con el historial. Un paso que no cambió nada no se ha hecho. Ningún canal puede acabar recortado.
 5. **Copias con nombre de versión** (v1, v2…): nunca trabajar sobre el master ni sobrescribir. Nunca borrar subs ni masters: los descartes van a `_rechazados` y el usuario confirma.
-6. **Comparar siempre, no fijar un método.** Donde la guía tiene una herramienta `…Candidatos`, usarla en vez de aplicar un solo método o valor, y enseñar su tabla. En los pasos estéticos (color en no lineal 5, nitidez en no lineal 7, estrellas en no lineal 8) **elige el usuario**: enseñar las previas con la recomendada marcada, esperar su elección y seguir con esa versión.
+6. **Comparar siempre, no fijar un método.** Donde la guía tiene una herramienta `…Candidatos`, usarla en vez de aplicar un solo método o valor, y enseñar su tabla. En los pasos estéticos (color en no lineal 5, nitidez en no lineal 7, estrellas en no lineal 8) **elige el usuario**: enseñar las previas con la recomendada marcada, esperar su elección y seguir con esa versión. **Enseñar siempre las previas** de toda herramienta con varias opciones (la de partida y cada candidato; en gradiente, el resultado y el gradiente eliminado) y la de cada paso que cambia la imagen. Con más de 6 candidatos, sólo los 6 mejores según la valoración de la herramienta (recomendado, luego sin `no_cumple`), cada uno con su número, método, parámetros y métricas.
 7. **Todo con las herramientas de la guía**, sin iconos, scripts ni menús del programa. Si una herramienta dice que falta un proceso o un programa externo, avisar, no sustituirlo.
 8. **El dossier cuenta lo que dice el historial**, no lo que se pretendía.
 
@@ -87,7 +87,7 @@ Si algo de la fase lineal hay que rehacer, se vuelve a la versión guardada en e
 
 - Una herramienta que tarda más de ~45 s devuelve un **id de trabajo** y sigue ejecutándose: recoger el resultado con la herramienta de estado, nunca relanzarla. Si el programa está ocupado, la petición espera en cola.
 - **Un solo agente con el programa a la vez.**
-- Resultados cortos (números redondeados, listas breves); para ver la imagen, la previa en JPG o recortes al 100 % en `<versión>/prev/`, no capturas de pantalla.
+- Resultados cortos (números redondeados, listas breves); para ver la imagen, la previa en JPG o recortes al 100 % en `<versión>/prev/`, no capturas de pantalla. El MCP adjunta las previas como imágenes en el resultado y los chats de Siril y SAS las pintan como galería; si el cliente no las enseña, dar la ruta del JPG.
 - Tras pasos pesados, cerrar las imágenes temporales.
 
 ## Trampas más frecuentes
@@ -145,7 +145,7 @@ Una paleta es una convención, no el color real: decirlo en el dossier. Galaxias
 
 ## Índice (cargar sólo el paso en curso; tokens aproximados, contados con caracteres / 3,5)
 
-**Se lee siempre:** SKILL.md ~6170 y el arranque del anexo del programa ([I](anexos/I-siril.md#arranque) ~1540 en Siril, [K](anexos/K-saspro.md#arranque) ~3270 en SASpro). **Con 32k de contexto, no cargar más de una ficha y su apartado del anexo a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.
+**Se lee siempre:** SKILL.md ~6320 y el arranque del anexo del programa ([I](anexos/I-siril.md#arranque) ~1540 en Siril, [K](anexos/K-saspro.md#arranque) ~3270 en SASpro). **Con 32k de contexto, no cargar más de una ficha y su apartado del anexo a la vez.** Cifras regeneradas con `pruebas/guia/indice_tokens.py`.
 
 **Lineal:** [1 Análisis del objeto](lineal/01-analisis-del-objeto.md) ~1350 · [2 Inventario](lineal/02-inventario.md) ~690 · [3 Selección de subs](lineal/03-blink-subframeselector.md) ~1010 · [4 Preprocesado](lineal/04-preprocesado.md) ~2260 · [5 Alineado y recorte](lineal/05-staralignment-crop.md) ~1370 · [6 HDR](lineal/06-hdr-composition.md) ~2400 · [7 Extracción de canales](lineal/07-extraccion-canales.md) ~1700 · [8 Astrometría](lineal/08-plate-solve.md) ~840 · [9 Gradiente](lineal/09-correccion-gradiente.md) ~3240 · [10 Combinación RGB / NB, la inyección tras el 16](lineal/10-combinacion-rgb-nb.md) ~3040 · [11 Deconvolución de corrección](lineal/11-bxt-correct-only.md) ~700 · [12 Calibración de color](lineal/12-spcc.md) ~2510 · [13 Deconvolución completa](lineal/13-bxt-completo.md) ~970 · [14 Ruido suave](lineal/14-noisex-suave.md) ~1300 · [15 Estrellas y ruido de la starless](lineal/15-starx.md) ~2350 · [16 Sustracción de continuo](lineal/16-linearfit-continuo.md) ~1430 · [17 Checkpoint](lineal/17-checkpoint.md) ~910
 

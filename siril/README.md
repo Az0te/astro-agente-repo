@@ -95,7 +95,7 @@ command = "node"
 args = ["C:/ruta/al/repo/siril/mcp/dist/sirilastropilot-mcp.mjs"]
 ```
 
-Variables opcionales: `SIRILASTROPILOT_PUERTO` (puente, por defecto 48731), `SIRILASTROPILOT_ESPERA_S`, `SIRILASTROPILOT_COMPACTO=1`, `SIRILASTROPILOT_FASE=lineal|no-lineal`, `SIRILASTROPILOT_GUIA`.
+Variables opcionales: `SIRILASTROPILOT_PUERTO` (puente, por defecto 48731), `SIRILASTROPILOT_ESPERA_S`, `SIRILASTROPILOT_COMPACTO=1`, `SIRILASTROPILOT_SIEMPRE=1` (lista completa de herramientas aunque Siril esté cerrado; sin ella, con Siril cerrado sólo se ofrece `estado`, y al contestar el puente se carga la lista y se avisa al cliente), `SIRILASTROPILOT_FASE=lineal|no-lineal`, `SIRILASTROPILOT_GUIA`.
 
 ## Validar en el PC
 

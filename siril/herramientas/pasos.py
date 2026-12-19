@@ -203,18 +203,20 @@ def _galeria(r, info, base, modo=None, lado=800, original=True):
         h, w = base.shape[1], base.shape[2]
         y0, x0 = max(0, h // 2 - 300), max(0, w // 2 - 300)
         zona = (slice(y0, y0 + 600), slice(x0, x0 + 600))
-    ps = ps_orig = None
+    ps = ps_orig = med_ref = None
     grupo = cands[0]['id'].rsplit('_', 1)[0] if cands and cands[0].get('id') else 'galeria'
     try:
         if lineal:
-            ps_orig = _params_estirado(b)
-        if not original:                        # paletas: la de partida no es comparable
-            raise StopIteration
-            ps = ps_orig
+            # 19 dic 2026: estas líneas estaban detrás del raise (código muerto desde 785f2cf): ps quedaba en None y cada
+            # candidato lineal salía con su propio autoestirado, no con el común. Ahora como en SASpro.
+            ps_orig = ps = _params_estirado(b)
             if modo in ("modelo", "estrellas") and cands:
                 ref = next((c for c in cands if c.get("id") == r.get("recomendado")), cands[0])
                 qr = _pantalla(np.load(TRABAJO / f"{ref['id']}.npy", mmap_mode="r"), info)[:, ::paso, ::paso].astype(np.float32)
                 ps = _params_estirado(qr)
+                med_ref = [float(np.median(qr[k])) for k in range(qr.shape[0])]
+        if not original:                        # paletas: la de partida no es comparable
+            raise StopIteration
         ver = (lambda q, p: _estirar_con(q, p)) if lineal else (lambda q, p: q)
         o = {"metodo": "Original (de partida)", "previa": _jpg(ver(b, ps_orig), TRABAJO / f"{grupo}_original.jpg")}
         if zona:
@@ -231,13 +233,22 @@ def _galeria(r, info, base, modo=None, lado=800, original=True):
             completo = _pantalla(np.load(TRABAJO / f"{c['id']}.npy", mmap_mode="r"), info)
             q = completo[:, ::paso, ::paso].astype(np.float32)
             lin = _lineal(q)                    # tras estirar, los candidatos ya no son lineales: se ven tal cual
-            c["previa"] = _jpg(_estirar_con(q, ps) if (ps and lin) else (_autoestirar(q) if lin else q), TRABAJO / f"{c['id']}.jpg")
+            ps_c = ps
+            if modo == "modelo" and ps and lin and med_ref:
+                # Gradiente: mismo estirado, con el negro de cada canal anclado al cielo de ESTE candidato. GraXpert
+                # iguala el cielo de los canales (pedestal distinto por canal) y con el negro de otro candidato la previa
+                # sale roja o negra (SASpro, B33, 15 dic 2026).
+                ps_c = [(min(max(0.0, c0 + float(np.median(q[k])) - med_ref[min(k, len(med_ref) - 1)]), 0.99), m)
+                        for k, (c0, m) in enumerate(ps[:q.shape[0]])]
+            c["previa"] = _jpg(_estirar_con(q, ps_c) if (ps_c and lin) else (_autoestirar(q) if lin else q),
+                               TRABAJO / f"{c['id']}.jpg")
             if zona:
                 z = completo[:, zona[0], zona[1]].astype(np.float32)
                 c["previa_recorte"] = _jpg(_estirar_con(z, ps_orig) if (ps_orig and lin) else z, TRABAJO / f"{c['id']}_100.jpg")
             if modo:
                 d = b - q
                 if modo == "modelo":            # el fondo restado, con la misma escala en todos para comparar cuánto quita
+                    d = d - np.median(d, axis=(1, 2), keepdims=True)   # sin el pedestal de cada canal: la forma del modelo
                     if escala_modelo is None:
                         escala_modelo = (np.percentile(d, 1, axis=(1, 2), keepdims=True), np.percentile(d, 99, axis=(1, 2), keepdims=True))
                     lo, hi = escala_modelo
