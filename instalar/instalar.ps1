@@ -489,7 +489,10 @@ for (const viejo of ["pixinsight", "picopilot", "piastropilot"]) {
 }
 for (const k of Object.keys(srv)) {
   const antes = JSON.stringify(cfg.mcpServers[k] || null);
-  cfg.mcpServers[k] = Object.assign({}, cfg.mcpServers[k] || {}, srv[k]);
+  const viejo = cfg.mcpServers[k] || {};
+  cfg.mcpServers[k] = Object.assign({}, viejo, srv[k]);
+  // env se mezcla (no se pisa): se conservan las variables que ya tuviera el servidor.
+  if (srv[k].env) cfg.mcpServers[k].env = Object.assign({}, viejo.env || {}, srv[k].env);
   console.log((antes === JSON.stringify(cfg.mcpServers[k]) ? "IGUAL " : "PUESTO ") + k);
 }
 if (!simular) fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + "\n", "utf8");
@@ -526,7 +529,13 @@ function ConfigurarClaudeDesktopEn($dir) {
   }
   $cfg = Join-Path $dir "claude_desktop_config.json"
   $srv = [ordered]@{}
-  foreach ($k in $servidores.Keys) { $srv[$k] = @{ command = "node"; args = @((Barras $servidores[$k])) } }
+  foreach ($k in $servidores.Keys) {
+    # COMPACTO=1 (19 dic 2026): descripciones cortas de las herramientas, unos 12 000 tokens menos en SAS y 10 000 en
+    # Siril en cada conversación de Claude Desktop. Las mismas que usan los chats de Siril y SASpro.
+    $envMcp = @{}
+    $envMcp[($k.ToUpper() + "_COMPACTO")] = "1"
+    $srv[$k] = @{ command = "node"; args = @((Barras $servidores[$k])); env = $envMcp }
+  }
   $js = Join-Path $env:TEMP "astropilot_desktop.js"
   EscribirUtf8SinBom $js $JS_DESKTOP
   $env:AP_CFG = $cfg; $env:AP_SRV = ($srv | ConvertTo-Json -Depth 5 -Compress)

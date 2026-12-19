@@ -45,7 +45,7 @@ En `%APPDATA%\Claude\claude_desktop_config.json`:
 - `setiastropilot` → `"env": {"SETIASTROPILOT_COMPACTO": "1"}`
 - `sirilastropilot` → `"env": {"SIRILASTROPILOT_COMPACTO": "1"}`
 
-Copia de antes: `claude_desktop_config.json.antes-compacto-2026-12-19` en la misma carpeta. Se aplica al reiniciar Desktop del todo (también desde la bandeja). Ahorro: ~12 000 tokens en SAS y ~10 000 en Siril. Lo siguiente que más ahorra es desactivar en Desktop los MCP que no se usan en esa conversación (PixInsight ya no está en el proyecto). El instalador (`instalar/instalar.ps1`) todavía registra los MCP **sin** `COMPACTO`.
+Copia de antes: `claude_desktop_config.json.antes-compacto-2026-12-19` en la misma carpeta. Se aplica al reiniciar Desktop del todo (también desde la bandeja). Ahorro: ~12 000 tokens en SAS y ~10 000 en Siril. Lo siguiente que más ahorra es desactivar en Desktop los MCP que no se usan en esa conversación (PixInsight ya no está en el proyecto). El instalador (`instalar/instalar.ps1`) registra los MCP con `COMPACTO=1` desde el 19 dic 2026 (conserva las demás variables de `env`).
 
 ## MCP según el programa abierto (19 dic 2026)
 
