@@ -162,7 +162,10 @@ Since 19 Dec 2026 the MCP uses far fewer tokens by default. Measured in SASpro w
 |---|---:|---:|
 | Old: long list of 86 tools + uploaded skill | ~44,400 tokens | ~73,200 |
 | Full compact list + uploaded skill | ~32,700 | ~61,500 |
-| **Step by step (default)** | **~600** | **~35,700** |
+| Step by step, separate previews (`PLANCHA=0`) | ~600 | ~35,700 |
+| **Step by step + preview sheet (default)** | **~600** | **~23,100** |
+
+Previews in that run: 13,680 tokens separate (20 images) → 2,793 as sheets (2 images), −80 %. Overall, −68 % against the old way.
 
 How it works:
 

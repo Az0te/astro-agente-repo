@@ -114,3 +114,15 @@ Lo que falta por comprobar ahí:
 
 - si Desktop lee las `instructions` (debería);
 - si recarga la lista con `tools/list_changed` cuando se abre el programa después de empezar la conversación. Si no la recarga, hay que abrir SASpro antes de empezar.
+
+## Con la plancha de previas (19 dic 2026, tarde, 9fa2357)
+
+Mismo recorrido por pasos en el SASpro real, con la plancha (opción C elegida por Rafael):
+
+| | Por pasos, previas sueltas | Por pasos + plancha |
+|---|---:|---:|
+| Imágenes de previas | 20 (13 680 tokens) | 2 (2 793 tokens: gradiente 1 553, estirado 1 240) |
+| Texto de las llamadas | 74 816 car. | 68 970 car. |
+| Contexto al final | ≈ 35 650 | **≈ 23 100** |
+
+Resultados iguales: 15 candidatos de gradiente y 11 de estirado, recomendados SRGC + bordes y estadístico por canal 0,15. `verPrevia` de un gradiente eliminado suelto: 684 tokens. Frente a la forma antigua (≈ 73 200), −68 %. Medidas en `D:\Astronomia\Master\master\M31\Pruebas_mcp_por_pasos_2026-12-19\plancha\medidas.json`.
