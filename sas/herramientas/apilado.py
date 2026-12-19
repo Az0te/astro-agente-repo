@@ -878,12 +878,17 @@ def _escala_fotometrica(tomas, Lr, c, n_max=300, r_ap=8, r_in=12, r_out=16):
 def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
                      metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=2.5, max_descartes=0.3,
                      max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto",
-                     exposicion=None):
+                     exposicion=None, lienzo="referencia"):
     """L3–L4 sin Stacking Suite: un grupo de lights (el de 'filtro') calibrado, medido, seleccionado, alineado y
     apilado con varios rechazos, con y sin pesos. 'referencia': master (FITS/XISF) o light al que alinear (para que
     todos los filtros salgan en la misma rejilla). planSolo: grupos, calibración elegida y niveles de la primera
-    toma de cada noche, sin apilar. drizzle: 'auto' (por defecto), 'ambos', una escala (1, 2) o False; ver _drizzle."""
+    toma de cada noche, sin apilar. drizzle: 'auto' (por defecto), 'ambos', una escala (1, 2) o False; ver _drizzle.
+    lienzo: 'referencia' (por defecto, el marco de la referencia: lo de fuera se pierde) o 'todo' (lienzo ampliado
+    que cubre todas las tomas alineadas, con bordes a 0 donde no hay datos; para encuadres distintos que se recortan
+    a mano después; Zeta Persei 19-dic: tres encuadres, girados hasta 11,5°)."""
     t0 = time.time()
+    if lienzo not in ("referencia", "todo"):
+        raise ValueError("lienzo: 'referencia' o 'todo'.")
     if drizzle is True:
         drizzle = "ambos"
     if isinstance(drizzle, str) and drizzle not in ("auto", "ambos"):
@@ -1096,17 +1101,61 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     fallos = []
     t_al = time.time()
 
+    if lienzo == "todo":
+        # Primera pasada: solo las transformaciones, para saber cuánto ocupan todas las tomas alineadas. El lienzo es la
+        # unión de sus esquinas y la referencia; cada transformación lleva sumado el desplazamiento al lienzo.
+        esquinas = [np.array([[0.0, 0.0], [w, 0.0], [0.0, h], [w, h]])]
+        for i, t in enumerate(tomas):
+            src = np.load(t["npy"], mmap_mode="r")
+            hs, ws = src.shape[1:]
+            if i == iref and not referencia:
+                Mx, emp = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), None
+            else:
+                try:
+                    T, (s_, _) = find_transform(np.ascontiguousarray(_C._lum(np.asarray(src))), np.ascontiguousarray(Lr))
+                except Exception as e:
+                    t["fallo_lienzo"] = str(e)[:100]
+                    continue
+                Mx, emp = np.asarray(T.params, np.float64)[:2], int(len(s_))
+            t["M_lienzo"] = (Mx, emp)
+            esquinas.append(np.array([[0, 0, 1], [ws, 0, 1], [0, hs, 1], [ws, hs, 1]], np.float64) @ Mx.T)
+            del src
+            _ev()
+        e_ = np.vstack(esquinas)
+        x0, y0 = math.floor(e_[:, 0].min()), math.floor(e_[:, 1].min())
+        x1, y1 = math.ceil(e_[:, 0].max()), math.ceil(e_[:, 1].max())
+        ox, oy = -x0, -y0
+        for t in tomas:
+            if "M_lienzo" in t:
+                Mx, emp = t["M_lienzo"]
+                Mx = Mx.copy()
+                Mx[0, 2] += ox
+                Mx[1, 2] += oy
+                t["M_lienzo"] = (Mx, emp)
+        Lg = np.full((y1 - y0, x1 - x0), np.nan, np.float32)
+        Lg[oy:oy + h, ox:ox + w] = Lr
+        pasos.append(f"Lienzo ampliado a todas las tomas: {w}×{h} → {x1 - x0}×{y1 - y0} px (la referencia en x {ox}, "
+                     f"y {oy}; {_r((time.time() - t_al) / 60, 1)} min en las transformaciones)")
+        Lr = Lg
+        h, w = Lr.shape
+
     def _alinear_una(i, t):                     # en un hilo: astroalign y warpAffine sueltan el GIL en lo pesado
         src = np.load(t["npy"], mmap_mode="r")
-        if i == iref and not referencia:
+        if t.get("fallo_lienzo"):
+            raise RuntimeError(t["fallo_lienzo"])
+        if "M_lienzo" in t:
+            Mx, emp = t["M_lienzo"]
+        elif i == iref and not referencia:
             return np.array(src, np.float32, copy=True), np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), None
-        T, (s_, _) = find_transform(np.ascontiguousarray(_C._lum(np.asarray(src))), np.ascontiguousarray(Lr))
-        Mx = np.asarray(T.params, np.float64)[:2]
+        else:
+            T, (s_, _) = find_transform(np.ascontiguousarray(_C._lum(np.asarray(src))), np.ascontiguousarray(Lr))
+            Mx = np.asarray(T.params, np.float64)[:2]
+            emp = int(len(s_))
         a = np.empty((c, h, w), np.float32)
         for k in range(c):
             a[k] = cv2.warpAffine(np.asarray(src[k], np.float32), Mx, (w, h), flags=cv2.INTER_LANCZOS4,
                                   borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
-        return a, Mx, int(len(s_))
+        return a, Mx, emp
 
     from concurrent.futures import ThreadPoolExecutor, Future
     # HILOS_ALINEADO = 1: en el hilo principal, sin pool. Con 4 hilos SASpro 2.2.3 se quedó colgado dos veces al

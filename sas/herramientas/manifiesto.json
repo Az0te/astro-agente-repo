@@ -3657,6 +3657,14 @@
      "abrir": {
       "type": "boolean",
       "description": "Abrir el recomendado como vista (por defecto sí)."
+     },
+     "lienzo": {
+      "type": "string",
+      "enum": [
+       "referencia",
+       "todo"
+      ],
+      "description": "'referencia' (por defecto): el marco de la referencia, lo que cae fuera se pierde. 'todo': lienzo ampliado que cubre todas las tomas alineadas, bordes a 0 sin datos (encuadres distintos que se recortan a mano)."
      }
     },
     "required": [
