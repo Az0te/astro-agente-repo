@@ -17042,25 +17042,235 @@ var StdioServerTransport = class {
 
 // src/index.ts
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync as existsSync2, readFileSync as readFileSync2, readdirSync as readdirSync2, statSync } from "node:fs";
 import { createConnection } from "node:net";
-import { dirname, join, resolve, relative, sep } from "node:path";
+import { dirname, join as join2, resolve, relative, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+
+// src/pasos.ts
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { join } from "node:path";
+var MAX_FICHA = 12e3;
+var GRUPOS = {
+  cometa: {
+    herr: ["apilarCometa", "combinarCometaEstrellas", "transferirColorCometa", "larsonSekanina"],
+    fichas: ["anexos/D-flujos-por-tipo-objeto.md#cometas"],
+    fila: "Cometas: apilado por el n\xFAcleo y por las estrellas, combinaci\xF3n, color y realce de la cola (Larson-Sekanina)."
+  }
+};
+var ALIAS = {
+  apilado: "L4",
+  apilar: "L4",
+  subs: "L4",
+  inventario: "L2",
+  mascaras: "NL4",
+  mascara: "NL4",
+  cometas: "cometa",
+  comet: "cometa",
+  todo: "todas",
+  all: "todas",
+  faselineal: "lineal",
+  l: "lineal",
+  linear: "lineal",
+  nolineal: "no_lineal",
+  "no-lineal": "no_lineal",
+  fasenolineal: "no_lineal",
+  nl: "no_lineal",
+  nonlinear: "no_lineal",
+  "non-linear": "no_lineal",
+  always: "siempre"
+};
+var FASES = ["lineal", "no_lineal"];
+var EXTRA = { L4: ["correccionCosmetica", "alinearPorEstrellas", "inventarioSubs"], L3: ["revisarCalibracion"] };
+var sinAcentos = (t) => t.normalize("NFD").replace(new RegExp("\\p{Mn}", "gu"), "").toLowerCase().trim();
+function codigos(texto2) {
+  const out = [];
+  for (const m of texto2.matchAll(/\b(N?L)(\d+)(?:\s*[–-]\s*(N?L)?(\d+))?/g)) {
+    const [pre, a, pre2, b] = [m[1], Number(m[2]), m[3], m[4]];
+    if (b && (pre2 ?? pre) === pre) for (let n = a; n <= Number(b); n++) out.push(`${pre}${n}`);
+    else {
+      out.push(`${pre}${a}`);
+      if (b) out.push(`${pre2}${Number(b)}`);
+    }
+  }
+  return out;
+}
+function codigoDeFicha(rel) {
+  const m = /^(lineal|no-lineal)\/(\d+)-/.exec(rel ?? "");
+  return m ? (m[1] === "no-lineal" ? "NL" : "L") + Number(m[2]) : null;
+}
+function leerFicha(guia, rel) {
+  const [fichero, ancla] = rel.split("#");
+  const t = readFileSync(join(guia, fichero), "utf-8").replace(/\r\n/g, "\n");
+  if (!ancla) return t;
+  const marca = `<a id="${ancla}"></a>`;
+  const i = t.indexOf(marca);
+  if (i < 0) return t;
+  const resto = t.slice(i + marca.length);
+  const m = /^(?:<a id="|## |---\s*$)/m.exec(resto);
+  return t.slice(i, m ? i + marca.length + m.index : t.length).trimEnd() + "\n";
+}
+var Pasos = class {
+  constructor(guia, anexo, funcs) {
+    this.guia = guia;
+    this.anexo = anexo;
+    this.nombres = new Set(funcs.map((f) => f.nombre));
+    this.ocultas = new Set(funcs.filter((f) => f.oculta).map((f) => f.nombre));
+    const texto2 = existsSync(join(guia, anexo)) ? readFileSync(join(guia, anexo), "utf-8").replace(/\r\n/g, "\n") : "";
+    const entrada = (c) => {
+      if (!this.tabla.has(c)) this.tabla.set(c, { filas: [], herr: /* @__PURE__ */ new Set() });
+      return this.tabla.get(c);
+    };
+    for (const m2 of texto2.matchAll(/^\| ((?:N?L)\d[^|]*?) \| (.*) \|\s*$/gm)) {
+      const herr = [...m2[2].matchAll(/`(\w+)/g)].map((x) => x[1]).filter((n) => this.nombres.has(n));
+      for (const c of codigos(m2[1])) {
+        const e = entrada(c);
+        e.filas.push(`| ${m2[1]} | ${m2[2]} |`);
+        herr.forEach((h) => e.herr.add(h));
+      }
+    }
+    for (const [c, ns] of Object.entries(EXTRA)) ns.filter((n) => this.nombres.has(n)).forEach((n) => entrada(c).herr.add(n));
+    for (const f of funcs) {
+      const c = codigoDeFicha(f.paso);
+      if (c) entrada(c).herr.add(f.nombre);
+    }
+    const m = /\*\*Siempre disponibles:\*\*(.*)/.exec(texto2);
+    if (m) {
+      for (const x of m[1].matchAll(/`(\w+)`/g)) if (this.nombres.has(x[1])) this.siempre.add(x[1]);
+    }
+    for (const n of ["aplicarCandidato", "abrirImagen", "guardarImagen"]) if (this.nombres.has(n)) this.siempre.add(n);
+  }
+  guia;
+  anexo;
+  tabla = /* @__PURE__ */ new Map();
+  siempre = /* @__PURE__ */ new Set();
+  nombres;
+  ocultas;
+  normalizar(paso) {
+    let p = sinAcentos(String(paso)).replace(/\s+/g, "");
+    p = ALIAS[p] ?? p;
+    if (["todas", "siempre", ...FASES, ...Object.keys(GRUPOS)].includes(p)) return p;
+    const m = /^(nl|l)(\d+)/.exec(p);
+    if (!m) throw new Error(`Paso desconocido: ${paso}. Usa un c\xF3digo de la tabla \xABHerramientas por paso\xBB del anexo (L1\u2026L17, NL1\u2026NL11), 'cometa', 'siempre' (las de siempre), la fase entera ('lineal' o 'no_lineal') o 'todas'.`);
+    return m[1].toUpperCase() + Number(m[2]);
+  }
+  faseDe(c) {
+    return FASES.includes(c) ? c : c.startsWith("NL") ? "no_lineal" : /^L\d/.test(c) ? "lineal" : null;
+  }
+  /** Lo que devuelve paso(): ficha, fila del anexo y herramientas (con esquema las del paso; con resumen las demás). */
+  leer(paso, funcs) {
+    const porNombre = new Map(funcs.map((f) => [f.nombre, f]));
+    const f0 = porNombre.get(String(paso).trim());
+    if (f0) {
+      const enPasos = [...this.tabla].filter(([, e]) => e.herr.has(f0.nombre)).map(([k]) => k);
+      return {
+        herramienta: { nombre: f0.nombre, nivel: f0.nivel, descripcion: f0.descripcion, params: f0.params },
+        pasos: enPasos,
+        uso: `ejecutar(funcion='${f0.nombre}', args={\u2026})`
+      };
+    }
+    const c = this.normalizar(paso);
+    const conEsquema = (ns) => [...ns].filter((n) => porNombre.has(n) && !this.ocultas.has(n)).sort().map((n) => {
+      const f = porNombre.get(n);
+      return { nombre: n, nivel: f.nivel, descripcion: f.descripcion, params: f.params };
+    });
+    const conResumen = (ns) => [...ns].filter((n) => porNombre.has(n) && !this.ocultas.has(n)).sort().map((n) => {
+      const f = porNombre.get(n);
+      return { nombre: n, resumen: f.resumen ?? f.descripcion.slice(0, 200) };
+    });
+    const deSiempre = conResumen(this.siempre);
+    if (c === "siempre") return { paso: c, herramientas: conEsquema(this.siempre) };
+    if (c === "todas" || FASES.includes(c)) {
+      const ns = /* @__PURE__ */ new Set();
+      for (const [k, e] of this.tabla) if (c === "todas" || this.faseDe(k) === c) e.herr.forEach((h) => ns.add(h));
+      if (c === "todas") funcs.forEach((f) => ns.add(f.nombre));
+      return { paso: c, aviso: "Lista sin esquemas: para ver los par\xE1metros, pide el paso concreto con paso(<c\xF3digo>) o la herramienta con paso(<nombre de la herramienta>).", herramientas: conResumen(ns) };
+    }
+    let fichas, filas, herr;
+    if (GRUPOS[c]) {
+      fichas = GRUPOS[c].fichas;
+      filas = [GRUPOS[c].fila];
+      herr = new Set(GRUPOS[c].herr);
+    } else {
+      const d = c.startsWith("NL") ? "no-lineal" : "lineal";
+      const n = String(Number(c.replace(/\D/g, ""))).padStart(2, "0");
+      let nombres = [];
+      try {
+        nombres = readdirSync(join(this.guia, d)).filter((x) => x.startsWith(`${n}-`) && x.endsWith(".md")).sort();
+      } catch {
+      }
+      fichas = nombres.map((x) => `${d}/${x}`);
+      filas = this.tabla.get(c)?.filas ?? [];
+      herr = this.tabla.get(c)?.herr ?? /* @__PURE__ */ new Set();
+    }
+    let texto2 = "";
+    for (const rel of fichas) texto2 += `=== guia/${rel} ===
+${leerFicha(this.guia, rel)}
+`;
+    if (texto2.length > MAX_FICHA) texto2 = texto2.slice(0, MAX_FICHA) + "\u2026";
+    return {
+      paso: c,
+      fila_del_anexo: filas.join("\n") || "(este paso no tiene herramienta propia: la ficha, con las de siempre)",
+      ficha: texto2 || "(sin ficha)",
+      herramientas_del_paso: conEsquema([...herr].filter((h) => !this.siempre.has(h))),
+      herramientas_de_siempre: deSiempre,
+      uso: "Lanza cada herramienta con ejecutar(funcion='<nombre>', args={\u2026}). Los par\xE1metros de las de siempre, con paso('siempre')."
+    };
+  }
+};
+function tipoDe(v) {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  if (typeof v === "number") return Number.isInteger(v) ? "integer" : "number";
+  return typeof v;
+}
+function encaja(v, tipo) {
+  const t = tipoDe(v);
+  return t === tipo || tipo === "number" && t === "integer";
+}
+function validar(args, esquema, ruta = "args") {
+  const err = [];
+  const tipos = esquema.type ? Array.isArray(esquema.type) ? esquema.type : [esquema.type] : [];
+  if (tipos.length && !tipos.some((t) => encaja(args, t))) return [`${ruta}: debe ser ${tipos.join(" o ")}, no ${tipoDe(args)}`];
+  if (esquema.enum && !esquema.enum.some((e) => JSON.stringify(e) === JSON.stringify(args)))
+    err.push(`${ruta}: valor no permitido ${JSON.stringify(args)}; vale ${esquema.enum.map((e) => JSON.stringify(e)).join(", ")}`);
+  if (typeof args === "number") {
+    if (esquema.minimum != null && args < esquema.minimum) err.push(`${ruta}: m\xEDnimo ${esquema.minimum}`);
+    if (esquema.maximum != null && args > esquema.maximum) err.push(`${ruta}: m\xE1ximo ${esquema.maximum}`);
+  }
+  if (tipoDe(args) === "object") {
+    const o = args;
+    for (const r of esquema.required ?? []) if (!(r in o)) err.push(`${ruta}.${r}: falta (obligatorio)`);
+    if (esquema.properties) for (const [k, v] of Object.entries(o)) {
+      const sub = esquema.properties[k];
+      if (!sub) {
+        if (esquema.additionalProperties === false || ruta === "args") err.push(`${ruta}.${k}: par\xE1metro desconocido; valen ${Object.keys(esquema.properties).join(", ") || "(ninguno)"}`);
+      } else err.push(...validar(v, sub, `${ruta}.${k}`));
+    }
+  }
+  if (Array.isArray(args) && esquema.items) args.forEach((x, i) => err.push(...validar(x, esquema.items, `${ruta}[${i}]`)));
+  return err;
+}
+
+// src/index.ts
 var VERSION = "0.1.0";
 var AQUI = dirname(fileURLToPath(import.meta.url));
 var SIRIL_DIR = resolve(AQUI, "..", "..");
 var REPO = resolve(SIRIL_DIR, "..");
-var GUIA = process.env.SIRILASTROPILOT_GUIA ?? join(REPO, "guia");
-var MANIFIESTO = process.env.SIRILASTROPILOT_MANIFIESTO ?? join(SIRIL_DIR, "herramientas", "manifiesto.json");
-var DATOS = process.env.SIRILASTROPILOT_DATOS ?? join(homedir(), ".sirilastropilot");
+var GUIA = process.env.SIRILASTROPILOT_GUIA ?? join2(REPO, "guia");
+var MANIFIESTO = process.env.SIRILASTROPILOT_MANIFIESTO ?? join2(SIRIL_DIR, "herramientas", "manifiesto.json");
+var DATOS = process.env.SIRILASTROPILOT_DATOS ?? join2(homedir(), ".sirilastropilot");
 var ESPERA_MAX_S = Number(process.env.SIRILASTROPILOT_ESPERA_S ?? 45);
 var COMPACTO = /^(1|true|si|sí|yes)$/i.test(process.env.SIRILASTROPILOT_COMPACTO ?? "");
 var FASE = (process.env.SIRILASTROPILOT_FASE ?? "").trim().toLowerCase();
 var SIEMPRE = /^(1|true|si|sí|yes)$/i.test(process.env.SIRILASTROPILOT_SIEMPRE ?? "");
 var listaCompleta = SIEMPRE;
+var COMPLETO = /^(1|true|si|sí|yes)$/i.test(process.env.SIRILASTROPILOT_COMPLETO ?? "");
+var MODO_PASOS = !COMPLETO && !SIEMPRE;
+var ANEXO = "anexos/I-siril.md";
 function leerManifiesto() {
-  const m = JSON.parse(readFileSync(MANIFIESTO, "utf-8"));
+  const m = JSON.parse(readFileSync2(MANIFIESTO, "utf-8"));
   return m.funciones.filter((f) => f.nivel !== "libre");
 }
 function herramientasVisibles() {
@@ -17069,11 +17279,11 @@ function herramientasVisibles() {
   return todas.filter((f) => !f.paso || f.paso.startsWith(FASE + "/"));
 }
 function conexion() {
-  const pj = join(DATOS, "puente.json");
-  if (!existsSync(pj))
+  const pj = join2(DATOS, "puente.json");
+  if (!existsSync2(pj))
     throw new Error("El puente de Siril no est\xE1 abierto. En Siril: Scripts > SirilAstroPilot (deja la ventana del script abierta) y repite.");
-  const { puerto } = JSON.parse(readFileSync(pj, "utf-8"));
-  const token = readFileSync(join(DATOS, "token"), "utf-8").trim();
+  const { puerto } = JSON.parse(readFileSync2(pj, "utf-8"));
+  const token = readFileSync2(join2(DATOS, "token"), "utf-8").trim();
   return { puerto: Number(puerto), token };
 }
 function pedir(herramienta, args, id = randomUUID()) {
@@ -17122,7 +17332,7 @@ function imagen(ruta) {
   try {
     const st = statSync(ruta);
     if (!st.isFile() || st.size > MAX_BYTES_IMAGEN) return null;
-    return { type: "image", data: readFileSync(ruta).toString("base64"), mimeType: "image/jpeg" };
+    return { type: "image", data: readFileSync2(ruta).toString("base64"), mimeType: "image/jpeg" };
   } catch {
     return null;
   }
@@ -17201,7 +17411,7 @@ async function estado(args) {
     if (!listaCompleta) {
       listaCompleta = true;
       avisarLista();
-      lineas.push(`Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todav\xEDa, empieza una conversaci\xF3n nueva con Siril abierto.`);
+      lineas.push(MODO_PASOS ? `Herramientas de Siril cargadas por pasos: paso(<c\xF3digo>) da la ficha y las herramientas de cada paso, ejecutar(funcion, args) las lanza. Si tu cliente no ve paso ni ejecutar, empieza una conversaci\xF3n nueva con Siril abierto.` : `Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todav\xEDa, empieza una conversaci\xF3n nueva con Siril abierto.`);
     }
     const x = e.resultado;
     lineas.push(`Puente de Siril: abierto (versi\xF3n ${x.version})`);
@@ -17226,8 +17436,8 @@ async function llamar(f, args) {
 function fichasGuia() {
   const r = [];
   const recorrer = (d) => {
-    for (const n of readdirSync(d)) {
-      const p = join(d, n);
+    for (const n of readdirSync2(d)) {
+      const p = join2(d, n);
       if (statSync(p).isDirectory()) recorrer(p);
       else if (n.endsWith(".md") && n !== "perfil.md") r.push(relative(GUIA, p).split(sep).join("/"));
     }
@@ -17259,9 +17469,23 @@ async function main() {
     } }
   };
   const herramientaCerrado = { ...herramientaEstado, description: `Siril no est\xE1 abierto (o su puente no contesta), as\xED que sus herramientas de procesado no est\xE1n cargadas. Abre Siril y su script del puente y llama a estado: carga la lista completa. ` + herramientaEstado.description };
+  const herramientaPaso = {
+    name: "paso",
+    description: "Gu\xEDa y herramientas de Siril por pasos: devuelve la ficha del paso (guia/), su fila de la tabla \xABHerramientas por paso\xBB del anexo y las herramientas que tocan con sus par\xE1metros. Ll\xE1malo al empezar cada paso; no hace falta leer la ficha aparte. Tambi\xE9n paso('siempre') (las de siempre), paso('lineal'|'no_lineal'|'todas') (lista con resumen) o paso('<herramienta>') (su esquema).",
+    inputSchema: { type: "object", required: ["paso"], properties: { paso: { type: "string", description: "C\xF3digo de la tabla del anexo (L1\u2026L17, NL1\u2026NL11), 'cometa', 'siempre', 'lineal', 'no_lineal', 'todas' o el nombre de una herramienta." } } }
+  };
+  const herramientaEjecutar = {
+    name: "ejecutar",
+    description: "Ejecuta una herramienta de Siril de la lista blanca (las que da paso()) con sus argumentos, validados contra su esquema. Devuelve lo mismo que la herramienta, con las previas como im\xE1genes; si tarda, un trabajo para estado.",
+    inputSchema: { type: "object", required: ["funcion"], properties: {
+      funcion: { type: "string", description: "Nombre exacto de la herramienta (p. ej. gradienteCandidatos)." },
+      args: { type: "object", description: "Sus argumentos, seg\xFAn el esquema que devuelve paso()." }
+    } }
+  };
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     if (!listaCompleta && await puenteAbierto()) listaCompleta = true;
     if (!listaCompleta) return { tools: [herramientaCerrado] };
+    if (MODO_PASOS) return { tools: [herramientaEstado, herramientaPaso, herramientaEjecutar] };
     return {
       tools: [herramientaEstado, ...herramientasVisibles().map((f) => ({
         name: f.nombre,
@@ -17274,6 +17498,21 @@ async function main() {
     const { name, arguments: args } = req.params;
     try {
       if (name === "estado") return await estado(args ?? {});
+      if (name === "paso") {
+        const funcs = leerManifiesto();
+        return texto(JSON.stringify(new Pasos(GUIA, ANEXO, funcs).leer(String(args?.paso ?? ""), funcs), null, 1));
+      }
+      if (name === "ejecutar") {
+        const a = args ?? {};
+        const f2 = leerManifiesto().find((x) => x.nombre === a.funcion);
+        if (!f2) return texto(`Herramienta desconocida: ${String(a.funcion)}. Mira las de cada paso con paso(<c\xF3digo>).`, true);
+        const fargs = a.args ?? {};
+        const err = validar(fargs, f2.params);
+        if (err.length) return texto(`Argumentos no v\xE1lidos para ${f2.nombre}:
+- ${err.join("\n- ")}
+Esquema: ${JSON.stringify(f2.params)}`, true);
+        return await llamar(f2, fargs);
+      }
       const f = leerManifiesto().find((x) => x.nombre === name);
       if (!f) return texto(`Herramienta desconocida: ${name}`, true);
       return await llamar(f, args ?? {});
@@ -17288,7 +17527,7 @@ async function main() {
     const rel = req.params.uri.replace(/^guia:\/\/\//, "");
     const ruta = resolve(GUIA, rel);
     if (!ruta.startsWith(resolve(GUIA)) || !fichasGuia().includes(rel)) throw new Error(`Recurso no v\xE1lido: ${req.params.uri}`);
-    return { contents: [{ uri: req.params.uri, mimeType: "text/markdown", text: readFileSync(ruta, "utf-8") }] };
+    return { contents: [{ uri: req.params.uri, mimeType: "text/markdown", text: readFileSync2(ruta, "utf-8") }] };
   });
   await server.connect(new StdioServerTransport());
   console.error(`sirilastropilot-mcp ${VERSION} listo. Gu\xEDa: ${GUIA}. Manifiesto: ${MANIFIESTO}. Datos: ${DATOS}`);

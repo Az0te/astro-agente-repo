@@ -21,6 +21,7 @@ import { createConnection } from "node:net";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { Pasos, validar } from "./pasos.js";
 
 const VERSION = "0.1.0";
 
@@ -43,6 +44,11 @@ const FASE = (process.env.SIRILASTROPILOT_FASE ?? "").trim().toLowerCase();
 // siempre la lista completa (los chats de Siril y SAS lo ponen).
 const SIEMPRE = /^(1|true|si|sí|yes)$/i.test(process.env.SIRILASTROPILOT_SIEMPRE ?? "");
 let listaCompleta = SIEMPRE;
+// Modo por pasos (19 dic 2026, por defecto): con el puente abierto el cliente ve sólo estado, paso y ejecutar (~1 500
+// tokens fijos en vez de 15 000–35 000). SIRILASTROPILOT_COMPLETO=1 (o _SIEMPRE=1) da la lista entera como antes.
+const COMPLETO = /^(1|true|si|sí|yes)$/i.test(process.env.SIRILASTROPILOT_COMPLETO ?? "");
+const MODO_PASOS = !COMPLETO && !SIEMPRE;
+const ANEXO = "anexos/I-siril.md";
 
 // --- Manifiesto ---------------------------------------------------------------------------------------------
 
@@ -220,7 +226,8 @@ async function estado(args: { trabajo?: string; esperar_s?: number }) {
     if (!listaCompleta) {
       listaCompleta = true;
       avisarLista();
-      lineas.push(`Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todavía, empieza una conversación nueva con Siril abierto.`);
+      lineas.push(MODO_PASOS ? `Herramientas de Siril cargadas por pasos: paso(<código>) da la ficha y las herramientas de cada paso, ejecutar(funcion, args) las lanza. Si tu cliente no ve paso ni ejecutar, empieza una conversación nueva con Siril abierto.`
+        : `Herramientas de Siril cargadas (${herramientasVisibles().length}). Si tu cliente no las ve todavía, empieza una conversación nueva con Siril abierto.`);
     }
     const x = e.resultado as { version: string; ejecutando: { herramienta: string; desde_s: number } | null; en_cola: number };
     lineas.push(`Puente de Siril: abierto (versión ${x.version})`);
@@ -283,10 +290,29 @@ async function main() {
   const herramientaCerrado = { ...herramientaEstado, description: `Siril no está abierto (o su puente no contesta), así que sus `
     + `herramientas de procesado no están cargadas. Abre Siril y su script del puente y llama a estado: `
     + `carga la lista completa. ` + herramientaEstado.description };
+  const herramientaPaso = {
+    name: "paso",
+    description: "Guía y herramientas de Siril por pasos: devuelve la ficha del paso (guia/), su fila de la tabla «Herramientas "
+      + "por paso» del anexo y las herramientas que tocan con sus parámetros. Llámalo al empezar cada paso; no hace falta leer "
+      + "la ficha aparte. También paso('siempre') (las de siempre), paso('lineal'|'no_lineal'|'todas') (lista con resumen) o "
+      + "paso('<herramienta>') (su esquema).",
+    inputSchema: { type: "object", required: ["paso"], properties: { paso: { type: "string", description:
+      "Código de la tabla del anexo (L1…L17, NL1…NL11), 'cometa', 'siempre', 'lineal', 'no_lineal', 'todas' o el nombre de una herramienta." } } },
+  };
+  const herramientaEjecutar = {
+    name: "ejecutar",
+    description: "Ejecuta una herramienta de Siril de la lista blanca (las que da paso()) con sus argumentos, validados contra "
+      + "su esquema. Devuelve lo mismo que la herramienta, con las previas como imágenes; si tarda, un trabajo para estado.",
+    inputSchema: { type: "object", required: ["funcion"], properties: {
+      funcion: { type: "string", description: "Nombre exacto de la herramienta (p. ej. gradienteCandidatos)." },
+      args: { type: "object", description: "Sus argumentos, según el esquema que devuelve paso()." },
+    } },
+  };
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     if (!listaCompleta && await puenteAbierto()) listaCompleta = true;
     if (!listaCompleta) return { tools: [herramientaCerrado] };
+    if (MODO_PASOS) return { tools: [herramientaEstado, herramientaPaso, herramientaEjecutar] };
     return {
       tools: [herramientaEstado, ...herramientasVisibles().map((f) => ({
         name: f.nombre,
@@ -300,6 +326,19 @@ async function main() {
     const { name, arguments: args } = req.params;
     try {
       if (name === "estado") return await estado((args ?? {}) as { trabajo?: string; esperar_s?: number });
+      if (name === "paso") {
+        const funcs = leerManifiesto();
+        return texto(JSON.stringify(new Pasos(GUIA, ANEXO, funcs).leer(String((args as { paso?: unknown })?.paso ?? ""), funcs), null, 1));
+      }
+      if (name === "ejecutar") {
+        const a = (args ?? {}) as { funcion?: unknown; args?: unknown };
+        const f = leerManifiesto().find((x) => x.nombre === a.funcion);
+        if (!f) return texto(`Herramienta desconocida: ${String(a.funcion)}. Mira las de cada paso con paso(<código>).`, true);
+        const fargs = a.args ?? {};
+        const err = validar(fargs, f.params as Parameters<typeof validar>[1]);
+        if (err.length) return texto(`Argumentos no válidos para ${f.nombre}:\n- ${err.join("\n- ")}\nEsquema: ${JSON.stringify(f.params)}`, true);
+        return await llamar(f, fargs);
+      }
       const f = leerManifiesto().find((x) => x.nombre === name);
       if (!f) return texto(`Herramienta desconocida: ${name}`, true);
       return await llamar(f, args ?? {});

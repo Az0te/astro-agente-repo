@@ -55,3 +55,19 @@ Con el programa cerrado, cada MCP sólo ofrece `estado`: unos 790 caracteres (~2
 
 - Prompts: `wc -c ~/.setiastropilot/chat/prompt_sistema.md ~/.sirilastropilot/chat/prompt_sistema.md` (los escribe el chat en cada turno).
 - Herramientas: suma, por cada función del manifiesto (`sas/herramientas/manifiesto.json`, `siril/herramientas/manifiesto.json`) que no sea de nivel `libre`, de la longitud de la descripción (o de `resumen` en compacto) más la de `params` en JSON. No incluye el envoltorio JSON del protocolo MCP, así que el valor real es algo mayor.
+
+## MCP por pasos (19 dic 2026, por defecto)
+
+Con el programa abierto, el cliente ve sólo `estado`, `paso` y `ejecutar`. Medido con el puente falso (JSON de `tools/list` entero, con `COMPACTO=1`):
+
+| Lista | SAS | Siril |
+|---|---:|---:|
+| Por pasos (`estado` + `paso` + `ejecutar`) | 1 745 car. (~500 tokens) | 1 742 car. (~500 tokens) |
+| Completa compacta (`*_COMPLETO=1`) | 91 834 car. (~26 200) | 60 199 car. (~17 200) |
+| Completa larga (sin `COMPACTO`) | 139 741 car. (~40 000) | 100 237 car. (~28 600) |
+
+Lo que trae cada `paso()` (sólo cuando se pide, y sustituye a leer la ficha): L9 18 900 car. (~5 400 tokens) en SAS y 18 400 en Siril; NL1 18 600 / 17 300; `paso('siempre')` 14 500 / 9 200; `paso('lineal')` (lista con resumen) 5 800 / 4 800; `paso('<herramienta>')` 3 800–4 900.
+
+Claude Desktop con SAS y Siril configurados, trabajando en SAS: ~500 (SAS por pasos) + ~200 (Siril cerrado) + `SKILL.md` ~6 500 ≈ **7 200 tokens fijos**, más lo que traiga cada `paso()`. Antes de hoy: 45 000–70 000+.
+
+Nota: las medidas de arriba («Herramientas … compactas: 82 011») sólo suman descripciones y parámetros; el JSON real de `tools/list` es algo mayor (91 834 en SAS).
