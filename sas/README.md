@@ -84,7 +84,7 @@ Los candidatos pueden ser procesos de SASpro o cálculos propios en numpy (el cu
 - `ctx.base_document()` falla dentro (llama a `active_document` con un argumento que no acepta): se usa `active_document()` y, si hay una sola vista, esa.
 - `remove_stars` deja **activa la vista nueva de estrellas**: `separarEstrellas` vuelve a activar la starless.
 - El **estirado estadístico** a mediana 0,2–0,3 deja algunas imágenes casi negras (0,15 sí funciona; reproducible). `estirarCandidatos` comprueba la mediana de cada candidato y añade el MTF propio.
-- **Cosmic Clarity, SyQon, aberration_ai y DarkStar** necesitan el entorno de IA (PyTorch en `%LOCALAPPDATA%\SASpro\runtime\py312\venv`). Sin él, el comando sin ventana no termina nunca y solo lo dice el System Log. `procesoSAS` lo comprueba antes y da un error claro; si PyTorch se instaló después de arrancar SASpro, pide reiniciar. Con una AMD, SASpro instala torch-directml (DirectML).
+- **Cosmic Clarity, SyQon, aberration_ai y DarkStar** necesitan el entorno de IA (PyTorch en `%LOCALAPPDATA%\SASpro\runtime\py312\venv`; en Linux `~/.local/share/SASpro/runtime`). Sin él, el comando sin ventana no termina nunca y solo lo dice el System Log. `procesoSAS` lo comprueba antes y da un error claro; si PyTorch se instaló después de arrancar SASpro, pide reiniciar. Con una AMD, SASpro instala torch-directml (DirectML).
 - **WaveScale HDR** sin ventana se queda colgado (0 % de CPU, más de 30 min) en M31: fuera de los candidatos por defecto de `nucleoCandidatos` (se puede pedir con `hdr: [1.5]`). Hubo que cerrar SASpro.
 - Cosmic Clarity denoise con DirectML en una RX 7900 XTX: unos 67 s por pasada en 6248 × 4176.
 - **Cosmic Clarity 5 (AI5)**, de pago, en SASpro ≥ 2.3: `ruidoCandidatos`, `nitidezCandidatos` y `deconvolucionCandidatos` lo añaden solos si hay licencia y modelos (parámetro `ai5`: `false` lo quita, una lista de presets hace un barrido). La comprobación no abre ninguna ventana. La licencia permite usarlo solo dentro de SASpro: el repositorio no lleva modelos ni clave. Valores y medidas en el [Anexo K](../guia/anexos/K-saspro.md#ai5).
@@ -100,7 +100,7 @@ Para añadir una herramienta: la función en `herramientas/herramientas.py`, su 
 
 Requisitos: Seti Astro Suite Pro reciente (con el menú Flujos de trabajo > Scripts y `ctx.run_command`) y Node.js 18 o superior.
 
-1. En SASpro: menú Flujos de trabajo > Scripts > *Open Scripts Folder* (en 1.x, menú Scripts) (en Windows `%LOCALAPPDATA%\SASpro\scripts`). Copia allí `sas/puente/SetiAstroPilot.py`. Si el repo no está en `~/astro-agente-repo`, cambia `REPO` en esa copia o define la variable `SETIASTROPILOT_REPO`. Recarga los scripts: aparece *AstroPilot > SetiAstroPilot (puente MCP)*.
+1. En SASpro: menú Flujos de trabajo > Scripts > *Open Scripts Folder* (en 1.x, menú Scripts) (en Windows `%LOCALAPPDATA%\SASpro\scripts`, en Linux `~/.local/share/SASpro/scripts`). Copia allí `sas/puente/SetiAstroPilot.py`. Si el repo no está en `~/astro-agente-repo`, cambia `REPO` en esa copia o define la variable `SETIASTROPILOT_REPO`. Recarga los scripts: aparece *AstroPilot > SetiAstroPilot (puente MCP)*.
 2. Registra el MCP (no hace falta `npm install`, `dist/` lleva todo dentro):
 
 ```

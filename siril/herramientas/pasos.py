@@ -981,8 +981,12 @@ def _graxpert_exe():
             cands += glob.glob(os.path.join(raiz, "GraXpert*", "GraXpert*.exe"))
             cands += glob.glob(os.path.join(raiz, "Programs", "GraXpert*", "GraXpert*.exe"))
     cands += [shutil.which("GraXpert") or "", "/Applications/GraXpert.app/Contents/MacOS/GraXpert"]
+    if os.name != "nt":                  # Linux: AppImage o carpeta descomprimida en /opt, ~/Applications, ~...
+        cands += [shutil.which("graxpert") or "", shutil.which("GraXpert-linux") or ""]
+        cands += H.programas_instalados(("GraXpert*.AppImage", "graxpert*.AppImage", "GraXpert*/GraXpert*",
+                                         "graxpert*/graxpert*", "GraXpert-linux"))
     for x in cands:
-        if x and os.path.isfile(x):
+        if x and os.path.isfile(x) and (os.name == "nt" or not x.lower().endswith((".py", ".txt", ".md", ".json"))):
             return x
     return None
 
@@ -991,7 +995,8 @@ def _graxpert_ia(siril, info, crudo, suavizado=0.0, timeout=900):
     """GraXpert IA por su CLI sobre una copia en disco; devuelve el array corregido (tipo y orden de Siril)."""
     exe = _graxpert_exe()
     if not exe:
-        raise RuntimeError("No encuentro GraXpert. Pon su ruta en ~/.sirilastropilot/config.json: {\"graxpert\": \"C:/.../GraXpert.exe\"}.")
+        raise RuntimeError("No encuentro GraXpert. Pon su ruta en ~/.sirilastropilot/config.json: {\"graxpert\": \"C:/.../GraXpert.exe\"} "
+                           "(en Linux, por ejemplo {\"graxpert\": \"/opt/GraXpert/GraXpert-linux\"}).")
     TRABAJO.mkdir(parents=True, exist_ok=True)
     ent = TRABAJO / "gx_entrada.fits"
     sal = TRABAJO / "gx_salida"
@@ -1752,6 +1757,9 @@ def _gaia_local(siril=None):
         except Exception:
             pass
     cands.append(os.path.join(os.environ.get("LOCALAPPDATA", ""), "siril", "siril_cat_healpix8_astro.dat"))
+    if os.name != "nt":                  # Linux (~/.local/share/siril) y Siril de Flatpak
+        cands += [str(H.dir_datos_usuario() / "siril" / "siril_cat_healpix8_astro.dat"),
+                  str(Path.home() / ".var" / "app" / "org.siril.Siril" / "data" / "siril" / "siril_cat_healpix8_astro.dat")]
     return any(c and os.path.isfile(str(c)) for c in cands)
 
 
@@ -2108,6 +2116,8 @@ def _starnet2_exe(siril):
         pass
     cands += [shutil.which("starnet2") or "",
               os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "StarNet2", "bin", "starnet2.exe")]
+    if os.name != "nt":                  # Linux: el zip de StarNet2 deja «starnet2» en su carpeta
+        cands += H.programas_instalados(("starnet2", "*[Ss]tar[Nn]et*/starnet2", "*[Ss]tar[Nn]et*/bin/starnet2"))
     for x in cands:
         if x and os.path.isfile(str(x)) and Path(str(x)).name.lower().startswith("starnet2"):
             return str(x)
@@ -2119,7 +2129,7 @@ def _separar_starnet2(siril, info, crudo, lineal, upscale, timeout=1800):
     exe = _starnet2_exe(siril)
     if not exe:
         raise RuntimeError("No encuentro starnet2.exe. Ponlo en Siril (Preferencias > Misceláneo > StarNet) o en "
-                           "~/.sirilastropilot/config.json: {\"starnet2\": \"D:/.../starnet2.exe\"}.")
+                           "~/.sirilastropilot/config.json: {\"starnet2\": \"D:/.../starnet2.exe\"} (en Linux, la ruta de starnet2).")
     TRABAJO.mkdir(parents=True, exist_ok=True)
     for f in TRABAJO.glob("sn_*"):
         f.unlink()
@@ -2283,6 +2293,8 @@ def _rcastro_exe():
     cands = [_config().get("rcastro"), shutil.which("rc-astro") or "",
              os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "RC-Astro", "CLI", "rc-astro.exe"),
              "/Applications/RC-Astro/CLI/rc-astro"]
+    if os.name != "nt":
+        cands += H.programas_instalados(("RC-Astro/CLI/rc-astro", "RC-Astro/rc-astro", "rc-astro/rc-astro", "rc-astro"))
     for x in cands:
         if x and os.path.isfile(str(x)):
             return str(x)

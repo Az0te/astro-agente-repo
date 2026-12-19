@@ -14,6 +14,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -29,6 +30,51 @@ DATOS = Path.home() / ".sirilastropilot"
 PREVIAS = DATOS / "previas"
 CANALES = ("R", "G", "B")
 PROGRESO = {"texto": "", "desde": 0.0}   # lo rellenan los trabajos largos (apilado); el puente lo enseña en __estado
+
+
+# --- Rutas por sistema (19 dic 2026, Rafael: «¿funcionaría en Linux?»). En Windows dan lo mismo que antes. ---------
+
+def dir_datos_usuario():
+    """Carpeta de datos del usuario, la misma que usan Siril y SASpro: %LOCALAPPDATA% en Windows,
+    ~/Library/Application Support en macOS y $XDG_DATA_HOME o ~/.local/share en Linux."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+
+
+def carpetas_programas():
+    """Dónde se suelen instalar a mano los programas externos (GraXpert, StarNet2, RC Astro, ASTAP...)."""
+    h = Path.home()
+    if sys.platform == "win32":
+        loc = os.environ.get("LOCALAPPDATA", "")
+        return [Path(p) for p in (os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("ProgramW6432"),
+                                  os.environ.get("ProgramFiles(x86)"), loc, loc and os.path.join(loc, "Programs")) if p]
+    if sys.platform == "darwin":
+        return [Path("/Applications"), h / "Applications", Path("/usr/local/bin"), Path("/opt/homebrew/bin")]
+    return [Path("/opt"), Path("/usr/local"), Path("/usr/local/bin"), h / "Applications", h / ".local" / "bin",
+            h / "bin", h / "opt", h]
+
+
+def es_ejecutable(ruta):
+    """Fichero que se puede lanzar (en Linux y macOS, con permiso de ejecución)."""
+    try:
+        return bool(ruta) and os.path.isfile(ruta) and (sys.platform == "win32" or os.access(ruta, os.X_OK))
+    except (TypeError, ValueError, OSError):
+        return False
+
+
+def programas_instalados(patrones):
+    """Ejecutables que casan con los patrones glob (relativos a carpetas_programas), sin repetir y en orden."""
+    import glob as _glob
+    vistos = []
+    for base in carpetas_programas():
+        for pat in patrones:
+            for x in sorted(_glob.glob(str(base / pat))):
+                if x not in vistos and es_ejecutable(x):
+                    vistos.append(x)
+    return vistos
 
 
 # --- Utilidades --------------------------------------------------------------------------------------------

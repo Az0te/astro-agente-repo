@@ -631,8 +631,10 @@ def modelo_api(api):
 
 def aviso_local(api, detalle=""):
     base = api["url"].rsplit("/chat/", 1)[0]
-    return (f"Strata no responde en {base}{' (' + detalle + ')' if detalle else ''}. Arráncalo (run-qwen4-35b-a3b-ud-iq4_xs.bat "
-            "en %LOCALAPPDATA%\\Strata, o elige otra vez «Strata» en la lista y lo arranca el chat) y descarga antes el modelo "
+    donde = ("run-qwen4-35b-a3b-ud-iq4_xs.bat en %LOCALAPPDATA%\\Strata" if os.name == "nt" else
+             "su servidor, en ~/.local/share/Strata o en STRATA_CONTROL")
+    return (f"Strata no responde en {base}{' (' + detalle + ')' if detalle else ''}. Arráncalo ({donde}, "
+            "o elige otra vez «Strata» en la lista y lo arranca el chat) y descarga antes el modelo "
             "de Ollama (ollama stop <modelo>): los dos no caben a la vez en la gráfica.")
 
 
@@ -1260,7 +1262,7 @@ class MotorClaude:
             self.proc.terminate()
 
     def turno(self, texto, internet, emitir, cancelado, idioma="es"):
-        exe = shutil.which("claude") or str(Path.home() / ".local" / "bin" / "claude.exe")
+        exe = shutil.which("claude") or str(Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude"))
         if not os.path.isfile(exe):
             raise RuntimeError("No encuentro el CLI de Claude (claude). Instálalo o usa el modelo local.")
         MINIS.mkdir(parents=True, exist_ok=True)
@@ -1273,6 +1275,7 @@ class MotorClaude:
         datos = Path.home() / ".sirilastropilot"
         abs_posix = datos.as_posix().replace(":", "", 1)            # C:/Users/… -> c/Users/… (regla de ruta absoluta //c/…)
         abs_posix = abs_posix[:1].lower() + abs_posix[1:]
+        abs_posix = abs_posix.lstrip("/")                          # Linux/macOS: /home/… -> //home/… (no ///home/…)
         permitidas = (f"mcp__sirilastropilot,Read(~/.sirilastropilot/**),Read(//{abs_posix}/**)"
                       + (",WebSearch,WebFetch" if internet else ""))
         carpetas = self.carpetas_de_trabajo(texto)
@@ -2199,6 +2202,8 @@ class Ventana(QMainWindow):
             QDesktopServices.openUrl(url)
         elif url.isLocalFile() and hasattr(os, "startfile"):
             os.startfile(url.toLocalFile())
+        elif url.isLocalFile():                  # Linux/macOS: el programa por defecto del escritorio (xdg-open)
+            QDesktopServices.openUrl(url)
 
     def guardar_informe(self):
         """HTML autónomo de la conversación: CSS en línea, imágenes embebidas (JPG pequeños), enlaces de siguiente paso
