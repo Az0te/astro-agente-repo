@@ -190,3 +190,23 @@ export function validar(args: unknown, esquema: Esquema, ruta = "args"): string[
   if (Array.isArray(args) && esquema.items) args.forEach((x, i) => err.push(...validar(x, esquema.items!, `${ruta}[${i}]`)));
   return err;
 }
+
+// --- Instrucciones de conexión (19 dic 2026) ------------------------------------------------------------------
+// Resumen de las reglas de guia/SKILL.md que el servidor manda al conectarse (campo instructions de MCP): con el
+// modo por pasos, Claude Desktop no necesita la skill subida; la ficha de cada paso llega con paso(). Se genera al
+// arrancar desde SKILL.md (no al compilar), así que nunca se queda atrás de la guía. *_INSTRUCCIONES=0 las quita.
+const APARTADOS_INSTRUCCIONES = ["Principio", "Reglas", "Imágenes e ids", "Siguiente paso", "Entorno"];
+
+export function instrucciones(guia: string, programa: string): string {
+  let t: string;
+  try { t = readFileSync(join(guia, "SKILL.md"), "utf-8").replace(/\r\n/g, "\n"); } catch { return ""; }
+  t = t.replace(/^---\n[\s\S]*?\n---\n/, "");
+  const partes = t.split(/^(?=## )/m);
+  const elegidas = partes.filter((p) => APARTADOS_INSTRUCCIONES.some((a) => p.startsWith(`## ${a}`)));
+  const cuerpo = elegidas.join("\n").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+  return `Guía de procesado de astrofotografía (skill astro-procesado) para ${programa}: resumen de las reglas de `
+    + "guia/SKILL.md. No hace falta cargar la skill: la ficha de cada paso, su fila del anexo y sus herramientas llegan con "
+    + "paso(<código>) (L1…L17 lineal, NL1…NL11 no lineal, 'cometa'; paso('lineal') o paso('no_lineal') listan la fase), y "
+    + "cada herramienta se lanza con ejecutar(funcion, args). Empieza por paso('L1'). Lo que no sepas del equipo o de "
+    + "los gustos del usuario (perfil), pregúntaselo.\n\n" + cuerpo;
+}

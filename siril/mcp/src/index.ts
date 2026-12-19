@@ -21,7 +21,7 @@ import { createConnection } from "node:net";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { Pasos, validar } from "./pasos.js";
+import { Pasos, validar, instrucciones } from "./pasos.js";
 
 const VERSION = "0.1.0";
 
@@ -48,6 +48,8 @@ let listaCompleta = SIEMPRE;
 // tokens fijos en vez de 15 000–35 000). SIRILASTROPILOT_COMPLETO=1 (o _SIEMPRE=1) da la lista entera como antes.
 const COMPLETO = /^(1|true|si|sí|yes)$/i.test(process.env.SIRILASTROPILOT_COMPLETO ?? "");
 const MODO_PASOS = !COMPLETO && !SIEMPRE;
+// Instrucciones de conexión: resumen de SKILL.md (no en los chats, que ya llevan la guía entera en su prompt).
+const INSTRUCCIONES = !SIEMPRE && !/^(0|false|no)$/i.test(process.env.SIRILASTROPILOT_INSTRUCCIONES ?? "");
 const ANEXO = "anexos/I-siril.md";
 
 // --- Manifiesto ---------------------------------------------------------------------------------------------
@@ -276,7 +278,8 @@ async function puenteAbierto(): Promise<boolean> {
 }
 
 async function main() {
-  const server = new Server({ name: "sirilastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} } });
+  const server = new Server({ name: "sirilastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} },
+      ...(INSTRUCCIONES ? { instructions: instrucciones(GUIA, "Siril") } : {}) });
   avisarLista = () => { server.sendToolListChanged().catch(() => { /* cliente sin avisos */ }); };
 
   const herramientaEstado = {

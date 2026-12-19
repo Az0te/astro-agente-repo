@@ -17252,6 +17252,22 @@ function validar(args, esquema, ruta = "args") {
   if (Array.isArray(args) && esquema.items) args.forEach((x, i) => err.push(...validar(x, esquema.items, `${ruta}[${i}]`)));
   return err;
 }
+var APARTADOS_INSTRUCCIONES = ["Principio", "Reglas", "Im\xE1genes e ids", "Siguiente paso", "Entorno"];
+function instrucciones(guia, programa) {
+  let t;
+  try {
+    t = readFileSync(join(guia, "SKILL.md"), "utf-8").replace(/\r\n/g, "\n");
+  } catch {
+    return "";
+  }
+  t = t.replace(/^---\n[\s\S]*?\n---\n/, "");
+  const partes = t.split(/^(?=## )/m);
+  const elegidas = partes.filter((p) => APARTADOS_INSTRUCCIONES.some((a) => p.startsWith(`## ${a}`)));
+  const cuerpo = elegidas.join("\n").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+  return `Gu\xEDa de procesado de astrofotograf\xEDa (skill astro-procesado) para ${programa}: resumen de las reglas de guia/SKILL.md. No hace falta cargar la skill: la ficha de cada paso, su fila del anexo y sus herramientas llegan con paso(<c\xF3digo>) (L1\u2026L17 lineal, NL1\u2026NL11 no lineal, 'cometa'; paso('lineal') o paso('no_lineal') listan la fase), y cada herramienta se lanza con ejecutar(funcion, args). Empieza por paso('L1'). Lo que no sepas del equipo o de los gustos del usuario (perfil), preg\xFAntaselo.
+
+` + cuerpo;
+}
 
 // src/index.ts
 var VERSION = "0.1.0";
@@ -17268,6 +17284,7 @@ var SIEMPRE = /^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_SIEMPRE ?
 var listaCompleta = SIEMPRE;
 var COMPLETO = /^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_COMPLETO ?? "");
 var MODO_PASOS = !COMPLETO && !SIEMPRE;
+var INSTRUCCIONES = !SIEMPRE && !/^(0|false|no)$/i.test(process.env.SETIASTROPILOT_INSTRUCCIONES ?? "");
 var ANEXO = "anexos/K-saspro.md";
 var AUTOARRANQUE = !/^(0|false|no)$/i.test(process.env.SETIASTROPILOT_AUTOARRANQUE ?? "");
 var SCRIPT_ARRANQUE = process.env.SETIASTROPILOT_ARRANQUE_SCRIPT ?? join2(SAS_DIR, "puente", "arranque_mcp.py");
@@ -17601,7 +17618,10 @@ function conMotivo(params) {
   } } };
 }
 async function main() {
-  const server = new Server({ name: "setiastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} } });
+  const server = new Server({ name: "setiastropilot", version: VERSION }, {
+    capabilities: { tools: { listChanged: true }, resources: {} },
+    ...INSTRUCCIONES ? { instructions: instrucciones(GUIA, "SASpro") } : {}
+  });
   avisarLista = () => {
     server.sendToolListChanged().catch(() => {
     });

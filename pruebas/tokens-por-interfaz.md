@@ -71,3 +71,9 @@ Lo que trae cada `paso()` (sólo cuando se pide, y sustituye a leer la ficha): L
 Claude Desktop con SAS y Siril configurados, trabajando en SAS: ~500 (SAS por pasos) + ~200 (Siril cerrado) + `SKILL.md` ~6 500 ≈ **7 200 tokens fijos**, más lo que traiga cada `paso()`. Antes de hoy: 45 000–70 000+.
 
 Nota: las medidas de arriba («Herramientas … compactas: 82 011») sólo suman descripciones y parámetros; el JSON real de `tools/list` es algo mayor (91 834 en SAS).
+
+## Instrucciones de conexión (19 dic 2026)
+
+El MCP manda al conectarse un resumen de `SKILL.md` (Principio, Reglas, Imágenes e ids, Siguiente paso, Entorno): 6 878 car., **~1 970 tokens**, igual en SAS y Siril (si están los dos configurados, el cliente recibe las dos copias: ~3 900).
+
+Claude Desktop con SAS abierto, por pasos, **sin subir la skill**: ~500 (herramientas SAS) + ~200 (Siril cerrado) + ~1 970 × 2 (instrucciones) ≈ **4 650 tokens fijos**; con sólo el MCP de SAS configurado, ~2 700. Con la skill subida además (no hace falta): +6 500.

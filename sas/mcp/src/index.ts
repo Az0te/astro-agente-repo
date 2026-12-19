@@ -21,7 +21,7 @@ import { createConnection } from "node:net";
 import { dirname, join, resolve, relative, sep } from "node:path";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
-import { Pasos, validar } from "./pasos.js";
+import { Pasos, validar, instrucciones } from "./pasos.js";
 
 const VERSION = "0.1.0";
 
@@ -48,6 +48,8 @@ let listaCompleta = SIEMPRE;
 // tokens fijos en vez de 15 000–35 000). SETIASTROPILOT_COMPLETO=1 (o _SIEMPRE=1) da la lista entera como antes.
 const COMPLETO = /^(1|true|si|sí|yes)$/i.test(process.env.SETIASTROPILOT_COMPLETO ?? "");
 const MODO_PASOS = !COMPLETO && !SIEMPRE;
+// Instrucciones de conexión: resumen de SKILL.md (no en los chats, que ya llevan la guía entera en su prompt).
+const INSTRUCCIONES = !SIEMPRE && !/^(0|false|no)$/i.test(process.env.SETIASTROPILOT_INSTRUCCIONES ?? "");
 const ANEXO = "anexos/K-saspro.md";
 // Arranque automático del puente (14 dic 2026): si el puente no contesta, se le pide a SASpro (abierto) que ejecute
 // sas/puente/arranque_mcp.py por su canal de instancia única. SETIASTROPILOT_AUTOARRANQUE=0 lo desactiva.
@@ -412,7 +414,8 @@ function conMotivo(params: Record<string, unknown>): Record<string, unknown> {
 }
 
 async function main() {
-  const server = new Server({ name: "setiastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} } });
+  const server = new Server({ name: "setiastropilot", version: VERSION }, { capabilities: { tools: { listChanged: true }, resources: {} },
+      ...(INSTRUCCIONES ? { instructions: instrucciones(GUIA, "SASpro") } : {}) });
   avisarLista = () => { server.sendToolListChanged().catch(() => { /* cliente sin avisos */ }); };
 
   const herramientaEstado = {
