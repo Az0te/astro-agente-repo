@@ -108,6 +108,65 @@ def _curvas():
     return _CACHE["h"]
 
 
+# Curvas de cámara a color (OSC): cada una es QE del sensor × filtro Bayer × ventana, ya con el sensor dentro. SASpro 2.3.5
+# (spectral_osc.py) las lista en una tabla OSCINDEX de SASP_data.fits, una fila por cámara, y con ellas pone el sensor
+# plano (100%_QE_CURVE): una QE elegida además «contaba el sensor dos veces». Revisión del 27 dic 2026: aquí se
+# multiplicaban por la QE del IMX571.
+SENSOR_PLANO = "100%_QE_CURVE"
+_PREFIJOS_OSC = ("SONY_COLOR_SENSOR", "SONY_CMOS", "OSC_")
+
+
+def _camaras_osc():
+    """{cámara: (R, G, B)} de las tablas OSCINDEX de SASP_data.fits (SASpro 2.3.5+); {} si no las hay."""
+    if "osc" not in _CACHE:
+        cams = {}
+        try:
+            from astropy.io import fits
+            with fits.open(_sasp_data(), memmap=False) as h:
+                for x in h[1:]:
+                    if str(x.header.get("CTYPE", "")).upper() != "OSCINDEX":
+                        continue
+                    cols = {c.upper(): c for c in x.columns.names}
+                    if not all(k in cols for k in ("CAMERA", "R", "G", "B")):
+                        continue
+                    for fila in x.data:
+                        n = str(fila[cols["CAMERA"]]).strip()
+                        if n and n not in cams:
+                            cams[n] = tuple(str(fila[cols[c]]).strip().upper() for c in "RGB")
+        except Exception:
+            cams = {}
+        _CACHE["osc"] = cams
+    return _CACHE["osc"]
+
+
+def camara_osc(fil):
+    """La cámara OSC de SASpro cuyas tres curvas son exactamente fil (R, G, B), o None."""
+    t = tuple(str(f).strip().upper() for f in fil)
+    for n, c in _camaras_osc().items():
+        if c == t:
+            return n
+    return None
+
+
+def es_cadena_osc(fil):
+    """True si las curvas R, G, B son de una cámara a color (llevan ya la QE del sensor)."""
+    if camara_osc(fil):
+        return True
+    return any(str(f).strip().upper().startswith(_PREFIJOS_OSC) for f in fil)
+
+
+def sensor_plano(sensor):
+    return str(sensor or "").strip().upper() in ("", "(NONE)", "NONE", SENSOR_PLANO)
+
+
+def sensor_de_cadena(fil, sensor):
+    """(sensor que se usa, aviso o None). Con una cadena OSC, sin QE aparte."""
+    if es_cadena_osc(fil) and not sensor_plano(sensor):
+        return None, (f"Cadena OSC ({fil[0]}, …): sus curvas ya llevan la QE del sensor, así que no se multiplica por "
+                      f"'{sensor}' (contaría el sensor dos veces; SASpro 2.3.5 hace lo mismo). Sensor: {SENSOR_PLANO}.")
+    return (None if sensor_plano(sensor) else sensor), None
+
+
 def listaCurvas(ctx, tipo=None, buscar=None):
     """Curvas de SASP_data.fits (filtros, sensores, plantillas SED), filtradas por tipo y texto."""
     t = _curvas()
@@ -571,6 +630,7 @@ def _medir_color(p, cab, wcs, filtros=None, sensor="IMX571", lp=None, blanco="G2
         aviso_fil = (f"La cabecera dice cámara a color (BAYERPAT) y has pasado filtros '{filtros}': en una OSC la "
                      "cadena es la del sensor color (filtros 'osc' o sin filtros).")
     fil = _cadena(filtros)
+    sensor, aviso_qe = sensor_de_cadena(fil, sensor)
     forma = p.shape[1:]
 
     xs, ys, _ = _estrellas(p, max_n=int(max_estrellas))
@@ -646,7 +706,7 @@ def _medir_color(p, cab, wcs, filtros=None, sensor="IMX571", lp=None, blanco="G2
     wbR, _, _ = _robusta(mR)
     wbB, _, _ = _robusta(mB)
     res = {"fuente_catalogo": f"Gaia ({fuente})", "avisos_catalogo": avisos,
-           "filtros": list(fil), "sensor": sensor, "blanco": blanco,
+           "filtros": list(fil), "sensor": sensor or SENSOR_PLANO, "blanco": blanco,
            "estrellas_detectadas": int(len(xs)), "cruzadas_gaia": int(n_cruce), "usadas": int(n_usadas),
            "fwhm_px": H._r(fw, 2), "apertura_px": H._r(r, 1), "wcs_volteado": bool(volteo),
            "ganancias_RGB": [H._r(gR, 4), 1.0, H._r(gB, 4)],
@@ -659,6 +719,10 @@ def _medir_color(p, cab, wcs, filtros=None, sensor="IMX571", lp=None, blanco="G2
         res["aviso_enrojecimiento"] = aviso_rojo
     if aviso_fil:
         res["aviso_filtros"] = aviso_fil
+    if es_cadena_osc(fil):
+        res["osc_camera"] = camara_osc(fil)
+    if aviso_qe:
+        res["aviso"] = aviso_qe
     no = []
     min_ok = max(30, int(min_estrellas) // 2) if solo_xp else int(min_estrellas)
     if n_usadas < min_ok:
@@ -690,7 +754,7 @@ def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=No
                            neutralizar_cielo=True):
     """L12, obligatoria (10 dic 2026; si falla o no cumple, calibrarColor como plan B): calibración espectrofotométrica
     sin ventana (el cálculo de SFCC). filtros: None = de la cabecera ('osc', curvas del sensor color, si es OSC o
-    NoFilter; si no, 'astrodon_e'), 'astrodon_e', 'astrodon_i', 'osc' o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para ATR2600M/ASI2600); blanco: plantilla
+    NoFilter; si no, 'astrodon_e'), 'astrodon_e', 'astrodon_i', 'osc' o [R, G, B] con nombres de SASP_data.fits; sensor: curva QE ('IMX571' para la ATR2600M; con una cadena OSC no se usa: sus curvas ya la llevan); blanco: plantilla
     SED de referencia (G2V o A0V). Devuelve las ganancias [R, G, B] (G = 1), las de «estrella media blanca» (White
     Balance) para comparar, estrellas usadas y dispersión. aplicar=True las aplica con deshacer: (canal − cielo) ×
     ganancia + cielo común si neutralizar_cielo; si no, canal × ganancia."""
@@ -708,7 +772,7 @@ def calibrarColorEspectral(ctx, vista=None, filtros=None, sensor="IMX571", lp=No
     if aplicar and not no:
         q, recortado = _aplicar_ganancias(p, gR, gB, antes["cielo_RGB"] if (neutralizar_cielo and antes) else None)
         d.apply_edit(H._a_sas(q, d.image), metadata={},
-                     step_name=f"SetiAstroPilot: color espectrofotométrico {fil[0].split('_')[0]} + {sensor} "
+                     step_name=f"SetiAstroPilot: color espectrofotométrico {fil[0].split('_')[0]} + {res['sensor']} "
                                f"(R×{gR:.3f}, B×{gB:.3f})")
         H._anotar_color_lineal(ctx, vista)
         H._anotar_espectral(d, "color espectrofotométrico")

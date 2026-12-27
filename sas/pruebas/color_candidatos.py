@@ -46,6 +46,8 @@ def run_command(ctx, cid, preset, target_doc=None):
     if cid in ERROR:
         assert preset["r_filter"] == "SONY_COLOR_SENSOR_R-UVIRCUT", preset
         assert ("sensor" in preset) == (cid == "sfcc"), preset
+        # 27 dic 2026: las curvas OSC ya llevan la QE; la SPCC con el sensor plano, no con el IMX571 otra vez.
+        assert cid != "sfcc" or preset["sensor"] == CE.SENSOR_PLANO, preset
         g = (1.0 / DOMINANTE) * np.array([ERROR[cid], 1.0, 1.0], np.float32)
         d.apply_edit(np.clip(d.image * g, 0, 1), step_name=cid)
         return None
@@ -91,6 +93,29 @@ def main():
     assert "resolverAstrometria" in msg, msg
     print("OK sin astrometría:", msg[:90])
     assert "sfcc" in H.PROCESOS and "sssc" in H.PROCESOS
+    # Cadena OSC: sensor plano y aviso; mono: el IMX571.
+    assert r["cadena"]["sensor"] == CE.SENSOR_PLANO and "QE" in r.get("aviso", ""), (r["cadena"], r.get("aviso"))
+    osc = CE.CADENAS["osc"]
+    assert CE.sensor_de_cadena(osc, "IMX571")[0] is None and CE.sensor_de_cadena(osc, "IMX571")[1]
+    assert CE.sensor_de_cadena(CE.CADENAS["astrodon_e"], "IMX571") == ("IMX571", None)
+    assert CE.es_cadena_osc(CE.CADENAS["osc_antlia_triband"]) and not CE.es_cadena_osc(CE.CADENAS["astrodon_e"])
+    # Preset de SASpro: osc_camera sólo desde la 2.3.5; con filtros mono, "" (que no se quede la cámara guardada).
+    pre = {"r_filter": "x"}
+    viejo = H._sas_al_menos
+    try:
+        H._sas_al_menos = lambda *a: False
+        p = H._preset_cadena_sas(pre, osc, None)
+        assert p["sensor"] == CE.SENSOR_PLANO and "osc_camera" not in p, p
+        H._sas_al_menos = lambda *a: True
+        p = H._preset_cadena_sas(pre, CE.CADENAS["astrodon_e"], "IMX571")
+        assert p["sensor"] == "IMX571" and p["osc_camera"] == "", p
+        CE._CACHE["osc"] = {"Generic Sony colour CMOS, UV/IR cut": tuple(osc)}
+        p = H._preset_cadena_sas(pre, osc, None)
+        assert p["osc_camera"] == "Generic Sony colour CMOS, UV/IR cut", p
+    finally:
+        H._sas_al_menos = viejo
+        CE._CACHE.pop("osc", None)
+    print("OK cadena OSC: sensor plano, osc_camera desde la 2.3.5")
 
 
 if __name__ == "__main__":

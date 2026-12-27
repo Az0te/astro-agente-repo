@@ -5227,8 +5227,10 @@ def _color_candidatos(ctx, d, umbral, filtros, sensor, blanco):
     p = _p(d.image).astype(np.float32)
     cab, wcs = _cabecera(d), CE._wcs(d)
     if filtros is None or (isinstance(filtros, str) and not filtros.strip()):
-        filtros = "osc" if CE._es_osc(cab) else "astrodon_e"
+        filtros = CE._cadena_osc(cab) if CE._es_osc(cab) else "astrodon_e"
     fil = CE._cadena(filtros)
+    # Con curvas de cámara a color, sin QE aparte (ya la llevan): la propia, el juez y la SPCC de SASpro igual. 27 dic 2026.
+    sensor_usado, aviso_qe = CE.sensor_de_cadena(fil, sensor)
     if _filtro_estrecho(cab):
         raise RuntimeError("Banda estrecha o dual band: la calibración espectrofotométrica con filtros de banda ancha no "
                            "vale. Usa calibrarColor sin comparar (o ninguna).")
@@ -5246,10 +5248,11 @@ def _color_candidatos(ctx, d, umbral, filtros, sensor, blanco):
 
     pre = {"white_reference": blanco, "r_filter": fil[0], "g_filter": fil[1], "b_filter": fil[2],
            "lp_filter": "(None)", "lp_filter2": "(None)", "neutralize": True, "auto_sigma": True}
+    pre_sfcc = _preset_cadena_sas(pre, fil, sensor_usado)
     lista = [("White Balance por estrellas (SASpro)", "white_balance", {"mode": "star", "threshold": float(umbral)}),
              ("Espectrofotométrica propia", "espectral_propia", {}, propia),
-             ("SPCC de SASpro", "sfcc", {**pre, "sensor": sensor}),
-             ("SSSC de SASpro", "sssc", dict(pre))]
+             ("SPCC de SASpro", "sfcc", pre_sfcc),
+             ("SSSC de SASpro", "sssc", {k: v for k, v in pre_sfcc.items() if k != "sensor"})]
     def medir(q):
         sas = dict(_ULTIMA_ESPECTRAL)        # lo que dijo SASpro de la SPCC/SSSC que se acaba de probar
         _ULTIMA_ESPECTRAL.clear()
@@ -5285,12 +5288,44 @@ def _color_candidatos(ctx, d, umbral, filtros, sensor, blanco):
                        "nebulosa en las miniaturas.")
     else:
         r["motivo"] = "Ningún candidato cumple (ver no_cumple y errores): calibrarColor sin comparar."
-    r["cadena"] = {"filtros": list(fil), "sensor": sensor, "blanco": blanco}
+    r["cadena"] = {"filtros": list(fil), "sensor": sensor_usado or CE.SENSOR_PLANO, "blanco": blanco}
+    if "osc_camera" in pre_sfcc:
+        r["cadena"]["osc_camera"] = pre_sfcc["osc_camera"]
+    if aviso_qe:
+        r["aviso"] = (r.get("aviso") + " " if r.get("aviso") else "") + aviso_qe
     r["leyenda"] = ("residuo_R/B_pct: color que aún le queda a las estrellas de control (mitad impar, cruzadas con Gaia) "
                     "frente a su color esperado con esta cadena; 0 = calibrado. La propia calibra con la mitad par. La "
                     "vara es nuestra fotometría: a igualdad, no es prueba de que SASpro lo haga peor. La vista NO ha "
                     "cambiado: aplicarCandidato(id).")
     return _galeria(r, p)
+
+
+def _preset_cadena_sas(pre, fil, sensor):
+    """Preset de la SPCC de SASpro para la cadena fil. SASpro 2.3.5+: osc_camera explícita (la cámara cuyas curvas son
+    fil, o "" con filtros mono, que si no se queda la cámara guardada en la ventana). Con una cadena OSC, el sensor
+    plano (sus curvas llevan la QE; SASpro < 2.3.5 pide un sensor y con el IMX571 lo contaba dos veces)."""
+    CE = _color_esp
+    out = dict(pre)
+    osc = CE.es_cadena_osc(fil)
+    if osc:
+        try:
+            plano = CE.SENSOR_PLANO in CE._curvas()
+        except Exception:                    # sin SASP_data a mano (pruebas): la que tiene toda SASpro reciente
+            plano = True
+        if plano:
+            out["sensor"] = CE.SENSOR_PLANO
+        elif sensor:
+            out["sensor"] = sensor
+    else:
+        out["sensor"] = sensor or "IMX571"
+    if _sas_al_menos(2, 3, 5):
+        if not osc:
+            out["osc_camera"] = ""
+        else:
+            cam = CE.camara_osc(fil)
+            if cam:
+                out["osc_camera"] = cam      # si no, SASpro la saca de las curvas R, G, B
+    return out
 
 
 def _wb_sin_recortar_negros(d, antes):
