@@ -35,12 +35,12 @@
 **Plan antes de apilar.** El apilado tarda y ocupa disco: antes de lanzarlo, enseñar al usuario el plan (noches, subs, el flat de cada noche y filtro, darks y carpeta de salida) y esperar su visto bueno. Sólo se lanza sin parar si pidió el procesado completo hasta el final.
 
 <a id="cometas"></a>
-**Cometas: dos apilados** (27 nov 2026, de tutoriales; sin pasada propia todavía). El cometa se mueve contra las estrellas, así que se hacen dos apilados de los mismos fotogramas calibrados. Flujo completo: [Anexo D, Cometas](../anexos/D-flujos-por-tipo-objeto.md#cometas).
+**Cometas: dos apilados** (27 nov 2026, de tutoriales; pasada propia en SASpro con C/2025 A6 Lemmon, 28 nov 2026). El cometa se mueve contra las estrellas, así que se hacen dos apilados de los mismos fotogramas calibrados. Flujo completo: [Anexo D, Cometas](../anexos/D-flujos-por-tipo-objeto.md#cometas).
 
 - **Estrellas.** Alineado en las estrellas y rechazo normal. El cometa sale corrido y no importa: de este apilado sólo se usan las estrellas (y la calibración de color).
 - **Cometa.** Alineado en el **núcleo**. Se marca el núcleo, aproximado, en el primer y en el último fotograma. El movimiento (píxeles por hora) sale de la hora de cada toma (`DATE-OBS`), y se afina con un ajuste de la PSF del núcleo en cada fotograma si el programa lo tiene.
   - Según el programa, se alinea sobre los fotogramas sin registrar (una sola interpolación) o sobre los ya registrados en estrellas (sólo desplazamiento).
-  - Programas: [Anexo I](../anexos/I-siril.md#cometas) (Siril).
+  - Programas: [Anexo I](../anexos/I-siril.md#cometas) (Siril) y [Anexo K](../anexos/K-saspro.md#cometas) (SASpro).
 - **Comprobar N de N.** En los dos apilados, contar los fotogramas registrados frente a los de entrada. Algún registro deja fuera la referencia sin avisar.
 
 **Candidatos del apilado del cometa** (se comparan con previas de la cola y de un recorte de restos de estrellas; ninguno se elige solo):

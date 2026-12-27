@@ -36,7 +36,16 @@ import drizzle as _DZ
 
 _r = H._r
 EXT = (".fit", ".fits", ".fts", ".xisf")
-BIBLIOTECA_DARKS = Path(r"D:\Astronomia\Master\MASTER DARKS")
+# Biblioteca de master darks: SETIASTROPILOT_BIBLIOTECA_DARKS o biblioteca_darks en ~/.setiastropilot/config.json; la
+# de Rafael sólo de respaldo y sólo si existe (27 dic 2026: estaba fija y en otro equipo no vale).
+BIBLIOTECA_DARKS_RESPALDO = Path(r"D:\Astronomia\Master\MASTER DARKS")
+
+
+def _biblioteca_darks():
+    v = os.environ.get("SETIASTROPILOT_BIBLIOTECA_DARKS") or H._config().get("biblioteca_darks")
+    if v:
+        return Path(v)
+    return BIBLIOTECA_DARKS_RESPALDO if BIBLIOTECA_DARKS_RESPALDO.is_dir() else None
 CARPETAS_FUERA = ("rechazados", "_rechazados", "wbpp", "_trabajo_apilado", "apilado_cometa", "masters", "_python_malos",
                   "_flats_trabajo", "prev")
 TIPOS = (("darkflat", ("dark flat", "darkflat", "flatdark", "flat dark")), ("bias", ("bias", "offset")),
@@ -348,7 +357,7 @@ def inventarioSubs(ctx, carpeta, aprobados=None, biblioteca_darks=None):
     por noche. 'aprobados': txt con una ruta por línea; en las noches que salen en la lista solo entran esos lights."""
     if not Path(carpeta).is_dir():
         raise FileNotFoundError(f"No existe la carpeta {carpeta}.")
-    grupos, cuenta = _grupos(carpeta, biblioteca_darks or BIBLIOTECA_DARKS, aprobados)
+    grupos, cuenta = _grupos(carpeta, biblioteca_darks or _biblioteca_darks(), aprobados)
     res = [_resumen_grupo(g) for g in grupos]
     return {"carpeta": str(carpeta), "cuenta": cuenta, "grupos": res,
             "no_cumple": [x for g in res for x in g["no_cumple"]],
@@ -899,7 +908,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     con_drizzle = drizzle not in (False, None, 0, "no")
     if not Path(carpeta).is_dir():
         raise FileNotFoundError(f"No existe la carpeta {carpeta}.")
-    grupos, cuenta = _grupos(carpeta, biblioteca_darks or BIBLIOTECA_DARKS, aprobados)
+    grupos, cuenta = _grupos(carpeta, biblioteca_darks or _biblioteca_darks(), aprobados)
     if filtro:
         grupos = [g for g in grupos if _mismo_filtro(g["filtro"], filtro)]
     if exposicion is not None:
@@ -1007,7 +1016,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
         ls = n["lights"]
         if max_tomas:
             ls = ls[::max(1, len(ls) // max(1, int(max_tomas)))][:int(max_tomas)]
-        def _trabajo(p, li, dst, dst_plano):
+        def _trabajo(p, li, dst, dst_plano, flat_n, malos):     # flat y defectos de esta noche, como argumentos
             cal, crudo, plano = _calibrar_datos(p, dark, flat_n, malos, mosaico, patron, t_cal, candado)
             del p
             t1 = time.time()
@@ -1044,7 +1053,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
                 avisos.append(f"{Path(li['ruta']).name}: no se pudo leer ({str(e)[:100]})")
                 continue
             t_cal["leer"] += time.time() - t1
-            en_vuelo.append((ex_cal.submit(_trabajo, p, li, dst, dst_plano), li, dst, dst_plano, cab, meta))
+            en_vuelo.append((ex_cal.submit(_trabajo, p, li, dst, dst_plano, flat_n, malos), li, dst, dst_plano, cab, meta))
             del p
             while len(en_vuelo) > hilos_cal:     # memoria acotada: como mucho hilos+1 tomas a la vez
                 _recoger(*en_vuelo.pop(0))

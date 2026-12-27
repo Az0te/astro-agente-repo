@@ -59,7 +59,7 @@ Sin los pasos 2–4: 269 estrellas detectables frente a 13 721, núcleo y la gal
 **Paleta Hubble (SHO) sin SPCC.** Neutralizar el fondo en lineal (`equilibrarColor` en Siril, con `referencia` del objeto; `neutralizarFondo` en SASpro) y equilibrar las rayas en la paleta (`paletasCandidatos`).
 
 <a id="cometas"></a>
-**Cometas** (de tutoriales; sin pasada propia todavía). El cometa se mueve contra las estrellas: se hacen **dos apilados** (alineado en las estrellas y en el núcleo) y se unen al final. Lo que más se estropea: la cola débil (con el gradiente, el rechazo o el separador de estrellas) y el verde de la coma (con SCNR).
+**Cometas** (de tutoriales; pasada propia en SASpro con C/2025 A6 Lemmon, 28 nov 2026; en Siril, sólo el apilado). El cometa se mueve contra las estrellas: se hacen **dos apilados** (alineado en las estrellas y en el núcleo) y se unen al final. Lo que más se estropea: la cola débil (con el gradiente, el rechazo o el separador de estrellas) y el verde de la coma (con SCNR).
 
 Flujo, en orden (sustituye lo que se indica en cada paso; lo demás, como siempre):
 
