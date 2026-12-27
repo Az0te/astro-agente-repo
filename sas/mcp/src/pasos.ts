@@ -17,9 +17,9 @@ export interface FuncionPaso {
 }
 
 const MAX_FICHA = 12000;
-const GRUPOS: Record<string, { herr: string[]; fichas: string[]; fila: string }> = {
+const GRUPOS: Record<string, { herr: string[]; fichas: string[]; ancla?: string; fila: string }> = {
   cometa: { herr: ["apilarCometa", "combinarCometaEstrellas", "transferirColorCometa", "larsonSekanina"],
-    fichas: ["anexos/D-flujos-por-tipo-objeto.md#cometas"],
+    fichas: ["anexos/D-flujos-por-tipo-objeto.md#cometas"], ancla: "cometas",
     fila: "Cometas: apilado por el núcleo y por las estrellas, combinación, color y realce de la cola (Larson-Sekanina)." },
 };
 const ALIAS: Record<string, string> = {
@@ -55,9 +55,11 @@ export function leerFicha(guia: string, rel: string): string {
   const marca = `<a id="${ancla}"></a>`;
   const i = t.indexOf(marca);
   if (i < 0) return t;
-  const resto = t.slice(i + marca.length);
-  const m = /^(?:<a id="|## |---\s*$)/m.exec(resto);
-  return t.slice(i, m ? i + marca.length + m.index : t.length).trimEnd() + "\n";
+  let j = i + marca.length;
+  const h = /^\s*#{2,6} [^\n]*\n/.exec(t.slice(j));   // el título que va justo debajo del ancla es del bloque
+  if (h) j += h[0].length;
+  const m = /^(?:<a id="|## |---\s*$)/m.exec(t.slice(j));
+  return t.slice(i, m ? j + m.index : t.length).trimEnd() + "\n";
 }
 
 export class Pasos {
@@ -127,7 +129,14 @@ export class Pasos {
         + "o la herramienta con paso(<nombre de la herramienta>).", herramientas: conResumen(ns) };
     }
     let fichas: string[], filas: string[], herr: Set<string>;
-    if (GRUPOS[c]) { fichas = GRUPOS[c].fichas; filas = [GRUPOS[c].fila]; herr = new Set(GRUPOS[c].herr); }
+    if (GRUPOS[c]) {
+      const g = GRUPOS[c];
+      fichas = [...g.fichas]; filas = [g.fila]; herr = new Set(g.herr);
+      // 27 dic 2026: y el apartado del anexo del programa con la misma ancla (K#cometas en SAS, I#cometas en Siril)
+      const fa = join(this.guia, this.anexo);
+      if (g.ancla && existsSync(fa) && readFileSync(fa, "utf-8").includes(`<a id="${g.ancla}"></a>`))
+        fichas.push(`${this.anexo}#${g.ancla}`);
+    }
     else {
       const d = c.startsWith("NL") ? "no-lineal" : "lineal";
       const n = String(Number(c.replace(/\D/g, ""))).padStart(2, "0");

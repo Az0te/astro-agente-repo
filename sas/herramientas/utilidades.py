@@ -177,5 +177,30 @@ def recortarVista(ctx, vista=None, rect=None, ancho=None, alto=None, nombre=None
             "tam": [x1 - x0, y1 - y0]}
 
 
+def capturaVentana(ctx, ancho=1600):
+    """Captura la ventana principal de SASpro desde dentro (Qt), para ver lo que ve el usuario aunque SASpro corra
+    como administrador (la captura de pantalla de fuera no llega a un proceso elevado). Lista también las
+    subventanas del área de documentos con su título y si están visibles o minimizadas. (27 dic 2026)"""
+    from pathlib import Path
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QMdiArea
+    win = ctx.app
+    carpeta = Path.home() / ".setiastropilot" / "previas"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    f = carpeta / "ventana_saspro.jpg"
+    pm = win.grab()
+    if ancho and pm.width() > int(ancho):
+        pm = pm.scaledToWidth(int(ancho), Qt.TransformationMode.SmoothTransformation)
+    pm.save(str(f), "JPG", 88)
+    subs = []
+    for mdi in win.findChildren(QMdiArea):
+        for sw in mdi.subWindowList():
+            subs.append({"titulo": sw.windowTitle(), "visible": sw.isVisible(), "minimizada": sw.isMinimized(),
+                         "activa": sw is mdi.activeSubWindow()})
+    return {"previa": str(f), "ventana": win.windowTitle(), "subventanas": subs,
+            "documentos_puente": len(H._docs(ctx))}
+
+
 LISTA_UTILIDADES = {"recortarVista": recortarVista, "alinearPorEstrellas": alinearPorEstrellas, "correccionCosmetica": correccionCosmetica,
-                    "quitarPedestal": quitarPedestal, "medirEstrellas": medirEstrellas}
+                    "quitarPedestal": quitarPedestal, "medirEstrellas": medirEstrellas,
+                    "capturaVentana": capturaVentana}

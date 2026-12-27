@@ -1820,41 +1820,41 @@
     }
    }
   },
- {
-  "nombre": "brazosDebilesCandidatos",
-  "fichero": "herramientas.py",
-  "nivel": "lectura",
-  "timeout_s": 1200,
-  "paso": "no-lineal/05-boost.md",
-  "descripcion": "Brazos débiles de una galaxia, paso del no lineal en GALAXIAS: sobre la starless estirada, después de contrasteCandidatos y antes de saturacionCandidatos. Sube la señal débil de los brazos exteriores y del halo (justo sobre el cielo) con la luminancia apenas suavizada, sin sumar grano, más un contraste de escala media en esa misma banda para el polvo de los brazos. El peso de la banda es 0 en el cielo (hasta cielo + 3 σ del cielo suavizado), 1 en cielo + 10 σ (como mucho la mitad de lo que hay hasta el p10 del objeto) y decae como exp(−x/x0) con x0 = el mayor de 12 % del rango cielo–p99 y el doble de esa subida: los límites salen de cada imagen (también tras un estirado fuerte, Dehaze o MLT), así que nunca invierte el brillo ni toca el disco ni el núcleo. Conserva el color. Niveles (fuerza, local): suave (0,30, 0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). Mide senal_debil_ganada_pct, contraste_debil_ganado_pct, ruido_cielo_rel (≤ 1,10), cielo_cambio (±0,004) y brillante_cambio (p99,5, ±0,01). Recomienda el medio; enseña las previas de todos, porque la elección es estética. La vista NO cambia: aplicarCandidato(id).",
-  "resumen": "Galaxias NL: sube los brazos débiles y el halo sin tocar el cielo ni el disco (suave, medio, fuerte, solo_subir) con previas; no cambia la imagen (aplicarCandidato).",
-  "params": {
-   "type": "object",
-   "properties": {
-    "vista": {
-     "type": "string",
-     "description": "Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa (mejor la starless)."
-    },
-    "niveles": {
-     "type": "array",
-     "items": {
+  {
+   "nombre": "brazosDebilesCandidatos",
+   "fichero": "herramientas.py",
+   "nivel": "lectura",
+   "timeout_s": 1200,
+   "paso": "no-lineal/05-boost.md",
+   "descripcion": "Brazos débiles de una galaxia, paso del no lineal en GALAXIAS: sobre la starless estirada, después de contrasteCandidatos y antes de saturacionCandidatos. Sube la señal débil de los brazos exteriores y del halo (justo sobre el cielo) con la luminancia apenas suavizada, sin sumar grano, más un contraste de escala media en esa misma banda para el polvo de los brazos. El peso de la banda es 0 en el cielo (hasta cielo + 3 σ del cielo suavizado), 1 en cielo + 10 σ (como mucho la mitad de lo que hay hasta el p10 del objeto) y decae como exp(−x/x0) con x0 = el mayor de 12 % del rango cielo–p99 y el doble de esa subida: los límites salen de cada imagen (también tras un estirado fuerte, Dehaze o MLT), así que nunca invierte el brillo ni toca el disco ni el núcleo. Conserva el color. Niveles (fuerza, local): suave (0,30, 0,25), medio (0,55, 0,40), fuerte (0,85, 0,55) y solo_subir (0,55, 0). Mide senal_debil_ganada_pct, contraste_debil_ganado_pct, ruido_cielo_rel (≤ 1,10), cielo_cambio (±0,004) y brillante_cambio (p99,5, ±0,01). Recomienda el medio; enseña las previas de todos, porque la elección es estética. La vista NO cambia: aplicarCandidato(id).",
+   "resumen": "Galaxias NL: sube los brazos débiles y el halo sin tocar el cielo ni el disco (suave, medio, fuerte, solo_subir) con previas; no cambia la imagen (aplicarCandidato).",
+   "params": {
+    "type": "object",
+    "properties": {
+     "vista": {
       "type": "string",
-      "enum": [
-       "suave",
-       "medio",
-       "fuerte",
-       "solo_subir"
-      ]
+      "description": "Nombre, título de la ventana o uid de la vista (ver vistas). Sin ella, la vista activa (mejor la starless)."
      },
-     "description": "Qué niveles probar (por defecto los cuatro)."
-    },
-    "ruido_max": {
-     "type": "number",
-     "description": "Ruido del cielo máximo, después/antes (por defecto 1,10)."
+     "niveles": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "suave",
+        "medio",
+        "fuerte",
+        "solo_subir"
+       ]
+      },
+      "description": "Qué niveles probar (por defecto los cuatro)."
+     },
+     "ruido_max": {
+      "type": "number",
+      "description": "Ruido del cielo máximo, después/antes (por defecto 1,10)."
+     }
     }
    }
-  }
- },
+  },
   {
    "nombre": "polvoContrasteCandidatos",
    "fichero": "herramientas.py",
@@ -2956,7 +2956,7 @@
      },
      "sensor": {
       "type": "string",
-      "description": "Curva QE del sensor para SPCC y la propia (por defecto IMX571)."
+      "description": "Curva QE del sensor para SPCC y la propia con filtros mono (por defecto IMX571). Con una cadena OSC no se usa: sus curvas ya llevan la QE (sensor plano 100%_QE_CURVE)."
      },
      "blanco": {
       "type": "string",
@@ -3309,7 +3309,7 @@
    "fichero": "cometas.py",
    "nivel": "disco",
    "timeout_s": 7200,
-   "paso": "anexos/I-siril.md",
+   "paso": "anexos/K-saspro.md",
    "descripcion": "Cometa: apila las tomas de una carpeta dos veces, en las estrellas (winsorized 3/3) y en el cometa, sin el Stacking Suite. Calibra con master_dark/master_flat si se dan, hace el debayer de RAW/OSC, alinea por estrellas (astroalign), sigue el núcleo toma a toma y lo ajusta a una recta en el tiempo (DATE-OBS + EXPTIME/2), y saca candidatos del cometa con varios rechazos y las estrellas fuera con máscara. Comprueba que se alinean N de N tomas. Abre <nombre>_estrellas y <nombre>_cometa (el recomendado: menos restos de estrellas sin perder cola), con previas con el mismo estirado, y guarda FITS en <carpeta>/apilado_cometa. planSolo enseña el plan (tomas, horas, disco, tiempo) sin apilar: úsalo primero. No quites verde en la coma.",
    "resumen": "Cometa: apilado en estrellas y en el cometa con candidatos.",
    "params": {
@@ -3406,7 +3406,7 @@
    "fichero": "cometas.py",
    "nivel": "vista",
    "timeout_s": 1800,
-   "paso": "anexos/I-siril.md",
+   "paso": "anexos/K-saspro.md",
    "descripcion": "Cometa: une el apilado del cometa con las estrellas del apilado de estrellas en una vista nueva. modo pantalla (los dos con el mismo estirado, A + B − A·B; por defecto), suma (lineal) o pantalla_sas (blend_screen_stretched de SASpro). Las estrellas salen con StarX (original − starless) salvo estrellas_solo. Mide la cola tapada por estrellas y los recortes. Alrededor del núcleo no pega estrellas (en el apilado de estrellas el núcleo sale repetido).",
    "resumen": "Cometa: une cometa y estrellas (pantalla o suma).",
    "params": {
@@ -3498,7 +3498,7 @@
    "fichero": "cometas.py",
    "nivel": "lectura",
    "timeout_s": 900,
-   "paso": "anexos/I-siril.md",
+   "paso": "anexos/K-saspro.md",
    "descripcion": "Cometa, solo análisis: filtro de Larson-Sekanina (gradiente rotacional alrededor del núcleo) para ver chorros, envolturas y la estructura de la cola. Una previa por ángulo (y el recorte del núcleo); no toca la vista. No es para la imagen final. Usa convo.larson_sekanina de SASpro (o uno propio si falla).",
    "resumen": "Cometa: Larson-Sekanina (solo análisis).",
    "params": {
@@ -3694,7 +3694,7 @@
      },
      "sensor": {
       "type": "string",
-      "description": "Curva QE del sensor (p. ej. IMX571)."
+      "description": "Curva QE del sensor con filtros mono (p. ej. IMX571). Con una cadena OSC no se usa: sus curvas ya llevan la QE."
      },
      "lp": {
       "type": "string",
@@ -3744,6 +3744,23 @@
      },
      "buscar": {
       "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "nombre": "capturaVentana",
+   "fichero": "utilidades.py",
+   "nivel": "lectura",
+   "timeout_s": 30,
+   "descripcion": "Captura la ventana principal de SASpro desde dentro (Qt), aunque SASpro corra como administrador, y lista las subventanas de documentos (título, visible, minimizada, activa). Para ver lo que ve el usuario.",
+   "resumen": "Captura de la ventana de SASpro y lista de subventanas.",
+   "params": {
+    "type": "object",
+    "properties": {
+     "ancho": {
+      "type": "number",
+      "description": "Ancho máximo de la captura en px (por defecto 1600)."
      }
     }
    }

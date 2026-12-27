@@ -17056,6 +17056,7 @@ var GRUPOS = {
   cometa: {
     herr: ["apilarCometa", "combinarCometaEstrellas", "transferirColorCometa", "larsonSekanina"],
     fichas: ["anexos/D-flujos-por-tipo-objeto.md#cometas"],
+    ancla: "cometas",
     fila: "Cometas: apilado por el n\xFAcleo y por las estrellas, combinaci\xF3n, color y realce de la cola (Larson-Sekanina)."
   }
 };
@@ -17107,9 +17108,11 @@ function leerFicha(guia, rel) {
   const marca = `<a id="${ancla}"></a>`;
   const i = t.indexOf(marca);
   if (i < 0) return t;
-  const resto = t.slice(i + marca.length);
-  const m = /^(?:<a id="|## |---\s*$)/m.exec(resto);
-  return t.slice(i, m ? i + marca.length + m.index : t.length).trimEnd() + "\n";
+  let j = i + marca.length;
+  const h = /^\s*#{2,6} [^\n]*\n/.exec(t.slice(j));
+  if (h) j += h[0].length;
+  const m = /^(?:<a id="|## |---\s*$)/m.exec(t.slice(j));
+  return t.slice(i, m ? j + m.index : t.length).trimEnd() + "\n";
 }
 var Pasos = class {
   constructor(guia, anexo, funcs) {
@@ -17189,9 +17192,13 @@ var Pasos = class {
     }
     let fichas, filas, herr;
     if (GRUPOS[c]) {
-      fichas = GRUPOS[c].fichas;
-      filas = [GRUPOS[c].fila];
-      herr = new Set(GRUPOS[c].herr);
+      const g = GRUPOS[c];
+      fichas = [...g.fichas];
+      filas = [g.fila];
+      herr = new Set(g.herr);
+      const fa = join(this.guia, this.anexo);
+      if (g.ancla && existsSync(fa) && readFileSync(fa, "utf-8").includes(`<a id="${g.ancla}"></a>`))
+        fichas.push(`${this.anexo}#${g.ancla}`);
     } else {
       const d = c.startsWith("NL") ? "no-lineal" : "lineal";
       const n = String(Number(c.replace(/\D/g, ""))).padStart(2, "0");

@@ -10,7 +10,7 @@ LARGO_PARAM = 120
 # Grupos que no son una fila de la tabla del anexo: se piden con paso('cometa'), etc.
 GRUPOS = {
     "cometa": {"herr": {"apilarCometa", "combinarCometaEstrellas", "transferirColorCometa", "larsonSekanina"},
-               "fichas": ["anexos/D-flujos-por-tipo-objeto.md#cometas"], "fila": "Cometas: apilado por el núcleo y por las "
+               "fichas": ["anexos/D-flujos-por-tipo-objeto.md#cometas"], "ancla": "cometas", "fila": "Cometas: apilado por el núcleo y por las "
                "estrellas, combinación, color y realce de la cola (Larson-Sekanina)."},
 }
 ALIAS = {"apilado": "L4", "apilar": "L4", "subs": "L4", "inventario": "L2", "mascaras": "NL4", "mascara": "NL4",
@@ -211,7 +211,10 @@ class Pasos:
                        "paso(<código>).", "herramientas_de_la_fase": herr}
         if c in GRUPOS:
             g = GRUPOS[c]
-            fichas, filas = g["fichas"], [g["fila"]]
+            fichas, filas = list(g["fichas"]), [g["fila"]]
+            # 27 dic 2026: y el apartado del anexo del programa con la misma ancla (K#cometas en SAS, I#cometas en Siril)
+            if g.get("ancla") and f'<a id="{g["ancla"]}"></a>' in self.texto_anexo:
+                fichas.append(f"{self.anexo}#{g['ancla']}")
         else:
             d = "no-lineal" if c.startswith("NL") else "lineal"
             n = int(re.sub(r"\D", "", c))
@@ -253,7 +256,11 @@ def leer_ficha(guia, rel):
     i = t.find(marca) if ancla else -1
     if i < 0:
         return t
-    m = re.compile(r'(?m)^(?:<a id="|## |---\s*$)').search(t, i + len(marca))
+    j = i + len(marca)
+    h = re.compile(r'\s*#{2,6} [^\n]*\n').match(t, j)   # el título que va justo debajo del ancla es del bloque
+    if h:
+        j = h.end()
+    m = re.compile(r'(?m)^(?:<a id="|## |---\s*$)').search(t, j)
     return t[i:m.start() if m else len(t)].rstrip() + "\n"
 
 
