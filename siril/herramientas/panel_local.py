@@ -1,11 +1,11 @@
 """Panel de IA local para los chats de Siril y SASpro (23 nov 2026; el mismo que el del Lite de PixInsight).
 
-Sólo con Ollama o Strata (API de llama-server). Muestra el modelo cargado (cuantización, parámetros, tamaño, contexto), el %
+Sólo con Ollama, Strata o Pyroclast (API de llama-server). Muestra el modelo cargado (cuantización, parámetros, tamaño, contexto), el %
 del modelo en la GPU (size_vram / size de /api/ps), la memoria dedicada de la gráfica y su carga (contadores de Windows
 con Get-Counter; con Ollama y llama-server en la RX 7900 la carga sale en el motor «compute 0»), el contexto usado
 (tokens de la última respuesta) frente al contexto del modelo y al tope del historial, el estado y los tok/s.
 Avisos: parte del modelo en la CPU, dos modelos cargados, Ollama cargado a la vez que Strata, contexto casi lleno.
-Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Ollama ⇄ Strata (preparar_local).
+Botón «Descargar modelo» (keep_alive 0). Al final, el cambio automático Ollama ⇄ Strata ⇄ Pyroclast (preparar_local).
 
 Las lecturas van en un hilo aparte (urllib con 2 s de plazo y un PowerShell cada ~5 s) y el panel sólo pinta lo último
 leído: nunca frena ni rompe el chat; lo que no se puede leer sale como «—». No carga modelos.
@@ -131,14 +131,15 @@ def _miles(n, en=False):
 
 
 class PanelLocal(QGroupBox):
-    """proveedor() → "ollama" | "rdna" | None (otro: panel oculto); modelo() → modelo de Ollama elegido;
+    """proveedor() → "ollama" | "rdna" (Strata) | "pyro" (Pyroclast) | None (otro: panel oculto); modelo() → modelo elegido;
     ocupado() → el chat espera al modelo; tope() → tokens máximos del historial; en() → textos en inglés."""
 
-    def __init__(self, proveedor, modelo, ocupado, tope, url_ollama, url_rdna, en=lambda: False, parent=None):
+    def __init__(self, proveedor, modelo, ocupado, tope, url_ollama, url_rdna, en=lambda: False, parent=None, url_pyro=""):
         super().__init__(parent)
         self.f_prov, self.f_modelo, self.f_ocupado, self.f_tope, self.f_en = proveedor, modelo, ocupado, tope, en
         self.url_ollama = url_ollama.rstrip("/")
         self.url_rdna = re.sub(r"/v1$", "", url_rdna.rstrip("/"))
+        self.url_pyro = re.sub(r"/v1$", "", (url_pyro or "").rstrip("/"))
         self.apagado = os.environ.get("ASTROPILOT_PANEL", "") == "0"
         self.datos, self.gpu, self.cargados = {}, None, []
         self.hilo, self.t_gpu, self.fallos_gpu = None, 0.0, 0
@@ -206,6 +207,9 @@ class PanelLocal(QGroupBox):
         if prov == "rdna":
             d["props"] = _get(self.url_rdna + "/props")
             d["slots"] = _get(self.url_rdna + "/slots")
+        elif prov == "pyro" and self.url_pyro:              # Pyroclast: /props como llama-server; /status en vez de /slots
+            d["props"] = _get(self.url_pyro + "/props")
+            d["status"] = _get(self.url_pyro + "/status")
         self.datos = d
         if self.fallos_gpu < 3 and time.time() - self.t_gpu >= 4.5:
             self.t_gpu = time.time()
@@ -294,7 +298,9 @@ class PanelLocal(QGroupBox):
                                esc(", ".join(self.cargados)) + tx("): no caben juntos; descarga uno",
                                                                   "): they do not fit together; unload one")))
         else:
-            self.setTitle("Strata")
+            motor = "Pyroclast" if prov == "pyro" else "Strata"
+            url_motor = self.url_pyro if prov == "pyro" else self.url_rdna
+            self.setTitle(motor)
             try:
                 pr = json.loads(D["props"]) if D.get("props") else None
             except Exception:
@@ -305,7 +311,7 @@ class PanelLocal(QGroupBox):
                 sl = None
             ruta = str((pr or {}).get("model_path") or "")
             base = re.sub(r"^.*[\\/]", "", ruta)
-            nombre = esc(str(self.f_modelo() or "") or re.sub(r"\.gguf$", "", base, flags=re.I) or "Strata")
+            nombre = esc(str(self.f_modelo() or "") or re.sub(r"(-\d{5}-of-\d{5})?\.gguf$", "", base, flags=re.I) or motor)
             q = re.search(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|F32))(?=[-_.]|$)", base, re.I)
             if q:
                 partes.append(esc(q.group(1).upper()))
@@ -319,8 +325,12 @@ class PanelLocal(QGroupBox):
             if isinstance(sl, list) and sl and isinstance(sl[0], dict) and sl[0].get("n_ctx"):
                 ctx = sl[0]["n_ctx"]
             procesando = isinstance(sl, list) and any(isinstance(s, dict) and s.get("is_processing") for s in sl)
+            try:
+                procesando = procesando or bool(json.loads(D["status"]).get("busy")) if D.get("status") else procesando
+            except Exception:
+                pass
             if not pr:
-                avisos.append((rojo, tx("Strata no responde en ", "Strata does not answer at ") + self.url_rdna))
+                avisos.append((rojo, tx(f"{motor} no responde en ", f"{motor} does not answer at ") + url_motor))
                 estado = "—"
             else:
                 estado = tx("generando", "generating") if procesando or ocupado else tx("en reposo", "idle")
@@ -376,8 +386,8 @@ class PanelLocal(QGroupBox):
                            f'{"—" if pct is None else n(pct) + " %"}</span><br>{tx("en la GPU", "on the GPU")}</div>')
         self.l_gpu.setToolTip(tx("Parte del modelo cargada en la gráfica (size_vram / size de /api/ps).",
                                  "Part of the model loaded on the GPU (size_vram / size from /api/ps).") if prov == "ollama" else
-                              tx("Strata no lo dice (expertos entre la gráfica y la RAM según su caché).",
-                                 "Strata does not report it (experts split between GPU and RAM by its cache)."))
+                              tx(f"{'Pyroclast' if prov == 'pyro' else 'Strata'} no lo dice (expertos entre la gráfica y la RAM según su caché).",
+                                 f"{'Pyroclast' if prov == 'pyro' else 'Strata'} does not report it (experts split between GPU and RAM by its cache)."))
         carga = [tx("Carga: ", "Load: ") + (f"GPU {n(G['gpu'])} %" + (f" ({esc(G['motor'])})" if G.get("motor") else "")
                                             if G else "GPU —"), estado]
         if U.get("tps"):
@@ -910,27 +920,152 @@ def arrancar_rdna(url_rdna, avisar, en=False, espera=240.0):
     return False
 
 
-def preparar_local(proveedor, url_ollama, url_rdna, avisar, en=False):
-    """Deja la gráfica para 'proveedor' ("rdna" u "ollama"): descarga el otro y, con Strata, lo arranca si
-    hace falta. Con el cerrojo, el desplegable y el turno no lo hacen a la vez (el turno espera a que acabe la carga).
-    'avisar(texto)' pinta en el chat. Nunca lanza: lo que falle se avisa y el turno sigue como antes."""
-    if not cambio_auto() or proveedor not in ("rdna", "ollama"):
+# --- Pyroclast (28 dic 2026, Rafael: «conecta»): motor HIP de Qwen4 en este PC, puerto 8083, API compatible con OpenAI.
+# Medido el 28 dic (RDNA-FAST\medicion\pyroclast_qwen4_20261228.md): con --reserve 13 --table disk lee ~3× y escribe
+# ~1,8× que Strata con 12,4 GiB de VRAM y 20–22 GB de RAM. No tiene /unload: para dejar la gráfica a Ollama o a Strata
+# se cierra el proceso (sólo si el puerto lo tiene pyroclast.exe), y al volver a elegirlo se arranca (~20 s).
+# HIP_VISIBLE_DEVICES=0 sólo en su proceso: con la variable de usuario -1 (o sin ella, viendo la gráfica integrada)
+# HIP falla con el error 719. Config: PYROCLAST_EXE, PYROCLAST_GGUF, PYROCLAST_PLE, PYROCLAST_ARGS, o "pyroclast"
+# {exe, gguf, ple, args} en ~/.sirilastropilot/config.json (o en el de ~/.setiastropilot). Salida en ~/.sirilastropilot/pyroclast.log.
+PUERTO_PYRO = 8083
+LOG_PYRO = os.path.join(os.path.expanduser("~"), ".sirilastropilot", "pyroclast.log")
+PYRO_ARGS = "--reserve 13 --table disk"
+_QWEN4 = os.path.join("D:" + os.sep, "IA", "modelos", "qwen4")
+PYRO_DEFECTO = {
+    "exe": os.path.join(os.path.expanduser("~"), "Pyroclast", "target", "release",
+                        "pyroclast.exe" if sys.platform == "win32" else "pyroclast"),
+    "gguf": os.path.join(_QWEN4, "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"),
+    "ple": os.path.join(_QWEN4, "engram", "Qwen4-35B-A3B-engram-Q8_0.gguf_file"),
+    "args": PYRO_ARGS,
+}
+
+
+def pyro_gestionable(url_pyro):
+    """Sólo se arranca o se cierra Pyroclast si la URL es la de este PC en el puerto 8083."""
+    if not url_pyro:
+        return False
+    _, host, puerto = _raiz(url_pyro)
+    return host in ("127.0.0.1", "localhost", "::1") and puerto == PUERTO_PYRO
+
+
+def pyro_sano(url_pyro, timeout=2.0):
+    """/health 200 cuando ha cargado (503 mientras carga, como llama-server)."""
+    return _get(_raiz(url_pyro)[0] + "/health", timeout) is not None
+
+
+def config_pyro():
+    """exe, gguf, ple y args de Pyroclast: variables, "pyroclast" en config.json de Siril o de SASpro, o lo medido."""
+    c = dict(PYRO_DEFECTO)
+    for d in (".setiastropilot", ".sirilastropilot"):          # el de Siril manda si están los dos
+        try:
+            with open(os.path.join(os.path.expanduser("~"), d, "config.json"), encoding="utf-8") as f:
+                j = json.load(f).get("pyroclast")
+            if isinstance(j, dict):
+                c.update({k: str(v) for k, v in j.items() if k in c and v is not None})
+        except Exception:
+            pass
+    for k, var in (("exe", "PYROCLAST_EXE"), ("gguf", "PYROCLAST_GGUF"), ("ple", "PYROCLAST_PLE"), ("args", "PYROCLAST_ARGS")):
+        if os.environ.get(var) is not None:
+            c[k] = os.environ[var]
+    return c
+
+
+def _puerto_abierto(puerto):
+    import socket
+    try:
+        socket.create_connection(("127.0.0.1", puerto), timeout=0.5).close()
+        return True
+    except OSError:
+        return False
+
+
+def arrancar_pyro(url_pyro, avisar, en=False, espera=240.0):
+    """Si Pyroclast no está sano, lo arranca (sin ventana) y espera a /health 200. True si queda sano. Si ya hay
+    alguien en el puerto (cargando), sólo espera."""
+    if pyro_sano(url_pyro):
+        return True
+    if not pyro_gestionable(url_pyro):
+        return False
+    if not _puerto_abierto(PUERTO_PYRO):
+        c = config_pyro()
+        falta = [c[k] for k in ("exe", "gguf") if not os.path.isfile(c[k])]
+        if c.get("ple") and not os.path.isfile(c["ple"]):
+            falta.append(c["ple"])
+        if falta:
+            avisar(("No encuentro lo que necesita Pyroclast: " if not en else "Pyroclast files not found: ") + ", ".join(falta))
+            return False
+        orden = [c["exe"], "serve", "--model", c["gguf"]] + (["--ple", c["ple"]] if c.get("ple") else []) + \
+                ["--port", str(PUERTO_PYRO)] + (c.get("args") or "").split()
+        env = dict(os.environ, HIP_VISIBLE_DEVICES="0")             # la RX 7900; -1 o la integrada: error 719
+        env.pop("ROCR_VISIBLE_DEVICES", None)
+        try:
+            os.makedirs(os.path.dirname(LOG_PYRO), exist_ok=True)
+            with open(LOG_PYRO, "ab") as salida:
+                salida.write(("\n=== " + time.strftime("%Y-%m-%d %H:%M:%S") + " " + " ".join(orden) + "\n").encode("utf-8"))
+                salida.flush()
+                subprocess.Popen(orden, stdin=subprocess.DEVNULL, stdout=salida, stderr=subprocess.STDOUT,
+                                 cwd=os.path.dirname(os.path.dirname(os.path.dirname(c["exe"]))) or None, env=env,
+                                 **({"creationflags": _SIN_VENTANA | _GRUPO_NUEVO} if sys.platform == "win32"
+                                    else {"start_new_session": True}))
+        except Exception as e:
+            avisar(f"No pude arrancar Pyroclast: {e}" if not en else f"Could not start Pyroclast: {e}")
+            return False
+    avisar("Cargando Pyroclast…" if not en else "Loading Pyroclast…")
+    t0 = time.time()
+    while time.time() - t0 < espera:
+        if pyro_sano(url_pyro):
+            avisar(f"Pyroclast listo ({time.time() - t0:.0f} s)." if not en
+                   else f"Pyroclast ready ({time.time() - t0:.0f} s).")
+            return True
+        time.sleep(2)
+    avisar(f"Pyroclast no respondió en {espera:.0f} s (salida en {LOG_PYRO})." if not en
+           else f"Pyroclast did not answer in {espera:.0f} s (output in {LOG_PYRO}).")
+    return False
+
+
+def parar_pyro(url_pyro):
+    """Cierra Pyroclast para dejar la gráfica (no tiene /unload). Sólo en Windows y sólo si el puerto 8083 lo tiene
+    pyroclast.exe. True si lo cerró."""
+    if not pyro_gestionable(url_pyro) or sys.platform != "win32" or not _puerto_abierto(PUERTO_PYRO):
+        return False
+    pid = _pid_en_puerto(PUERTO_PYRO)
+    if not pid or pid < 0 or (_nombre_proceso(pid) or "").lower() != "pyroclast.exe":
+        return False
+    try:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=20,
+                       creationflags=_SIN_VENTANA)
+    except Exception:
+        return False
+    t0 = time.time()
+    while _puerto_abierto(PUERTO_PYRO) and time.time() - t0 < 15:
+        time.sleep(0.5)
+    return not _puerto_abierto(PUERTO_PYRO)
+
+
+def preparar_local(proveedor, url_ollama, url_rdna, avisar, en=False, url_pyro=""):
+    """Deja la gráfica para 'proveedor' ("rdna" = Strata, "pyro" = Pyroclast u "ollama"): descarga o cierra los otros
+    y, con Strata o Pyroclast, lo arranca si hace falta. Con el cerrojo, el desplegable y el turno no lo hacen a la vez
+    (el turno espera a que acabe la carga). 'avisar(texto)' pinta en el chat. Nunca lanza: lo que falle se avisa y el
+    turno sigue como antes."""
+    if not cambio_auto() or proveedor not in ("rdna", "ollama", "pyro"):
         return
+    para = {"rdna": "Strata", "pyro": "Pyroclast", "ollama": "Ollama"}[proveedor]
     with _CAMBIO:
         try:
-            if proveedor == "rdna":
+            if proveedor != "ollama":
                 fuera = descargar_ollama(url_ollama)
                 if fuera:
                     avisar(("Ollama descargado: " if not en else "Ollama unloaded: ") + ", ".join(fuera) + ".")
-                arrancar_rdna(url_rdna, avisar, en)
-            elif rdna_gestionable(url_rdna):
-                import socket
-                try:                                               # puerto libre: ni netstat
-                    socket.create_connection(("127.0.0.1", PUERTO_RDNA), timeout=0.5).close()
-                except OSError:
-                    return
+            if proveedor != "rdna" and rdna_gestionable(url_rdna) and _puerto_abierto(PUERTO_RDNA):
                 if parar_rdna(url_rdna):
-                    avisar("Strata ha descargado su modelo (la gráfica queda para Ollama)." if not en
-                           else "Strata unloaded its model (the GPU is left for Ollama).")
+                    avisar(f"Strata ha descargado su modelo (la gráfica queda para {para})." if not en
+                           else f"Strata unloaded its model (the GPU is left for {para}).")
+            if proveedor != "pyro" and parar_pyro(url_pyro):
+                avisar(f"Pyroclast cerrado (la gráfica queda para {para})." if not en
+                       else f"Pyroclast closed (the GPU is left for {para}).")
+            if proveedor == "rdna":
+                arrancar_rdna(url_rdna, avisar, en)
+            elif proveedor == "pyro":
+                arrancar_pyro(url_pyro, avisar, en)
         except Exception as e:
-            avisar(f"Cambio automático Ollama/Strata: {type(e).__name__}: {e}")
+            avisar(f"Cambio automático de motor local: {type(e).__name__}: {e}")

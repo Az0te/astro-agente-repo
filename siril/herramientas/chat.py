@@ -85,6 +85,18 @@ APIS[RDNA] = {"url": (os.environ.get("STRATA_URL") or os.environ.get("RDNA_FAST_
                       or "http://127.0.0.1:8080/v1").rstrip("/") + "/chat/completions",
               "clave": "", "modelo": "", "vision": True, "limite": 70000, "local": True, "temperatura": 0.2,
               "web": "Strata"}
+# Motor local Pyroclast (28 dic 2026, Rafael: «conecta»): el mismo Qwen4 en Pyroclast (HIP), puerto 8083. Medido el
+# 28 dic: lee ~3× y escribe ~1,8× que Strata con 1,7 GiB más de VRAM (RDNA-FAST\medicion\pyroclast_qwen4_20261228.md).
+# Se arranca y se cierra solo al elegirlo (panel_local.arrancar_pyro, con --reserve 13 --table disk). Razona en «high»
+# (ASTROPILOT_REASONING_EFFORT manda si está puesta), muestreo recomendado de Qwen4 con razonamiento (temp 1,0, top_p
+# 0,95, top_k 20) y salida de hasta 8192 tokens por respuesta. PYROCLAST_URL cambia la dirección y PYROCLAST_MODELO el
+# modelo. La imagen va tal cual al modelo (visión propia; Strata la describe antes en la CPU).
+PYRO = "Pyroclast (local, Qwen4)"
+APIS[PYRO] = {"url": (os.environ.get("PYROCLAST_URL") or "http://127.0.0.1:8083/v1").rstrip("/") + "/chat/completions",
+              "clave": "", "modelo": "", "vision": True, "limite": 70000, "local": True, "motor": "pyro",
+              "var_modelo": "PYROCLAST_MODELO", "temperatura": 1.0, "top_p": 0.95, "top_k": 20,
+              "esfuerzo": "high", "max_tokens": 8192, "web": "Pyroclast"}
+MOTOR = {LOCAL: "ollama", RDNA: "rdna", PYRO: "pyro"}   # proveedor del panel local y del cambio automático
 RDNA_ANTIGUO = "RDNA-FAST (local, llama-server)"     # nombre guardado en los ajustes de antes del 17 dic 2026
 MAX_MALFORMADAS = 3                                     # llamadas mal formadas seguidas que se piden de nuevo
 MAL_FORMADA = ("Tu última respuesta tenía una llamada a herramienta mal formada (los argumentos no eran JSON válido, "
@@ -625,12 +637,17 @@ def guardar_clave(variable, valor):
 
 
 def modelo_api(api):
-    var = api["clave"].replace("_API_KEY", "_MODELO") if api["clave"] else "STRATA_MODELO"
-    return (os.environ.get(var, "") or (os.environ.get("RDNA_FAST_MODELO", "") if not api["clave"] else "")).strip() or api.get("_modelo_vivo") or api["modelo"]
+    var = api["clave"].replace("_API_KEY", "_MODELO") if api["clave"] else api.get("var_modelo", "STRATA_MODELO")
+    viejo = os.environ.get("RDNA_FAST_MODELO", "") if not api["clave"] and var == "STRATA_MODELO" else ""
+    return (os.environ.get(var, "") or viejo).strip() or api.get("_modelo_vivo") or api["modelo"]
 
 
 def aviso_local(api, detalle=""):
     base = api["url"].rsplit("/chat/", 1)[0]
+    if api.get("motor") == "pyro":
+        return (f"Pyroclast no responde en {base}{' (' + detalle + ')' if detalle else ''}. Elige otra vez «Pyroclast» "
+                "en la lista y lo arranca el chat (salida en ~/.sirilastropilot/pyroclast.log), o arráncalo a mano con "
+                "HIP_VISIBLE_DEVICES=0: pyroclast serve --model <gguf> --ple <tabla> --port 8083 --reserve 13 --table disk.")
     donde = ("run-qwen4-35b-a3b-ud-iq4_xs.bat en %LOCALAPPDATA%\\Strata" if os.name == "nt" else
              "su servidor, en ~/.local/share/Strata o en STRATA_CONTROL")
     return (f"Strata no responde en {base}{' (' + detalle + ')' if detalle else ''}. Arráncalo ({donde}, "
@@ -702,10 +719,14 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
         cuerpo["temperature"] = api["temperatura"]
     if local:                                   # sin razonamiento, como con Ollama (think=false), salvo
         esfuerzo = esfuerzo_razonamiento()      # ASTROPILOT_REASONING_EFFORT (Strata con Qwen4, 7 dic 2026)
+        esfuerzo = esfuerzo or api.get("esfuerzo")   # Pyroclast: «high» salvo que la variable diga otra cosa
         if esfuerzo in (None, "off", "none", "false", "0"):
             cuerpo["chat_template_kwargs"] = {"enable_thinking": False}
         else:                                   # Strata lo lee por petición; con Qwen4 «medium» es «high»
             cuerpo["reasoning_effort"] = esfuerzo
+        for k in ("top_p", "top_k", "max_tokens"):  # Pyroclast (28 dic 2026)
+            if api.get(k) is not None:
+                cuerpo[k] = api[k]
     datos = json.dumps(cuerpo).encode("utf-8")
     cab = {"Content-Type": "application/json", "HTTP-Referer": "https://github.com/Az0te/astro-agente-repo",
            "X-Title": "AstroPilot",
@@ -754,7 +775,7 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
     m = ch.get("message") or {}
     u = r.get("usage") or {}
     if local and panel_local:
-        panel_local.anotar("rdna", modelo, u.get("prompt_tokens"), u.get("completion_tokens"),
+        panel_local.anotar(api.get("motor", "rdna"), modelo, u.get("prompt_tokens"), u.get("completion_tokens"),
                            (r.get("timings") or {}).get("predicted_per_second"))
     out = {"role": "assistant", "content": m.get("content") or ""}
     # 5 dic 2026 (registro para ajuste fino): el razonamiento llega aparte en las APIs compatibles con OpenAI
@@ -782,29 +803,117 @@ def pedir_api(api, modelo, mensajes, herramientas, emitir):
     return out, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
 
 
-def mensaje_imagenes(nombre, rutas):
-    """Mensaje de usuario con las previas de un resultado (modelos con visión). None si no hay ninguna legible."""
+def mensaje_imagenes(nombre, rutas, texto=None, px=None):
+    """Mensaje de usuario con las previas de un resultado (modelos con visión). None si no hay ninguna legible.
+    texto: instrucción de la vista real (VISTA_CANDIDATOS…); px: lado máximo de cada imagen (VISTA_PX)."""
     partes = []
     for p in rutas[:MAX_IMAGENES]:
         try:
-            b = Path(p).read_bytes()
+            partes.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _jpg_b64(p, px)}})
         except OSError:
             continue
-        partes.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,"
-                                                                 + __import__("base64").b64encode(b).decode("ascii")}})
     if not partes:
         return None
     return {"role": "user", "_imagenes": True,
             "content": [{"type": "text", "text": f"Previas que ha devuelto {nombre} (en una comparación, una plancha con la de "
                                                  "partida y los mejores numerados; las sueltas a tamaño completo están en el "
-                                                 "resultado y verPrevia las enseña en detalle):"}] + partes}
+                                                 "resultado y verPrevia las enseña en detalle):"
+                                                 + (" " + texto if texto else "")}] + partes}
 
 
 def _olvidar_imagenes(mensajes, guardar=2):
     """Sólo los últimos 'guardar' mensajes de previas llevan las imágenes; los viejos se quedan en una línea."""
-    con = [m for m in mensajes if m.get("_imagenes") and isinstance(m.get("content"), list)]
+    con = [m for m in mensajes if m.get("_imagenes") and (isinstance(m.get("content"), list) or m.get("images"))]
     for m in con[:-guardar]:
-        m["content"] = m["content"][0]["text"].replace("Previas que ha devuelto", "(Ya viste las previas de") + ")"
+        if m.get("images"):                     # Ollama: las imágenes van aparte, en «images»
+            m.pop("images")
+            m["content"] = "(Ya viste " + m["content"].split(":", 1)[0].replace("Previas que ha devuelto", "las previas de") + ")"
+        else:
+            m["content"] = m["content"][0]["text"].replace("Previas que ha devuelto", "(Ya viste las previas de") + ")"
+
+
+# Vista real (28 dic 2026, Rafael: «sí, que vea imágenes»). Con un modelo local que ve la imagen de verdad (Pyroclast, u
+# Ollama con un modelo con visión; no Strata, que sólo pasa al modelo una descripción hecha en la CPU):
+#  - la plancha de cada *Candidatos va con una instrucción corta de compararla a la vista además de las métricas;
+#  - el primer exportarFinal de cada turno no se ejecuta: se le enseña la previa del resultado con una lista fija de
+#    fallos y, si ve uno claro, vuelve al paso que lo corrige; el exportarFinal siguiente ya se ejecuta (una vuelta como
+#    máximo, sin bucles).
+# Las métricas, los no_cumple y las guardas de exportarFinal siguen mandando: la vista no los sustituye. Imágenes a
+# VISTA_PX de lado (tokens: ~800 px son unos 1000–1500 por imagen en Qwen4). ASTROPILOT_VISTA=0 lo quita todo.
+VISTA = os.environ.get("ASTROPILOT_VISTA", "1").strip() != "0"
+try:
+    VISTA_PX = max(256, int(os.environ.get("ASTROPILOT_VISTA_PX", "800")))
+except ValueError:
+    VISTA_PX = 800
+VISTA_CANDIDATOS = ("Mira la plancha (la de partida y los candidatos numerados; el recomendado va marcado) y compárala "
+                    "A LA VISTA además de con las métricas: cielo plano y neutro, color, estrellas, detalle y artefactos "
+                    "(manchas, anillos, bordes). Di en una línea cuál se ve mejor y si coincide con el recomendado. Las "
+                    "métricas y los no_cumple mandan: no elijas uno que no cumple y, si a la vista prefieres otro, di antes "
+                    "el motivo que se ve.")
+VISTA_FINAL = ("exportarFinal NO se ha ejecutado todavía: antes, revisión visual. Mira la previa adjunta del resultado y "
+               "repasa esta lista, una línea por punto («bien» o el fallo y dónde): 1) gradiente en esquinas o bordes; "
+               "2) tinte rojo, verde o magenta en el cielo o en el objeto; 3) pocas estrellas o estrellas apagadas; "
+               "4) núcleo quemado o con anillo o elipse; 5) brazos, polvo o señal débil sin levantar; 6) manchas. Si ves "
+               "un fallo claro, vuelve al paso que lo corrige (una sola vuelta) y después llama otra vez a exportarFinal; "
+               "si todo está bien, llama otra vez a exportarFinal con los mismos argumentos. La siguiente llamada ya "
+               "exporta, y sus controles (cielo, negros, estrellas) se siguen aplicando.")
+_VISION_OLLAMA = {}
+
+
+def vision_ollama(modelo):
+    """¿El modelo de Ollama ve imágenes? («vision» en las capabilities de /api/show; se guarda por modelo.)"""
+    if modelo not in _VISION_OLLAMA:
+        try:
+            req = urllib.request.Request(OLLAMA + "/api/show", data=json.dumps({"model": modelo}).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as f:
+                _VISION_OLLAMA[modelo] = "vision" in (json.loads(f.read().decode("utf-8")).get("capabilities") or [])
+        except Exception:
+            return False                        # sin guardar: se vuelve a mirar en la petición siguiente
+    return _VISION_OLLAMA[modelo]
+
+
+def vista_real(api, modelo):
+    """Visión de verdad en un modelo local: Pyroclast (o otro motor local con visión que no sea Strata) u Ollama con visión."""
+    if not VISTA:
+        return False
+    if api:
+        return bool(api.get("local") and api.get("vision") and api.get("motor", "rdna") != "rdna")
+    return bool(modelo) and vision_ollama(modelo)
+
+
+def _jpg_b64(ruta, px=None):
+    """JPG en base64; con px, reducido a ese lado como mucho (si no hay PIL o falla, el fichero tal cual)."""
+    b = Path(ruta).read_bytes()
+    if px:
+        try:
+            import io
+            from PIL import Image
+            im = Image.open(io.BytesIO(b))
+            if max(im.size) > px:
+                im = im.convert("RGB")
+                im.thumbnail((px, px), Image.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=88)
+                b = buf.getvalue()
+        except Exception:
+            pass
+    return __import__("base64").b64encode(b).decode("ascii")
+
+
+def mensaje_imagenes_ollama(nombre, rutas, texto=None, px=None):
+    """Lo mismo que mensaje_imagenes para la API de Ollama (las imágenes en «images»). None si no hay ninguna."""
+    imgs = []
+    for p in rutas[:MAX_IMAGENES]:
+        try:
+            imgs.append(_jpg_b64(p, px))
+        except OSError:
+            continue
+    if not imgs:
+        return None
+    return {"role": "user", "_imagenes": True, "images": imgs,
+            "content": f"Previas que ha devuelto {nombre}: " + (texto or "en una comparación, una plancha con la de partida "
+                                                                         "y los mejores numerados.")}
 
 
 
@@ -882,12 +991,14 @@ class MotorLocal:
         self.mensajes = []
         self.cerrar_sesion()                     # Limpiar empieza otra sesión en el registro
         self.fallos = {}
+        self.vista_final = False
         self.ultima_llamada, self.repes = None, 0
         self.activos = []
         self.historial = []
 
     def turno(self, texto, internet, emitir, cancelado, idioma="es"):
         sistema = {"role": "system", "content": prompt_sistema(self.funcs, internet, idioma, bool(self.pasos))}
+        self.vista_final = False                 # una revisión visual por turno (vista real, 28 dic 2026)
         if self.mensajes:
             self.mensajes[0] = sistema           # las casillas pueden haber cambiado
         else:
@@ -896,15 +1007,17 @@ class MotorLocal:
         reg = None
         local = bool(self.api and self.api.get("local"))
         if panel_local and (local or not self.api):  # deja la gráfica a este motor (30 nov 2026; ver panel_local)
-            panel_local.preparar_local("rdna" if local else "ollama", OLLAMA, APIS[RDNA]["url"].rsplit("/chat/", 1)[0],
-                                       lambda t: emitir({"tipo": "aviso", "texto": t}), idioma == "en")
+            panel_local.preparar_local(self.api.get("motor", "rdna") if local else "ollama", OLLAMA,
+                                       APIS[RDNA]["url"].rsplit("/chat/", 1)[0],
+                                       lambda t: emitir({"tipo": "aviso", "texto": t}), idioma == "en",
+                                       url_pyro=APIS[PYRO]["url"].rsplit("/chat/", 1)[0])
         if local and not self.modelo:
             self.modelo = self.api["_modelo_vivo"] = modelo_servidor(self.api)
         if (not self.api or local) and registro_sesion and registro_sesion.activo():
             try:
                 if self.reg is None:
                     self.reg = registro_sesion.RegistroSesion(DATOS.name.lstrip("."),
-                                                              f"Strata · {self.modelo}" if local else self.modelo,
+                                                              f"{self.api.get('web', 'Strata')} · {self.modelo}" if local else self.modelo,
                                                               REPO, idioma, emitir)
                 self.reg.sistema(sistema["content"])
                 self.reg.usuario(texto)
@@ -921,6 +1034,7 @@ class MotorLocal:
         hasta_final = bool(leer_ajustes().get("hasta_final"))
         racha, seguir, exportado = 0, 0, False
         malformadas = 0
+        ve = vista_real(self.api, self.modelo)   # 28 dic 2026: plancha y previa final a la vista (Pyroclast, Ollama con visión)
         fallos_seguidos = bloqueadas = timeouts = 0   # frenos globales: cortan el turno (20, 21 y 24 nov 2026)
         parar = None
         t0 = time.time()
@@ -1057,6 +1171,7 @@ class MotorLocal:
                 break
             racha, seguir = 0, 0
             imagenes, i_asistente = [], len(self.mensajes) - 1
+            textos_vista = []                    # instrucciones de la vista real para el mensaje de las imágenes
             for i_ll, ll in enumerate(llamadas):
                 if cancelado():                  # Detener corta entre una herramienta y la siguiente
                     break
@@ -1086,6 +1201,7 @@ class MotorLocal:
                 self.historial = (self.historial + [clave])[-3 * CICLO_MAX:]
                 bloqueada = False
                 t1 = time.time()
+                en_espera = False
                 try:
                     # Freno (20 nov 2026, SASpro con RDNA-FAST: 203 resolverAstrometria fallidos cambiando la escala): tras
                     # el aviso, una herramienta que sigue fallando ya no se ejecuta.
@@ -1106,7 +1222,22 @@ class MotorLocal:
                         bloqueada = True
                         raise RuntimeError(f"{nombre} no se ejecuta: ha fallado {self.fallos[nombre]} veces seguidas en esta "
                                            "tarea. Sigue con el paso siguiente sin ella o explica el bloqueo.")
-                    if nombre == "ficha":
+                    en_espera = False
+                    if nombre == "exportarFinal" and ve and not self.vista_final:
+                        # Vista real (28 dic 2026): antes de exportar, la previa del resultado y la lista de fallos.
+                        self.vista_final = True
+                        pv = puente("previa", {"lado": VISTA_PX}, timeout=120)
+                        ruta_pv = (pv.get("resultado") or {}).get("fichero") if pv.get("estado") == "ok" else None
+                        if ruta_pv:
+                            en_espera = True
+                            self.historial, self.repes = self.historial[:-1], 0   # la llamada en espera no cuenta como repetición
+                            textos_vista.append("La imagen es la previa del resultado para la revisión visual de antes de exportar (la lista va en el resultado de exportarFinal).")
+                            emitir({"tipo": "aviso", "texto": "Revisión visual antes de exportar: le enseño la previa al "
+                                                              "modelo; exportarFinal va en la llamada siguiente."})
+                    if en_espera:
+                        res = {"estado": "ok", "resultado": {"exportarFinal": "en espera de la revisión visual",
+                                                             "revision_visual": VISTA_FINAL, "previa": ruta_pv}}
+                    elif nombre == "ficha":
                         res = {"estado": "ok", "resultado": ficha(**args)}
                     elif nombre == "paso" and self.pasos:
                         try:
@@ -1145,7 +1276,7 @@ class MotorLocal:
                         "segundos": round(time.time() - t1, 1), "resumen": txt[:300], "jpgs": [] if gal else _jpgs(txt)})
                 if gal:
                     emitir({"tipo": "galeria", **gal})
-                if nombre == "exportarFinal":
+                if nombre == "exportarFinal" and not en_espera:
                     emitir({"tipo": "exportado", "carpeta": _carpeta_export(txt)})
                     exportado = exportado or res.get("estado") == "ok"
                 contenido = (f"[duración: {time.time() - t1:.1f} s]\n" + txt[:MAX_RESULTADO]
@@ -1188,10 +1319,19 @@ class MotorLocal:
                         nuevas = ([gal["plancha"]] if gal and gal.get("plancha") else
                                   [c["previa"] for c in gal["candidatos"] if c.get("previa")] if gal else _jpgs(txt))
                         imagenes += [p for p in nuevas if p not in imagenes]
+                        if ve and gal and gal.get("plancha") and VISTA_CANDIDATOS not in textos_vista:
+                            textos_vista.append(VISTA_CANDIDATOS)
                 else:
                     self.mensajes.append({"role": "tool", "tool_name": nombre, "content": contenido})
                     if reg:
                         reg.resultado(i_ll, nombre, contenido, res.get("estado"), txt, round(time.time() - t1, 1))
+                    if ve and res.get("estado") == "ok":    # 28 dic 2026: Ollama con visión ve la plancha y la previa final
+                        nuevas = ([gal["plancha"]] if gal and gal.get("plancha") else
+                                  [c["previa"] for c in gal["candidatos"] if c.get("previa")][:1] if gal
+                                  else [ruta_pv] if en_espera else [])
+                        imagenes += [p for p in nuevas if p not in imagenes]
+                        if gal and gal.get("plancha") and VISTA_CANDIDATOS not in textos_vista:
+                            textos_vista.append(VISTA_CANDIDATOS)
                 if parar:
                     break
             if reg:
@@ -1206,9 +1346,15 @@ class MotorLocal:
                                           "content": "No ejecutada: Detener del usuario o freno del chat."})
                 if imagenes:
                     mi = mensaje_imagenes(", ".join(sorted({ll.get("function", {}).get("name", "") for ll in llamadas})),
-                                          imagenes)
+                                          imagenes, " ".join(textos_vista) or None, VISTA_PX if ve else None)
                     if mi:
                         self.mensajes.append(mi)
+            elif imagenes:                       # Ollama con visión (vista real, 28 dic 2026)
+                _olvidar_imagenes(self.mensajes)
+                mi = mensaje_imagenes_ollama(", ".join(sorted({ll.get("function", {}).get("name", "") for ll in llamadas})),
+                                             imagenes, " ".join(textos_vista) or None, VISTA_PX)
+                if mi:
+                    self.mensajes.append(mi)
             if parar:
                 emitir({"tipo": "aviso", "texto": parar})
                 break
@@ -1792,7 +1938,7 @@ class Ventana(QMainWindow):
         self.modelo.addItems([LOCAL, CLAUDE, CODEX] + list(APIS))
         for i, (n, a) in enumerate(APIS.items()):
             self.modelo.setItemData(self.modelo.findText(n),
-                                    f"Strata local en {a['url'].rsplit('/chat/', 1)[0]}, sin clave"
+                                    f"{a.get('web', 'Strata')} local en {a['url'].rsplit('/chat/', 1)[0]}, sin clave"
                                     if a.get("local") else f"{modelo_api(a)} · clave en {a['clave']} ({a['web']})",
                                     Qt.ItemDataRole.ToolTipRole)
         self.modelo_local = QComboBox()
@@ -1913,12 +2059,14 @@ class Ventana(QMainWindow):
         if panel_local:
             try:
                 self.panel = panel_local.PanelLocal(
-                    proveedor=lambda: {LOCAL: "ollama", RDNA: "rdna"}.get(self.modelo.currentText()),
+                    proveedor=lambda: MOTOR.get(self.modelo.currentText()),
                     modelo=lambda: self.modelo_local.currentText() if self.modelo.currentText() == LOCAL
-                    else APIS[RDNA].get("_modelo_vivo") or modelo_api(APIS[RDNA]),
+                    else (lambda a: a.get("_modelo_vivo") or modelo_api(a))(APIS.get(self.modelo.currentText(), APIS[RDNA])),
                     ocupado=lambda: self.ocupado,
-                    tope=lambda: LIMITE_TOKENS_LOCAL if self.modelo.currentText() == LOCAL else APIS[RDNA]["limite"],
-                    url_ollama=OLLAMA, url_rdna=APIS[RDNA]["url"].rsplit("/chat/", 1)[0], en=lambda: self.lang == "en")
+                    tope=lambda: LIMITE_TOKENS_LOCAL if self.modelo.currentText() == LOCAL
+                    else APIS.get(self.modelo.currentText(), APIS[RDNA])["limite"],
+                    url_ollama=OLLAMA, url_rdna=APIS[RDNA]["url"].rsplit("/chat/", 1)[0], en=lambda: self.lang == "en",
+                    url_pyro=APIS[PYRO]["url"].rsplit("/chat/", 1)[0])
                 caja.addWidget(self.panel)
             except Exception as e:                      # el panel nunca impide abrir el chat
                 print(f"[chat] panel de IA local desactivado: {type(e).__name__}: {e}")
@@ -2049,12 +2197,13 @@ class Ventana(QMainWindow):
         self.limpiar()
         # 30 nov 2026 (Rafael): al elegir Ollama o Strata se libera la gráfica del otro (y Strata se arranca si
         # no responde), en un hilo; con un turno en marcha no, ya lo hará el turno siguiente. ASTROPILOT_CAMBIO_AUTO=0.
-        prov = {LOCAL: "ollama", RDNA: "rdna"}.get(nombre)
+        prov = MOTOR.get(nombre)                 # 28 dic 2026: también Pyroclast (se cierra o se arranca)
         if prov and panel_local and not self.ocupado:
             threading.Thread(target=panel_local.preparar_local, daemon=True,
                              args=(prov, OLLAMA, APIS[RDNA]["url"].rsplit("/chat/", 1)[0],
                                    lambda t: self.emisor.evento.emit({"tipo": "aviso", "texto": t}),
-                                   self.lang == "en")).start()
+                                   self.lang == "en"),
+                             kwargs={"url_pyro": APIS[PYRO]["url"].rsplit("/chat/", 1)[0]}).start()
         if self.panel:
             self.panel.tick()
 

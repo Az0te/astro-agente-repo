@@ -69,7 +69,8 @@ Los chats de Siril y SASpro siguen la misma guía con el modelo que elijas. El [
 | **Claude Desktop** (Anthropic, app) | **gratis** con cuenta de claude.ai, solo con **Sonnet**, cuota pequeña | la app y los servidores MCP en su configuración (el instalador lo hace) | Siril y SASpro hablando con Claude en la app (no en los chats) | la mejor, mientras dure la cuota |
 | **Claude Code** (Anthropic) | suscripción o API de pago | Claude Code instalado y con sesión | chats y MCP | la mejor (referencia de la guía) |
 | **Codex** (OpenAI) | suscripción de ChatGPT o API | `npm install -g @openai/codex` y `codex login` | chats y MCP | buena |
-| **Local con Strata** (Qwen4-35B-A3B, recomendado) | gratis | gráfica AMD RDNA3 con 16–24 GB, 32–64 GB de RAM y un NVMe | chats (proveedor *Strata*) | la mejor de las locales probadas; 128k de contexto en ~11 GB de VRAM |
+| **Local con Pyroclast** (Qwen4-35B-A3B, recomendado) | gratis (licencia no comercial) | gráfica AMD RDNA 3 con 16–24 GB, 32–64 GB de RAM, un NVMe; se compila con Rust y ROCm 10.2 | chats (proveedor *Pyroclast*) | la mejor de las locales probadas; ~6.000 tok/s leyendo, 160–185 escribiendo, ve la imagen, ~12 GB de VRAM |
+| **Local con Strata** (Qwen4-35B-A3B, alternativa) | gratis | gráfica AMD RDNA 3 con 16–24 GB, 32–64 GB de RAM y un NVMe | chats (proveedor *Strata*) | buena; 128k de contexto en ~11 GB de VRAM, más lenta y sin ver la imagen |
 | **Local con Ollama** (p. ej. Qwen) | gratis | una gráfica con VRAM suficiente (unos 16–24 GB para Qwen de 27–32B) | chats | buena con los modelos grandes; sin enviar nada fuera del PC |
 | **Gemini** (Google, API) | **gratis** con límites diarios | una clave de Google AI Studio | chats | **menor**: para probar |
 | **OpenRouter** (API) | nivel gratuito con límites | una clave de su web | chats | **menor**; sin probar a fondo |
@@ -115,19 +116,48 @@ Para quien no tiene suscripción: **Claude Code no tiene plan gratuito** (si esc
 1. Instala [Ollama](https://ollama.com) y descarga un modelo, por ejemplo `ollama pull qwen3:32b`.
 2. **Chats de Siril/SASpro**: tus modelos de Ollama salen solos en la lista.
 
-### Modelo local recomendado: Qwen4-35B-A3B con Strata
+### Modelo local recomendado: Qwen4-35B-A3B con Pyroclast
 
-Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 GB) con 64 GB de RAM y pasadas completas de M31 en SASpro (diciembre de 2026). El modelo es **Qwen4-35B-A3B UD-IQ4_XS** (pesos de Unsloth) servido con **Strata**, un motor para gráficas AMD RDNA3 que mantiene en la tarjeta sólo los expertos más usados.
+Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 GB) con 64 GB de RAM y Windows (diciembre de 2026). El modelo es **Qwen4-35B-A3B UD-IQ4_XS** (pesos de Unsloth) con su tabla *engram* (PLE) **Q8_0**. Se sirve con **Pyroclast**, un motor para gráficas AMD que mantiene en la tarjeta sólo los expertos más usados, lee el prompt unas 3 veces más rápido que Strata, escribe casi el doble de rápido y ve la imagen de verdad. **Strata** queda como alternativa (menos VRAM, ya probado en pasadas completas) y **Ollama** como la opción más sencilla.
 
-| Motor | Escribe (tok/s) | Contexto | VRAM | Notas |
-|---|---|---|---|---|
-| **Strata, caché de expertos de 4 GB** (recomendado) | 86–98 | **128k** | **~10,7 GB** | deja media tarjeta libre para SASpro, StarNet o GraXpert |
-| Strata, caché automática | ~115 (hasta 150 a 40k) | 128k | ~21,7 GB | llena la tarjeta: sólo si no procesas a la vez |
-| llama-server ROCm (RDNA-FAST), todo en la tarjeta | 100–118 | 40k (a 64k ya desborda) | ~22 GB | lee el prompt más rápido (~3000 tok/s a 8k) |
-| llama-server con los expertos en RAM | 26–47 | 128k | 12–17 GB | demasiado lento |
-| Ollama (`qwen4` a 32k) | ~87 | 32k | — | el más fácil de instalar |
+| Motor | Lee (tok/s) | Escribe (tok/s) | Contexto | VRAM | RAM | Notas |
+|---|---|---|---|---|---|---|
+| **Pyroclast, `--reserve 13 --table disk`** (recomendado) | **~5.300–6.100** | **160–185** | 128k (hasta 264k) | ~12,4 GB | 20–22 GB | 120k de prompt en 20 s; ve la imagen; licencia no comercial |
+| Pyroclast, `--reserve 4` | ~6.000 | ~210 | 128k | ~21,4 GB | 40–45 GB | llena la tarjeta y la RAM: sólo si no procesas a la vez |
+| **Strata, caché de expertos de 4 GB** (alternativa) | ~2.100 | 86–98 | **128k** | **~10,7 GB** | ~18 GB | la que menos VRAM gasta; la imagen la describe en la CPU |
+| Strata, caché automática | — | ~115 (hasta 150 a 40k) | 128k | ~21,7 GB | — | llena la tarjeta |
+| llama-server ROCm (RDNA-FAST), todo en la tarjeta | ~3.000 a 8k | 100–118 | 40k (a 64k ya desborda) | ~22 GB | — | |
+| Ollama (`qwen4` a 32k) | — | ~87 | 32k | — | — | el más fácil de instalar |
 
-**Configuración recomendada de Strata** (argumentos del motor):
+#### Pyroclast
+
+[Pyroclast](https://github.com/AlienTekOrigin/Pyroclast) es un motor HIP para Radeon. Su autor lo da por probado en RDNA 3 (RX 7900 XTX, 7900 XT, 7800 XT) y en algunas RDNA 2 y 4; aquí sólo se ha medido en la 7900 XTX. **Su licencia es no comercial.** Sirve el mismo GGUF de Qwen4 y la misma tabla *engram* que Strata.
+
+**Instalación (Windows):** no hay binario; se compila una vez.
+1. Instala ROCm 10.2 para Windows (basta con que exista `HIP_PATH`, que pone su instalador) y [Rust](https://rustup.rs).
+2. `git clone https://github.com/AlienTekOrigin/Pyroclast`, `cd Pyroclast` y `cargo build --release`. Sale `target\release\pyroclast.exe`.
+3. Dile al chat dónde están el programa, el modelo y la tabla: variables `PYROCLAST_EXE`, `PYROCLAST_GGUF` y `PYROCLAST_PLE` (y `PYROCLAST_ARGS` para otros argumentos), o `"pyroclast": {"exe", "gguf", "ple", "args"}` en `config.json`.
+
+**Argumentos:** `serve --model <gguf> --ple <engram> --port 8083 --reserve 13 --table disk`. `--reserve 13` deja 13 GB de la tarjeta libres para SASpro, StarNet o GraXpert; `--table disk` lee la tabla del disco (hace falta un NVMe) y deja la RAM en 20–22 GB en vez de 40–48, casi sin perder velocidad.
+
+**En el chat de Siril o SASpro:** proveedor *Pyroclast (local, Qwen4)*, en `http://127.0.0.1:8083/v1` (otra dirección: `PYROCLAST_URL`). Al elegirlo, el chat descarga Ollama y Strata y lo arranca sin ventana; tarda unos 20 s en estar listo. Al elegir otro proveedor, lo cierra, porque Pyroclast no tiene forma de descargar el modelo. Razona en *high*, con temperatura 1,0, top_p 0,95, top_k 20 y hasta 8.192 tokens por respuesta. Salida en `~/.sirilastropilot/pyroclast.log`.
+
+**Gráfica integrada:** si el PC tiene una, Pyroclast tiene que arrancar con `HIP_VISIBLE_DEVICES=0`; si ve la integrada, falla con el error 719. El chat pone esa variable sólo para su proceso.
+
+**Estado:** conectado y probado el 28 de diciembre de 2026 (herramientas, imágenes y la revisión visual). Todavía no tiene una pasada completa de procesado; la de referencia es la de Strata de abajo.
+
+#### Vista real
+
+Pyroclast, y Ollama con un modelo con visión, ven la imagen de verdad. Strata no: describe la imagen en la CPU y el modelo sólo recibe esa descripción. Con vista real, el chat:
+
+- en cada comparación (*Candidatos*) manda la plancha de candidatos a 800 px y pide compararla a la vista además de con las métricas;
+- antes de `exportarFinal` enseña la previa del resultado y pide revisar una lista fija: gradiente en esquinas o bordes, tinte rojo, verde o magenta, estrellas pocas o apagadas, núcleo quemado o con anillo, señal débil sin levantar y manchas. Si ve un fallo, vuelve una vez al paso que lo corrige.
+
+Las métricas, los `no_cumple` y los controles de `exportarFinal` siguen mandando. Cuesta unos 300–550 tokens por plancha y unos 450 por previa (alrededor de 1 s con Pyroclast). `ASTROPILOT_VISTA=0` lo quita y `ASTROPILOT_VISTA_PX` cambia el tamaño.
+
+#### Strata (alternativa)
+
+**Configuración de Strata** (argumentos del motor):
 
 - `--max-context 131072` y `--expert-cache 2520`: 128k de contexto con 4 GB de expertos en la tarjeta (un *slot* ≈ 1,6 MiB; 5040 = 8 GB, unos 13,6 GB de VRAM y 103–114 tok/s). Escribe un 20 % más lento que con la caché automática, pero gasta la mitad de VRAM.
 - Tabla *engram* (PLE) **Q8_0** con `--ple-gguf <ruta>\Qwen4-35B-A3B-engram-Q8_0.gguf_file` y **`--ple-io direct`**: la tabla se lee del disco en vez de cargarla en RAM. Misma velocidad, **Strata baja de 38 a 18 GB de RAM** y arranca en 25 s en vez de 57. Hace falta un NVMe. `--ple-io mmap` va casi igual, pero la RAM crece con el uso.
@@ -136,12 +166,12 @@ Es la configuración local que mejor ha ido, medida en una AMD RX 7900 XTX (24 G
 
 **En el chat de Siril o SASpro:** proveedor *Strata (local, Qwen4)*. Va a `http://127.0.0.1:8080/v1` sin configurar nada (otra dirección: variable `STRATA_URL`). Al elegirlo, el chat descarga el modelo de Ollama y, si Strata no está en marcha, lo arranca sin ventana con su config (`%LOCALAPPDATA%\Strata\strata-qwen4-35b-a3b-ud-iq4_xs.json`, en Linux `~/.local/share/Strata/…`; otra: variable `STRATA_CONFIG`; en Linux la carpeta del servidor va en `STRATA_CONTROL`); al volver a Ollama, Strata descarga su modelo. El modelo, el contexto y la memoria los fija esa config, no el chat. (Hasta el 17 de diciembre de 2026 este proveedor era *RDNA-FAST*, el llama-server del puerto 1234; se quitó porque Strata va mejor.)
 
-**Requisitos con esta configuración:** con SASpro trabajando a la vez se midieron 15,4 GB de VRAM como máximo (Strata 10,7 + SASpro 2,1) y unos 35 GB de RAM en total. En una gráfica de 16 GB cabe; con 32 GB de RAM va muy justo y necesita un archivo de paginación grande (16 GB o más).
+**Requisitos con Strata:** con SASpro trabajando a la vez se midieron 15,4 GB de VRAM como máximo (Strata 10,7 + SASpro 2,1) y unos 35 GB de RAM en total. En una gráfica de 16 GB cabe; con 32 GB de RAM va muy justo y necesita un archivo de paginación grande (16 GB o más).
 
-**Resultado:** M31 de principio a fin en SASpro en 67 min, 93 llamadas, exportado sin negros recortados y con las estrellas bien recombinadas (las guardas de `exportarFinal` y `recombinarEstrellas` hicieron rectificar al modelo dos veces).
+**Resultado con Strata:** M31 de principio a fin en SASpro en 67 min, 93 llamadas, exportado sin negros recortados y con las estrellas bien recombinadas (las guardas de `exportarFinal` y `recombinarEstrellas` hicieron rectificar al modelo dos veces).
 
 **Trampas:**
-- Nunca dos modelos cargados a la vez (descarga el de Ollama antes de arrancar Strata o llama-server): la VRAM se llena y todo va varias veces más lento.
+- Nunca dos modelos cargados a la vez (el chat lo hace solo al cambiar de proveedor; a mano, descarga el de Ollama antes de arrancar Pyroclast, Strata o llama-server): la VRAM se llena y todo va varias veces más lento.
 - Con llama-server, lotes `-b 2048 -ub 2048` leen un 5 % más rápido; con 4096 o más desborda la VRAM y lee a ~400 tok/s.
 
 ### Gemini (gratis, con clave)
