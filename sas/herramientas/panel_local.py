@@ -927,6 +927,9 @@ def arrancar_rdna(url_rdna, avisar, en=False, espera=240.0):
 # HIP_VISIBLE_DEVICES=0 sólo en su proceso: con la variable de usuario -1 (o sin ella, viendo la gráfica integrada)
 # HIP falla con el error 719. Config: PYROCLAST_EXE, PYROCLAST_GGUF, PYROCLAST_PLE, PYROCLAST_ARGS, o "pyroclast"
 # {exe, gguf, ple, args} en ~/.sirilastropilot/config.json (o en el de ~/.setiastropilot). Salida en ~/.sirilastropilot/pyroclast.log.
+# 28 dic 2026: el plugin de LM Studio (Video IA\Qwen4\pyroclast-lmstudio) usa su propio Pyroclast en 8084 con la Heretic.
+# Aquí sólo vale el modelo de config_pyro (el original de D:): si en 8083 hay otro, se cierra; y antes de arrancar el
+# nuestro se cierra cualquier otro pyroclast.exe, porque dos no caben en la gráfica (el plugin hace lo mismo con éste).
 PUERTO_PYRO = 8083
 LOG_PYRO = os.path.join(os.path.expanduser("~"), ".sirilastropilot", "pyroclast.log")
 PYRO_ARGS = "--reserve 13 --table disk"
@@ -951,6 +954,38 @@ def pyro_gestionable(url_pyro):
 def pyro_sano(url_pyro, timeout=2.0):
     """/health 200 cuando ha cargado (503 mientras carga, como llama-server)."""
     return _get(_raiz(url_pyro)[0] + "/health", timeout) is not None
+
+
+def pyro_modelo(url_pyro, timeout=2.0):
+    """Nombre del modelo que sirve Pyroclast (/health «model»: el GGUF sin «-00001-of-0000N»), o "" si no lo dice."""
+    try:
+        return str(json.loads(_get(_raiz(url_pyro)[0] + "/health", timeout) or "{}").get("model") or "")
+    except Exception:
+        return ""
+
+
+def nombre_servido(gguf):
+    """El nombre con que Pyroclast sirve un GGUF (como served_name de Pyroclast)."""
+    n = os.path.basename(gguf or "")
+    n = n[:-5] if n.lower().endswith(".gguf") else n
+    return n.split("-00001-of-")[0]
+
+
+def cerrar_todos_pyro():
+    """28 dic 2026 (Rafael: «que el LM Studio use la Heretic … y el AstroPilot la de D:»): el plugin de LM Studio tiene su
+    Pyroclast en 8084 con la Heretic; no caben dos en la gráfica. Cierra cualquier pyroclast.exe (sólo en Windows).
+    True si había alguno."""
+    if sys.platform != "win32":
+        return False
+    try:
+        p = subprocess.run(["taskkill", "/IM", "pyroclast.exe", "/T", "/F"], capture_output=True, timeout=20,
+                           creationflags=_SIN_VENTANA)
+    except Exception:
+        return False
+    if p.returncode == 0:
+        time.sleep(3)
+        return True
+    return False
 
 
 def config_pyro():
@@ -982,12 +1017,20 @@ def _puerto_abierto(puerto):
 def arrancar_pyro(url_pyro, avisar, en=False, espera=240.0):
     """Si Pyroclast no está sano, lo arranca (sin ventana) y espera a /health 200. True si queda sano. Si ya hay
     alguien en el puerto (cargando), sólo espera."""
+    c = config_pyro()
     if pyro_sano(url_pyro):
-        return True
+        modelo, quiero = pyro_modelo(url_pyro), nombre_servido(c["gguf"])
+        if not modelo or modelo == quiero or not pyro_gestionable(url_pyro):
+            return True
+        avisar((f"En el puerto {PUERTO_PYRO} hay otro modelo ({modelo}); lo cierro y arranco {quiero}." if not en
+                else f"Port {PUERTO_PYRO} serves another model ({modelo}); closing it and starting {quiero}."))
+        cerrar_todos_pyro()
     if not pyro_gestionable(url_pyro):
         return False
     if not _puerto_abierto(PUERTO_PYRO):
-        c = config_pyro()
+        if cerrar_todos_pyro():                                    # el de LM Studio (8084, Heretic)
+            avisar("Pyroclast de LM Studio cerrado (no caben dos en la gráfica)." if not en
+                   else "LM Studio's Pyroclast closed (two do not fit in the GPU).")
         falta = [c[k] for k in ("exe", "gguf") if not os.path.isfile(c[k])]
         if c.get("ple") and not os.path.isfile(c["ple"]):
             falta.append(c["ple"])
@@ -1060,7 +1103,7 @@ def preparar_local(proveedor, url_ollama, url_rdna, avisar, en=False, url_pyro="
                 if parar_rdna(url_rdna):
                     avisar(f"Strata ha descargado su modelo (la gráfica queda para {para})." if not en
                            else f"Strata unloaded its model (the GPU is left for {para}).")
-            if proveedor != "pyro" and parar_pyro(url_pyro):
+            if proveedor != "pyro" and (parar_pyro(url_pyro) | cerrar_todos_pyro()):   # también el de LM Studio
                 avisar(f"Pyroclast cerrado (la gráfica queda para {para})." if not en
                        else f"Pyroclast closed (the GPU is left for {para}).")
             if proveedor == "rdna":
