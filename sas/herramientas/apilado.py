@@ -33,6 +33,9 @@ import multicapa as _multicapa
 import tomas_estrellas as TE
 import cometas as _C
 import drizzle as _DZ
+import medidor_psf as MP
+import alineado as AL
+import frecuencias as FR
 
 _r = H._r
 EXT = (".fit", ".fits", ".fts", ".xisf")
@@ -72,6 +75,37 @@ HILOS_ALINEADO = 1          # 0 = automático (hasta 4 hilos)
 # debayer de SASpro va con un candado, de uno en uno. No son procesos: dentro de SASpro (PyInstaller) un proceso nuevo
 # arrancaría otro SASpro. 1 = como antes, todo en serie. Mismo resultado bit a bit (probado con 24 tomas de M31).
 HILOS_CALIBRADO = 3
+# Alineado fino (29-dic): tras la matriz de astroalign (semejanza con ≤ 50 estrellas) se ajusta con TODAS las estrellas
+# medidas un modelo con distorsión y se interpola con ese mapa. En LBN 788 (SQA106, con cambio de meridiano) el error
+# sistemático baja de 0,26 px de media (0,76 en esquinas) a 0,03 y la FWHM del master un 0,6 %; con campos anchos o
+# varias noches pesa más. Modelos: semejanza, afin, homografia, poli2, poli3, poli4 (alineado.py); None = como antes.
+# Por defecto poli3 (29-dic, comparado con las mismas tomas): en LBN 788 (100 × 180 s) poli3 da a²−b² 0,190 frente a
+# 0,197 con semejanza (esquina sup. der. 0,240 frente a 0,278); en IC 63 (78 × 120 s) fue al revés, 0,153 frente a
+# 0,143, con dos esquinas peores en semejanza. Ninguno gana siempre: semejanza sigue elegible con
+# apilado.ALINEADO_MODELO = "semejanza".
+ALINEADO_MODELO = "poli3"
+# Selección previa de tomas (29-dic): nota conjunta por noche, n = estrellas·(1−exc)·(FWHM_med/FWHM)·(fondo_med/fondo)
+# dividida por su mediana; fuera las que queden por debajo de 1 − K_NOTA·1,4826·MAD. En IC 63 (10-oct, 102 tomas de
+# 120 s) quita justo las 24 del crepúsculo (20:51–21:44, notas 0,54–0,63 frente a ≥ 0,80 del resto) y es estable entre
+# k 1,5 y 2,0; el criterio por métricas sueltas con k 2,5 quitaba 20, 6 de ellas buenas. Se aplica SIEMPRE, también a
+# las noches con lista de aprobados (la lista dice qué lights entran, no que sean buenos).
+K_NOTA = 2.0
+MIN_TOMAS_SELECCION = 6
+MAD_NOTA_MIN = 0.05
+# Corte fijo además del de MAD: fuera también toda toma cuya nota SIN fondo, estrellas·(1−exc)·(FWHM_med/FWHM) entre su
+# mediana, quede por debajo de dos tercios. En LBN 788 (07-dic, 100 × 180 s) la calidad cambia mucho en la noche (MAD de la
+# nota 0,35) y el corte por MAD caía en 0,31: entraban las de 01:55–02:40 con FWHM 3,8–4,9 px frente a 2,5. El fondo no
+# entra en este corte: un cielo más claro ya lo castigan los pesos 1/σ², y con él salían las 18 de la tarde (fondo ×1,5–1,9).
+NOTA_MIN = 0.67
+AVISO_FRACCION_MALAS = 0.2
+# Pesos (29-dic): 1/σ² entre FWHM^p con la FWHM de cada toma. En LBN 788, p = 1 afina un 1,1 % sin subir el ruido;
+# p = 2, 1,6 % con +1,4 % de ruido; p = 4, 2,8 % y +4,4 %. 0 = solo 1/σ².
+POTENCIA_PESOS = 1.0
+# Candidato nítido por frecuencias (frecuencias.py), sobre el primer método de rechazo con pesos: suelo de la MTF.
+# 0,1 → FWHM −2,3 %, ruido grueso −0,4 %, por píxel +1 %; 0,05 → −3,0 % y +2,8 %. None = no hacerlo.
+FRECUENCIAS_SUELO = 0.10
+# Fotositos calientes persistentes (los que el dark no marca): se buscan en una muestra de tomas calibradas.
+CALIENTES_MUESTRA = 16
 MAX_ESPERA_TOMA_S = 600
 VIGILANTE_S = 900
 
@@ -425,6 +459,38 @@ def _mapa_defectos(dark, flat_n):
     return malos, n_cal, n_fri
 
 
+def _residuo_plano(p, mosaico):
+    """Lo que sobresale cada fotosito de la mediana 3×3 de sus vecinos del mismo color."""
+    cv2 = _C._cv2()
+    r = np.empty_like(p)
+    for dy, dx in (((0, 0), (0, 1), (1, 0), (1, 1)) if mosaico else ((None, None),)):
+        sl = (slice(dy, None, 2), slice(dx, None, 2)) if mosaico else (slice(None), slice(None))
+        sub = np.ascontiguousarray(p[sl])
+        r[sl] = sub - cv2.medianBlur(sub, 3)
+    return r
+
+
+def _calientes_persistentes(planos, mosaico, k=1.5, frac=0.7):
+    """Defectos que el dark no marca: fotositos que sobresalen k sigmas de sus vecinos del mismo color en casi todas
+    las tomas (el cielo se mueve con el dithering, el defecto no) y AISLADOS: ningún vecino a 1 px hace lo mismo
+    (una estrella que no se mueve enciende también a los de al lado). planos: iterable de (h, w) calibrados."""
+    cv2 = _C._cv2()
+    cnt, n = None, 0
+    for p in planos:
+        r = _residuo_plano(np.asarray(p, np.float32), mosaico)
+        s = 1.4826 * float(np.median(np.abs(r[::4, ::4])))
+        sup = r > k * max(s, 1e-12)
+        cnt = sup.astype(np.uint8) if cnt is None else cnt + sup
+        n += 1
+    if n < 8:
+        return None, n
+    f = cnt.astype(np.float32) / n
+    alto = f >= frac
+    cruz = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]], np.uint8)
+    vecinos = cv2.dilate((f >= 0.4).astype(np.uint8), cruz)
+    return alto & (vecinos == 0), n
+
+
 def _cosmetica(p, malos, mosaico):
     if not malos.any():
         return p
@@ -479,15 +545,32 @@ def _calibrar_datos(p, dark, flat_n, malos, mosaico, patron, tiempos, candado=No
 
 # --- Métricas -----------------------------------------------------------------------------------------------------
 
-def _medir(L):
+def _medir(L, detalle=False):
+    """Estrellas detectadas, FWHM, excentricidad, fondo y ruido de una luminancia. FWHM y excentricidad con
+    medidor_psf (momentos adaptativos = ajuste gaussiano elíptico; la excentricidad es la común a todo el campo).
+    Los segundos momentos sin peso de antes crecían con la relación señal/ruido: 5,8 px en una toma y 3,9 en el master
+    de WBPP de LBN 788, que miden 2,7 y 2,6 (29-dic); quedan solo de respaldo. Con detalle añade "pos" (y, x de las
+    estrellas medidas, para el alineado fino)."""
     L = np.nan_to_num(np.asarray(L, np.float32), nan=0.0)
     pos, amp, fw, ec, s = TE._estrellas(L, max_n=8000)
     fondo = float(np.median(L[::8, ::8]))
+    out = {"estrellas": int(len(pos)), "fwhm": None, "exc": None, "fondo": fondo, "ruido": float(s)}
     if len(pos) < 10:
-        return {"estrellas": int(len(pos)), "fwhm": None, "exc": None, "fondo": fondo, "ruido": float(s)}
+        return out
+    m = None
+    try:
+        m = MP.medir_psf(L, posiciones=pos[:5000], snr_min=20.0, zonas=False, detalle=detalle)
+    except Exception:
+        m = None
+    if m and m.get("fwhm") and m.get("estrellas", 0) >= 8:
+        out.update({"fwhm": float(m["fwhm"]), "exc": float(m["exc"]), "fwhm_moffat": m.get("fwhm_moffat"),
+                    "medidas": int(m["estrellas"])})
+        if detalle:
+            out["pos"] = np.asarray(m["pos"], np.float32)
+        return out
     sel = (amp > np.percentile(amp, 30)) & (amp < np.percentile(amp, 95))
-    return {"estrellas": int(len(pos)), "fwhm": float(np.median(fw[sel])), "exc": float(np.median(ec[sel])),
-            "fondo": fondo, "ruido": float(s)}
+    out.update({"fwhm": float(np.median(fw[sel])), "exc": float(np.median(ec[sel])), "medidor": "momentos sin peso"})
+    return out
 
 
 def _ruido_grueso(L, escala=1, b=8):
@@ -556,6 +639,65 @@ def _seleccion(tomas, k, maximo):
                     t.setdefault("motivos", []).append("sin estrellas medibles")
         orden = sorted([i for i in range(len(ts)) if pts[i] > 0], key=lambda i: -pts[i])
         for i in orden[:int(maximo * len(ts))]:
+            fuera[ts[i]["ruta"]] = ts[i]
+    return fuera
+
+
+def _seleccion_nota(tomas, k=K_NOTA, maximo=0.3, avisos=None):
+    """Por noche (grupos de al menos MIN_TOMAS_SELECCION tomas): nota conjunta n = estrellas·(1−exc)·(FWHM_med/FWHM)·
+    (fondo_med/fondo), dividida por su mediana; fuera si n < 1 − k·1,4826·MAD(n), o si la misma nota sin el término del
+    fondo (también entre su mediana) queda por debajo de NOTA_MIN. Sin FWHM o excentricidad la toma sale
+    (sin estrellas medibles). Si algún fondo es ≤ 0 (cielo restado), el término del fondo no entra. Como mucho 'maximo'
+    de la noche, las peores primero (y aviso si se llega al tope). Deja en cada toma "nota" y, en las que salen, "motivos"."""
+    fuera = {}
+    por = defaultdict(list)
+    for t in tomas:
+        por[t["noche"]].append(t)
+    for n, ts in por.items():
+        if len(ts) < MIN_TOMAS_SELECCION:
+            continue
+        val = lambda c: np.array([t["m"].get(c) if t["m"].get(c) is not None else np.nan for t in ts], float)
+        e, x, f, g = val("estrellas"), val("exc"), val("fwhm"), val("fondo")
+        ok = np.isfinite(x) & np.isfinite(f) & (f > 0)
+        if ok.sum() < MIN_TOMAS_SELECCION:
+            continue
+        e = np.where(np.isfinite(e) & (e > 0), e, np.nanmedian(e[ok]) if np.isfinite(e[ok]).any() else 1.0)
+        nota = e * (1 - x) * (np.median(f[ok]) / np.where(ok, f, np.nan))
+        sin_fondo = nota / np.nanmedian(nota[ok])
+        con_fondo = bool(np.isfinite(g[ok]).all() and (g[ok] > 0).all())
+        if con_fondo:
+            nota = nota * (np.median(g[ok]) / np.where(ok, g, np.nan))
+        nota = nota / np.nanmedian(nota[ok])
+        # suelo del MAD: con una noche sana (MAD de unos pocos %) el corte no se come la cola normal; hace falta
+        # al menos un 10 % menos de nota (IC 63: MAD 0,147, el suelo no actúa)
+        mad = max(1.4826 * float(np.nanmedian(np.abs(nota[ok] - 1.0))), MAD_NOTA_MIN)
+        umbral = 1.0 - k * mad
+        malos = []
+        for i, t in enumerate(ts):
+            t["nota"] = None if not ok[i] else round(float(nota[i]), 4)
+            t["nota_sin_fondo"] = None if not ok[i] else round(float(sin_fondo[i]), 4)
+            if not ok[i]:
+                malos.append((-1.0, i))
+                t.setdefault("motivos", []).append("sin estrellas medibles")
+                continue
+            datos = f"exc {x[i]:.3f}, FWHM {f[i]:.2f}" + (f", fondo ×{g[i] / np.median(g[ok]):.2f}" if con_fondo else "")
+            cae = []
+            if sin_fondo[i] < NOTA_MIN:
+                cae.append(f"nota sin fondo {sin_fondo[i]:.3f} < {NOTA_MIN:.2f}")
+            if nota[i] < umbral:
+                cae.append(f"nota {nota[i]:.3f} < {umbral:.3f} (corte por MAD)")
+            if cae:
+                malos.append((float(min(sin_fondo[i], nota[i])), i))
+                t.setdefault("motivos", []).append("; ".join(cae) + f" ({datos})")
+        malos.sort()
+        tope = int(maximo * len(ts))
+        if len(malos) > AVISO_FRACCION_MALAS * len(ts) and avisos is not None:
+            avisos.append(f"Selección, noche {n}: {len(malos)} de {len(ts)} tomas fuera por la nota (cortes {NOTA_MIN:.2f} sin fondo y {umbral:.3f} por MAD); con tantas "
+                          "tomas malas la mediana de la noche puede ser ya mala y la nota engañar: revisar a ojo.")
+        if len(malos) > tope and avisos is not None:
+            avisos.append(f"Selección, noche {n}: {len(malos)} tomas fuera por la nota, pero el tope es "
+                          f"{tope} ({int(100 * maximo)} %): quito solo las {tope} peores.")
+        for _, i in malos[:tope]:
             fuera[ts[i]["ruta"]] = ts[i]
     return fuera
 
@@ -678,7 +820,19 @@ else:
     _reducir_nb = None
 
 
-def _reducir_variantes(cubo, variantes, wts):
+def _reducir_variantes(cubo, variantes, wts, wts_nit=None):   # wts_nit: ya sin uso (el candidato nítido es frecuencias.py)
+    """Como _reducir_base, más las variantes (cod, "nitidez"): otra pasada con los pesos por nitidez."""
+    base = [v for v in variantes if v[1] != "nitidez"]
+    res, motor = _reducir_base(cubo, base, wts)
+    nit = [(cod, True) for cod, modo in variantes if modo == "nitidez"]
+    if nit and wts_nit is not None:
+        r2, _ = _reducir_base(cubo, nit, wts_nit)
+        for cod, _ in nit:
+            res[(cod, "nitidez")] = r2[(cod, True)]
+    return res, motor
+
+
+def _reducir_base(cubo, variantes, wts):
     """{(cod, con_pesos): (salida, rechazo)} de la franja: numba si está y los métodos son uno winsorized y/o uno
     MAD; si no, _reducir por variante."""
     tipos = {METODOS[cod][0]: cod for cod, _ in variantes}
@@ -731,7 +885,8 @@ def _recomendar(candidatos):
     eleg = [x for x in candidatos if (x.get("escala") or 1) == 1
             or ((x["fwhm_px"] or 99) <= 0.95 * f1 and max(x.get("huecos_pct") or [0]) <= 0.5)]
     # drizzle frente a normal: ruido a escala gruesa (por píxel el núcleo del drizzle parece más limpio sin serlo)
-    clave = "ruido_grueso" if any(x.get("escala") for x in candidatos) else "ruido_cielo"
+    # y candidato por frecuencias frente al normal: por píxel se castiga la nitidez (más fino = más «ruido»)
+    clave = "ruido_grueso"
     fmin = min(x["fwhm_px"] or 99 for x in eleg)
     hmin = min(x["calientes_por_mp"] for x in eleg)
     ok = [x for x in eleg if (x["fwhm_px"] or 99) <= 1.03 * fmin and x["calientes_por_mp"] <= max(1.5 * hmin, hmin + 2)]
@@ -885,7 +1040,8 @@ def _escala_fotometrica(tomas, Lr, c, n_max=300, r_ap=8, r_in=12, r_out=16):
 
 
 def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referencia=None, planSolo=False,
-                     metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=2.5, max_descartes=0.3,
+                     metodos=("w33", "mad33"), pesos=True, seleccion=True, k_seleccion=None, max_descartes=0.3,
+                     criterio_seleccion="nota",
                      max_tomas=None, nombre=None, biblioteca_darks=None, abrir=True, drizzle="auto",
                      exposicion=None, lienzo="referencia"):
     """L3–L4 sin Stacking Suite: un grupo de lights (el de 'filtro') calibrado, medido, seleccionado, alineado y
@@ -982,6 +1138,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     tomas = []
     calibracion = []
     t_cal = defaultdict(float)          # segundos por paso (sumados entre hilos), para ver dónde se va el tiempo
+    _C.DEBAYER_USADO.clear()            # recuento de esta pasada: qué debayer se usó en cada toma
     import threading
     from concurrent.futures import ThreadPoolExecutor, TimeoutError as _Agotado
     hilos_cal = max(1, int(HILOS_CALIBRADO or 1))
@@ -1011,16 +1168,42 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
         flat_n = f / max(float(np.median(f[:, ::3, ::3])), 1e-9)
         flat_n = np.maximum(flat_n, 0.05).astype(np.float32)
         malos, n_cal, n_fri = _mapa_defectos(dark, flat_n)
-        calibracion.append({"noche": n["noche"], "flat": Path(ruta_flat).name, "calientes_del_dark": n_cal,
-                            "frios_del_flat": n_fri, "lights": len(n["lights"])})
         ls = n["lights"]
         if max_tomas:
             ls = ls[::max(1, len(ls) // max(1, int(max_tomas)))][:int(max_tomas)]
+        n_per = None
+        if CALIENTES_MUESTRA and len(ls) >= 8:
+            t1 = time.time()
+            try:
+                def _muestra():
+                    for q in np.unique(np.linspace(0, len(ls) - 1, min(len(ls), int(CALIENTES_MUESTRA))).round().astype(int)):
+                        p = _leer(ctx, ls[int(q)]["ruta"])[0]
+                        if dark is not None:
+                            p = p - dark
+                        yield (p / flat_n)[0]
+                        _ev()
+                per, n_mu = _calientes_persistentes(_muestra(), mosaico)
+                if per is not None:
+                    per &= ~malos
+                    n_per = int(per.sum())
+                    if n_per > 0.001 * per.size:
+                        avisos.append(f"{n['noche']}: {n_per} fotositos calientes persistentes son demasiados "
+                                      "(¿sin dithering?); no se corrigen")
+                        n_per = None
+                    else:
+                        malos = malos | per
+                        pasos.append(f"{n['noche']}: {n_per} fotositos calientes persistentes que el dark no marcaba "
+                                     f"(sobresalen en ≥ 70 % de {n_mu} tomas y están aislados), corregidos antes del "
+                                     f"debayer ({_r(time.time() - t1, 0)} s)")
+            except Exception as e:
+                avisos.append(f"búsqueda de calientes persistentes: {str(e)[:120]}")
+        calibracion.append({"noche": n["noche"], "flat": Path(ruta_flat).name, "calientes_del_dark": n_cal,
+                            "frios_del_flat": n_fri, "calientes_persistentes": n_per, "lights": len(n["lights"])})
         def _trabajo(p, li, dst, dst_plano, flat_n, malos):     # flat y defectos de esta noche, como argumentos
             cal, crudo, plano = _calibrar_datos(p, dark, flat_n, malos, mosaico, patron, t_cal, candado)
             del p
             t1 = time.time()
-            m = _medir(_C._lum(cal))
+            m = _medir(_C._lum(cal), detalle=bool(ALINEADO_MODELO))
             t_cal["medir"] += time.time() - t1
             t1 = time.time()
             np.save(dst, cal)
@@ -1036,7 +1219,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
                 avisos.append(f"{Path(li['ruta']).name}: no se pudo calibrar ({str(e)[:100]})")
                 return
             t_ = {"ruta": li["ruta"], "noche": n["noche"], "cab": li["cab"], "meta": meta, "m": m,
-                  "crudo_adu": crudo * 65535, "npy": dst}
+                  "crudo_adu": crudo * 65535, "npy": dst, "est": m.pop("pos", None)}
             if dst_plano is not None:
                 t_["plano"] = dst_plano
             tomas.append(t_)
@@ -1066,17 +1249,34 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     pasos.append(f"Calibradas y medidas {len(tomas)} tomas en {hilos_cal} hilo{'s' if hilos_cal > 1 else ''} "
                  f"({_r((time.time() - t0) / 60, 1)} min; por paso: "
                  + ", ".join(f"{k} {_r(v / 60, 1)} min" for k, v in t_cal.items()) + ")")
+    if mosaico:
+        usado = dict(_C.DEBAYER_USADO)
+        pasos.append("Debayer: " + "; ".join(f"{k} en {v} tomas" for k, v in usado.items()))
+        if any(k.startswith("bilineal") for k in usado):
+            avisos.append("Debayer BILINEAL de respaldo en alguna toma (el de SASpro falló): las estrellas salen un "
+                          "25 % más gordas. " + "; ".join(k for k in usado if k.startswith("bilineal")))
+    resp = sum(1 for t in tomas if t["m"].get("medidor"))
+    if resp:
+        avisos.append(f"FWHM de {resp} tomas medida con el método de respaldo (momentos sin peso, exagera).")
 
     # --- 2. selección ------------------------------------------------------------------------------------------
     fuera = {}
+    if k_seleccion is None:
+        k_seleccion = K_NOTA if criterio_seleccion == "nota" else 2.5
     if seleccion:
-        cand = [t for t in tomas if not (aprobados and t["noche"] in cuenta["noches_con_lista"])]
-        fuera = _seleccion(cand, k_seleccion, max_descartes)
+        # siempre, también en las noches con lista de aprobados (antes se saltaban: IC 63 entró con sus 24 tomas del
+        # crepúsculo y la excentricidad del master subió de ~0,42 a 0,48)
+        if criterio_seleccion == "nota":
+            fuera = _seleccion_nota(tomas, k_seleccion, max_descartes, avisos)
+        else:
+            fuera = _seleccion(tomas, k_seleccion, max_descartes)
         if cuenta["noches_con_lista"]:
-            pasos.append(f"Noches {', '.join(cuenta['noches_con_lista'])}: solo los lights de la lista de aprobados, "
-                         "sin otra selección")
-    descartes = [{"toma": Path(t["ruta"]).name, "noche": t["noche"], "motivos": t.get("motivos", [])}
-                 for t in fuera.values()]
+            pasos.append(f"Noches {', '.join(cuenta['noches_con_lista'])}: lights de la lista de aprobados, con la "
+                         "selección por calidad aplicada igual")
+    else:
+        avisos.append("Selección de tomas desactivada (seleccion=False): entran todas.")
+    descartes = [{"toma": Path(t["ruta"]).name, "noche": t["noche"], "nota": t.get("nota"),
+                  "motivos": t.get("motivos", [])} for t in fuera.values()]
     for t in tomas:
         if t["ruta"] in fuera:
             for clave_f in ("npy", "plano"):
@@ -1085,8 +1285,9 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
                 except (OSError, KeyError):
                     pass
     tomas = [t for t in tomas if t["ruta"] not in fuera]
-    pasos.append(f"Selección (k = {k_seleccion} MAD por noche, máx. {int(100 * max_descartes)} %): "
-                 f"{len(descartes)} fuera, {len(tomas)} dentro")
+    pasos.append(f"Selección ({'nota conjunta' if criterio_seleccion == 'nota' else 'métricas sueltas'}, k = {k_seleccion} "
+                 f"MAD por noche, máx. {int(100 * max_descartes)} %): {len(descartes)} fuera, {len(tomas)} dentro"
+                 + (": " + "; ".join(f"{d['toma'][:19]} ({', '.join(d['motivos'])})" for d in descartes) if descartes else ""))
     if len(tomas) < 3:
         raise RuntimeError(f"Quedan {len(tomas)} tomas tras la selección.")
 
@@ -1105,6 +1306,15 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
         iref = int(np.argmax([nota(t) for t in tomas]))
         Lr = _C._lum(np.load(tomas[iref]["npy"], mmap_mode="r"))
         ref_txt = Path(tomas[iref]["ruta"]).name
+    # estrellas de la referencia para el alineado fino (las de las tomas se midieron al calibrar)
+    pos_ref = None
+    if ALINEADO_MODELO and lienzo == "referencia":
+        try:
+            pos_ref = tomas[iref].get("est") if iref is not None else _medir(Lr, detalle=True).get("pos")
+        except Exception:
+            pos_ref = None
+        if pos_ref is None or len(pos_ref) < 40:
+            pos_ref = None
     h, w = Lr.shape
     c = 3 if mosaico else 1
     fallos = []
@@ -1161,6 +1371,24 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
             Mx = np.asarray(T.params, np.float64)[:2]
             emp = int(len(s_))
         a = np.empty((c, h, w), np.float32)
+        fino = None
+        if pos_ref is not None and t.get("est") is not None and "M_lienzo" not in t:
+            # de la matriz de astroalign al modelo con distorsión ajustado con todas las estrellas (alineado.py)
+            try:
+                _, inv, fino = AL.refinar(t["est"], pos_ref, Mx, (h, w), ALINEADO_MODELO)
+                if fino["pares"] < 40 or fino["residuo_px"] > 1.0:      # pocas estrellas o mal ajuste: la matriz
+                    raise RuntimeError(f"{fino['pares']} estrellas, residuo {fino['residuo_px']} px")
+                mapx, mapy = AL.mapa_inverso(inv, (h, w))
+            except Exception as e:
+                fino = None
+                t["fino_fallo"] = str(e)[:80]
+        if fino is not None:
+            for k in range(c):
+                a[k] = cv2.remap(np.asarray(src[k], np.float32), mapx, mapy, cv2.INTER_LANCZOS4,
+                                 borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
+            del mapx, mapy
+            t["fino"] = {"modelo": fino["modelo"], "pares": fino["pares"], "residuo_px": fino["residuo_px"]}
+            return a, np.asarray(fino["M_afin"], np.float64), emp     # la matriz (drizzle, informes): la mejor afín
         for k in range(c):
             a[k] = cv2.warpAffine(np.asarray(src[k], np.float32), Mx, (w, h), flags=cv2.INTER_LANCZOS4,
                                   borderMode=cv2.BORDER_CONSTANT, borderValue=float("nan"))
@@ -1229,6 +1457,16 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     n = len(tomas)
     pasos.append(f"Alineadas {n} de {n_tot} con astroalign de SASpro contra {ref_txt} ({hilos} hilos, "
                  f"{_r((time.time() - t_al) / 60, 1)} min)")
+    finos = [t["fino"] for t in tomas if t.get("fino")]
+    if finos:
+        mods = sorted({f_["modelo"] for f_ in finos})
+        pasos.append(f"Alineado fino con todas las estrellas ({', '.join(mods)}) en {len(finos)} tomas: mediana de "
+                     f"{int(np.median([f_['pares'] for f_ in finos]))} estrellas por toma, residuo mediano "
+                     f"{_r(float(np.median([f_['residuo_px'] for f_ in finos])), 3)} px por estrella")
+    sin_fino = [t for t in tomas if t.get("fino_fallo")]
+    if sin_fino:
+        pasos.append(f"Alineado fino no hecho en {len(sin_fino)} tomas (se quedan con la matriz de astroalign): "
+                     + "; ".join(f"{Path(t['ruta']).name}: {t['fino_fallo']}" for t in sin_fino[:3]))
     if fallos:
         avisos.append(f"No se alinearon {len(fallos)}: " + "; ".join(fallos[:10]))
     if n < 3:
@@ -1265,6 +1503,19 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     pmax = max(t["peso"] for t in tomas)
     for t in tomas:
         t["peso"] /= pmax
+    # pesos: 1/σ² entre FWHM^p (solo si todas las tomas tienen FWHM del medidor nuevo); el 1/σ² puro se guarda
+    con_fwhm = bool(all(t["m"].get("fwhm") and not t["m"].get("medidor") for t in tomas))
+    for t in tomas:
+        t["peso_ruido"] = t["peso"]
+    if con_fwhm and POTENCIA_PESOS:
+        fmed = float(np.median([t["m"]["fwhm"] for t in tomas]))
+        for t in tomas:
+            t["peso"] = t["peso_ruido"] * (fmed / t["m"]["fwhm"]) ** POTENCIA_PESOS
+        pmax = max(t["peso"] for t in tomas)
+        for t in tomas:
+            t["peso"] /= pmax
+    txt_pesos = f" con pesos 1/σ²/FWHM{'' if POTENCIA_PESOS == 1 else f'^{POTENCIA_PESOS:g}'}" if con_fwhm and POTENCIA_PESOS else " con pesos 1/σ²"
+    con_frec = bool(pesos and FRECUENCIAS_SUELO is not None and con_fwhm and n >= 8)
 
     # --- 5. integración por franjas -------------------------------------------------------------------------------
     variantes = []
@@ -1293,9 +1544,39 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
             res[v_][:, y0:y1] = out
             rech[v_].append(rr)
         _ev()
-    del mm, cubo
+    del cubo
     pasos.append(f"Integración por franjas de {filas} filas ({motor_int}): {len(variantes)} candidatos, "
                  f"{_r((time.time() - t_int) / 60, 1)} min")
+    if con_frec:
+        # candidato nítido: el mismo apilado con pesos, corregido frecuencia a frecuencia con la PSF de cada toma
+        t_fr = time.time()
+        try:
+            vb = (metodos[0], True)
+            mb = MP.medir_psf(_C._lum(np.nan_to_num(res[vb], nan=0.0)), snr_min=30.0, zonas=False, detalle=True)
+            if not mb.get("fwhm") or mb["estrellas"] < 30:
+                raise RuntimeError("menos de 30 estrellas medibles en el apilado")
+            pp = mb["pos"][np.argsort(-mb["snr"])[:1500]]
+
+            def _toma_norm(i):
+                b = np.array(mm[i], np.float32)
+                for k_, (s_, m0, m1) in enumerate(tomas[i]["norm"]):
+                    b[k_] = (b[k_] - m0) * s_ + m1
+                return b
+
+            out_f, inf_f = FR.combinar(_toma_norm, n, res[vb], [t["peso_ruido"] for t in tomas],
+                                       lambda Lx: MP.medir_psf(Lx, posiciones=pp, snr_min=20.0, zonas=False),
+                                       suelo=FRECUENCIAS_SUELO, hilos=max(2, (os.cpu_count() or 4) // 2), latido=_ev)
+            vf = (metodos[0], "frecuencias")
+            variantes.append(vf)
+            res[vf] = out_f
+            rech[vf] = rech[vb]
+            pasos.append(f"Candidato por frecuencias (PSF de cada toma alineada: FWHM {inf_f['fwhm_min']}–"
+                         f"{inf_f['fwhm_max']} px, mediana {inf_f['fwhm_mediana']}; suelo {FRECUENCIAS_SUELO:g}; "
+                         f"recortado {inf_f['recortado_pct']} % de píxeles; {inf_f['sin_psf']} tomas sin PSF propia): "
+                         f"{_r((time.time() - t_fr) / 60, 1)} min")
+        except Exception as e:
+            avisos.append(f"candidato por frecuencias no hecho: {str(e)[:200]}")
+    del mm
 
     # --- 6. medidas, recomendación y salida ------------------------------------------------------------------------
     sin_datos = ~np.isfinite(res[variantes[0]][0])
@@ -1309,7 +1590,9 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
         m = _medir(L)
         calientes = _calientes_mp(L, m["ruido"])
         neg = float((L[~sin_datos] < 0).mean()) if (~sin_datos).any() else 0.0
-        candidatos.append({"metodo": METODOS[v[0]][3] + (" con pesos 1/σ²" if v[1] else ""), "clave": v,
+        candidatos.append({"metodo": METODOS[v[0]][3] + (f"{txt_pesos} y combinación por frecuencias (suelo {FRECUENCIAS_SUELO:g})"
+                                                        if v[1] == "frecuencias" else txt_pesos if v[1] else ""),
+                           "clave": v,
                            "ruido_cielo": m["ruido"], "ruido_grueso": _ruido_grueso(L), "fwhm_px": m["fwhm"],
                            "estrellas": m["estrellas"],
                            "calientes_por_mp": _r(calientes, 2), "rechazo_pct": _r(100 * float(np.mean(rech[v])), 2),
@@ -1351,7 +1634,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
             extra["PEDESTAL"] = _r(ped * 65535, 1)
             x["pedestal_adu"] = extra["PEDESTAL"]
         cab = _cabecera_salida(cab0, g, usadas, extra)
-        suf = f"{x['clave'][0]}{'_pesos' if x['clave'][1] else ''}"
+        suf = f"{x['clave'][0]}{'_frecuencias' if x['clave'][1] == 'frecuencias' else '_pesos' if x['clave'][1] else ''}"
         if x is elegido:
             ruta = salida / f"{etiqueta}_{len(usadas)}x{g['exp']:g}s{'' if esc == 1 else f'_drizzle{esc:g}x'}.fits"
         else:
@@ -1384,7 +1667,9 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
     tabla_tomas = [{"toma": Path(t["ruta"]).name, "noche": t["noche"], "estrellas": t["m"]["estrellas"],
                     "fwhm": _r(t["m"]["fwhm"], 2) if t["m"]["fwhm"] else None,
                     "exc": _r(t["m"]["exc"], 3) if t["m"]["exc"] else None, "peso": _r(t["peso"], 3),
-                    "emparejadas": t.get("emparejadas"), "giro": t.get("giro_grados")} for t in usadas]
+                    "fondo": t["m"].get("fondo"), "nota": t.get("nota"),
+                    "emparejadas": t.get("emparejadas"), "giro": t.get("giro_grados"),
+                    "alineado_fino": t.get("fino")} for t in usadas]
     por_noche = defaultdict(int)
     for t in usadas:
         por_noche[t["noche"]] += 1

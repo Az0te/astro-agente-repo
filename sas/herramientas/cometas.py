@@ -120,17 +120,45 @@ def _debayer_propio(m, patron):
     return out
 
 
-def _debayer(m, patron):
+DEBAYER_METODO = "rcd"      # método del debayer de SASpro: rcd, ahd, vng, edge o bilinear
+DEBAYER_USADO = {}          # etiqueta → nº de tomas desde el último clear(): quien llama lo dice (y avisa si es bilineal)
+
+
+def _debayer(m, patron, metodo=None):
+    """Mosaico (h, w) → (RGB (3, h, w), etiqueta). Debayer de SASpro con el método pedido; RCD por defecto: en LBN 788
+    (29-dic, 43 tomas de 180 s, estrellas de 2,1 px) el master sale con FWHM 2,46 px con RCD, 2,45 con AHD, 2,53 con
+    VNG, 3,05 con edge y 3,25 con el bilineal, y RCD da además un 3 % menos de ruido que VNG.
+    SASpro actual exige el patrón por nombre (debayer_array(mono, *, pattern, ...)): con la llamada posicional antigua
+    saltaba un TypeError, se callaba y TODO salía con el bilineal de respaldo sin avisar (masters de 3,3 px donde WBPP
+    daba 2,6). Ahora se prueban las firmas de más nueva a más vieja; si ninguna vale se sigue con el bilineal, pero
+    la etiqueta lo dice y queda contado en DEBAYER_USADO para que el apilado avise."""
+    met = (metodo or DEBAYER_METODO or "rcd").lower()
+    a = np.ascontiguousarray(m, dtype=np.float32)
+    err = None
     try:
         from setiastro.saspro.debayer import debayer_array
-        rgb = np.asarray(debayer_array(np.ascontiguousarray(m, dtype=np.float32), patron), dtype=np.float32)
-        if rgb.ndim == 3 and rgb.shape[-1] == 3:
-            return np.moveaxis(rgb, -1, 0).copy(), "SASpro debayer_array"
-        if rgb.ndim == 3 and rgb.shape[0] == 3:
-            return rgb, "SASpro debayer_array"
-    except Exception:
-        pass
-    return _debayer_propio(np.asarray(m, np.float32), patron), "bilineal propio"
+        intentos = ((lambda: debayer_array(a, pattern=patron, method=met), f"SASpro {met.upper()}"),
+                    (lambda: debayer_array(a, pattern=patron), "SASpro (método por defecto)"),
+                    (lambda: debayer_array(a, patron), "SASpro (método por defecto)"))
+        for f, etq in intentos:
+            try:
+                rgb = f()
+            except TypeError as e:               # otra firma en esta versión de SASpro: la siguiente
+                err = e
+                continue
+            rgb = np.asarray(rgb, dtype=np.float32)
+            if rgb.ndim == 3 and rgb.shape[-1] == 3:
+                rgb = np.moveaxis(rgb, -1, 0).copy()
+            if rgb.ndim == 3 and rgb.shape[0] == 3:
+                DEBAYER_USADO[etq] = DEBAYER_USADO.get(etq, 0) + 1
+                return rgb, etq
+            err = ValueError(f"salida con forma {rgb.shape}")
+            break
+    except Exception as e:
+        err = e
+    etq = f"bilineal propio (falló el debayer de SASpro: {type(err).__name__}: {str(err)[:80]})"
+    DEBAYER_USADO[etq] = DEBAYER_USADO.get(etq, 0) + 1
+    return _debayer_propio(np.asarray(m, np.float32), patron), etq
 
 
 def _leer_master(ctx, ruta):
