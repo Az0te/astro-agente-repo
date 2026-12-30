@@ -81,6 +81,34 @@ f = A._seleccion_nota(ts, A.K_NOTA, 0.3, [])
 if set(f) != {"2026-10-10/t005.fits", "2026-10-10/t006.fits"} or "sin estrellas" not in ts[5]["motivos"][0]:
     fallos.append(f"medidas ausentes: {sorted(f)}")
 
+# 5b. entre noches: una noche floja entera (FWHM ×1,7) sale aunque contra sí misma sea normal; dos noches buenas, intactas;
+# (la de menos estrellas pero igual de fina se queda); una noche de 3 tomas malas también se juzga; el tope es del grupo entero
+rng = np.random.default_rng(11)
+floja = noche(10, nombre="2026-10-12")
+for t in floja:
+    t["m"]["fwhm"] *= 1.7
+corta = noche(3, nombre="2026-10-13")
+for t in corta:
+    t["m"].update(estrellas=2000, fwhm=4.0)
+f = A._seleccion_nota(noche(30, nombre="2026-10-10") + noche(30, nombre="2026-10-11") + floja + corta, A.K_NOTA, 0.3, [])
+de = lambda n: sum(r.startswith(n) for r in f)
+if de("2026-10-12") != 10 or de("2026-10-13") != 3 or de("2026-10-10") + de("2026-10-11") > 4:
+    fallos.append(f"entre noches: {sorted(f)}")
+if not any("todas las noches" in m for t in floja for m in t.get("motivos", [])):
+    fallos.append("entre noches: falta el motivo")
+rng = np.random.default_rng(12)
+pocas = noche(20, nombre="2026-10-12")
+for t in pocas:
+    t["m"]["estrellas"] = 3000
+f = A._seleccion_nota(noche(30) + pocas, A.K_NOTA, 0.3, [])
+if sum("entre" in m or "todas las noches" in m for t in pocas for m in t.get("motivos", [])):
+    fallos.append("entre noches: quita una noche fina solo por tener menos estrellas")
+rng = np.random.default_rng(13)
+f = A._seleccion_nota([dict(t, m=dict(t["m"], fwhm=t["m"]["fwhm"] * 1.9)) for t in noche(28, nombre="2026-10-12")] + noche(30),
+                      A.K_NOTA, 0.3, av := [])
+if len(f) > 29:
+    fallos.append(f"entre noches, tope: {len(f)} fuera de 58, avisos {av}")
+
 # 6. grupo pequeño (< MIN_TOMAS_SELECCION) y MAD cero
 if A._seleccion_nota(noche(A.MIN_TOMAS_SELECCION - 1, malas=(0,)), A.K_NOTA, 0.3, []):
     fallos.append("grupo pequeño: no debía seleccionar")

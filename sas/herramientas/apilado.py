@@ -97,6 +97,10 @@ MAD_NOTA_MIN = 0.05
 # nota 0,35) y el corte por MAD caía en 0,31: entraban las de 01:55–02:40 con FWHM 3,8–4,9 px frente a 2,5. El fondo no
 # entra en este corte: un cielo más claro ya lo castigan los pesos 1/σ², y con él salían las 18 de la tarde (fondo ×1,5–1,9).
 NOTA_MIN = 0.67
+# segunda vuelta, entre noches (30-dic; medidas de 4018 lights de SQA106: IC 63 11-oct a 5,1 px frente a 2,2, M31 7-sep a
+# 3,1 frente a 2,1): FWHM frente a la mediana del grupo y tope del total quitado
+FWHM_ENTRE_NOCHES = 1.3
+MAX_ENTRE_NOCHES = 0.5
 AVISO_FRACCION_MALAS = 0.2
 # Pesos (29-dic): 1/σ² entre FWHM^p con la FWHM de cada toma. En LBN 788, p = 1 afina un 1,1 % sin subir el ruido;
 # p = 2, 1,6 % con +1,4 % de ruido; p = 4, 2,8 % y +4,4 %. 0 = solo 1/σ².
@@ -699,7 +703,43 @@ def _seleccion_nota(tomas, k=K_NOTA, maximo=0.3, avisos=None):
                           f"{tope} ({int(100 * maximo)} %): quito solo las {tope} peores.")
         for _, i in malos[:tope]:
             fuera[ts[i]["ruta"]] = ts[i]
+    if len(por) > 1:
+        _seleccion_entre_noches(tomas, fuera, avisos)
     return fuera
+
+
+def _seleccion_entre_noches(tomas, fuera, avisos=None):
+    """Segunda vuelta de _seleccion_nota: cada toma que queda frente a TODAS las noches del grupo (mismo filtro y
+    exposición). Fuera si su FWHM pasa de FWHM_ENTRE_NOCHES × la mediana Y su nota sin fondo no llega a NOTA_MIN. Caza la
+    noche desenfocada entera, que contra sí misma sale normal, y las noches de menos de MIN_TOMAS_SELECCION tomas. Las
+    estrellas solas no bastan: entre noches cambian con la altura y la luna aunque la toma sea fina. Tope: entre las dos
+    vueltas, MAX_ENTRE_NOCHES del grupo, las peores primero."""
+    val = lambda c: np.array([t["m"].get(c) if t["m"].get(c) is not None else np.nan for t in tomas], float)
+    e, x, f = val("estrellas"), val("exc"), val("fwhm")
+    ok = np.isfinite(e) & (e > 0) & np.isfinite(x) & np.isfinite(f) & (f > 0)
+    ok &= np.array([t["ruta"] not in fuera for t in tomas])
+    if ok.sum() < MIN_TOMAS_SELECCION:
+        return
+    nota = np.where(ok, e * (1 - x) / np.where(ok, f, 1.0), np.nan)
+    nota = nota / np.nanmedian(nota)
+    fr = np.where(ok, f, np.nan) / np.median(f[ok])
+    malos = sorted((float(nota[i]), i) for i in np.nonzero(ok)[0] if nota[i] < NOTA_MIN and fr[i] > FWHM_ENTRE_NOCHES)
+    for i in np.nonzero(ok)[0]:
+        tomas[i]["nota_grupo"] = round(float(nota[i]), 4)
+    libres = max(0, int(MAX_ENTRE_NOCHES * len(tomas)) - len(fuera))
+    if len(malos) > libres and avisos is not None:
+        avisos.append(f"Selección entre noches: {len(malos)} tomas flojas frente al resto, pero el tope deja quitar "
+                      f"{libres}: salen solo las peores.")
+    por = defaultdict(int)
+    for v, i in malos[:libres]:
+        t = tomas[i]
+        t.setdefault("motivos", []).append(f"floja frente a todas las noches: FWHM {f[i]:.2f} (×{fr[i]:.2f} la mediana), "
+                                           f"nota {v:.3f} < {NOTA_MIN:.2f}")
+        fuera[t["ruta"]] = t
+        por[t["noche"]] += 1
+    if por and avisos is not None:
+        avisos.append("Selección entre noches: fuera " + ", ".join(f"{k} de la noche {n}" for n, k in sorted(por.items()))
+                      + " por FWHM alta frente al resto de noches.")
 
 
 # --- Integración ------------------------------------------------------------------------------------------------
@@ -1286,7 +1326,7 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
                     pass
     tomas = [t for t in tomas if t["ruta"] not in fuera]
     pasos.append(f"Selección ({'nota conjunta' if criterio_seleccion == 'nota' else 'métricas sueltas'}, k = {k_seleccion} "
-                 f"MAD por noche, máx. {int(100 * max_descartes)} %): {len(descartes)} fuera, {len(tomas)} dentro"
+                 f"MAD por noche y FWHM ×{FWHM_ENTRE_NOCHES:g} entre noches, máx. por noche {int(100 * max_descartes)} %): {len(descartes)} fuera, {len(tomas)} dentro"
                  + (": " + "; ".join(f"{d['toma'][:19]} ({', '.join(d['motivos'])})" for d in descartes) if descartes else ""))
     if len(tomas) < 3:
         raise RuntimeError(f"Quedan {len(tomas)} tomas tras la selección.")

@@ -2,6 +2,10 @@
 
 ## Sin publicar
 
+- **Selección de tomas también entre noches** (30 dic 2026, Rafael: «puedes mejorar el nuestro»; `sas/herramientas/apilado.py`, `sas/pruebas/seleccion_tomas.py`, `lineal/04-preprocesado.md`, anexo K):
+  - `_seleccion_entre_noches`: tras la vuelta por noche, cada toma que queda se compara con todas las noches de su grupo; fuera si la FWHM pasa de 1,3 veces la mediana y la nota sin fondo no llega a 0,67; tope del 50 % del grupo entre las dos vueltas; aviso con las tomas quitadas por noche. Una noche borrosa entera antes pasaba, porque cada toma solo se comparaba con las de su noche. Idea de las reglas de Blink de SASpro.
+  - Comprobado con las medidas de los 4018 lights de SQA106: las mismas 627 de antes y 194 más (M31 60 s del 7-sep, 66; IC 63 del 11-oct, 43, a 5,1 px frente a 2,2; IC 63 del 8-oct, 19; IC 417 Hα del 28-dic, 18). Las estrellas solas no sirven entre noches: quitaban noches finas con menos estrellas.
+
 - **Apilado propio v3 válido y selección previa siempre** (29–30 dic 2026, Rafael: «subimos método v3 como válido y siempre usar un selector de frames antes»; `sas/herramientas/apilado.py`, `alineado.py`, `frecuencias.py`, `medidor_psf.py` nuevos, `cometas.py`, `sas/pruebas/seleccion_tomas.py` y `seleccion_tomas_datos.json` nuevos, `lineal/04-preprocesado.md`, anexo K):
   - v3: debayer RCD de SASpro (antes caía al bilineal sin avisar), calientes persistentes, alineado fino con todas las estrellas (`alineado.py`, poli3 por defecto; semejanza elegible), normalización por fotometría, pesos 1/σ²/FWHM y combinación por frecuencias (`frecuencias.py`), FWHM y excentricidad con momentos adaptativos (`medidor_psf.py`).
   - Selección por nota conjunta por noche (`_seleccion_nota`): fuera si la nota con fondo cae bajo 1 − 2·1,4826·MAD o la nota sin fondo bajo 0,67 de la mediana; tope 30 %; avisos con el tope y con más de un 20 % fuera. Se aplica también a las noches con lista de aprobados (antes se saltaban); `seleccion=False` la apaga; `criterio_seleccion='metricas'` da la antigua. El registro dice por qué cae cada toma; la tabla de tomas lleva fondo y nota.
