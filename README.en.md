@@ -12,6 +12,7 @@ It includes these parts:
 
 - **[SirilAstroPilot](siril/README.md)** (`siril/`): the assistant for **Siril**, with a chat inside the program and an MCP server. See [SirilAstroPilot](#sirilastropilot).
 - **[SetiAstroPilot](sas/README.md)** (`sas/`): the assistant for **Seti Astro Suite Pro (SASpro)**, with a chat inside the program and an MCP server. See [SetiAstroPilot](#setiastropilot).
+- **DSPX** (`dspx/`, beta): DSPX ships its own MCP server; the installer registers it and the guide has its annex. See [DSPX](#dspx-beta).
 - **Processing guide** (`guia/`): a detailed manual, in Spanish, that Claude loads as a *skill*. The assistant answers in the language you ask in (English or any other), even though the guide is in Spanish. It follows the workflow: 17 steps of the linear phase, 11 of the non-linear phase and appendices (quality checks, anti-patterns, workflows by object type, glossary, and the how-to for each program); each step is a file with the why, the parameters, the function that does it and the check to verify it. It is the main part: it gathers techniques, traps, starting values and quality checks learned in real processing sessions.
 
 ## Principle
@@ -28,11 +29,11 @@ The [installer](instalar/README.en.md) sets everything up with a single script (
 
 If you already have it, double-click `instalar\Instalar.cmd`. The script:
 
-- finds Siril and SASpro;
+- finds Siril, SASpro and DSPX;
 - downloads or updates the repository in the folder you choose (with Git or the ZIP);
 - checks Node.js and installs it with `winget` if missing;
 - **guides you through installing the AI** you pick, one or several: **Claude** (the Claude Desktop app, which works with a free account, and Claude Code if you have a subscription), **Codex**, **local with Ollama** (it suggests a Qwen model based on your GPU memory) or **Gemini** (it opens the free key page and saves the key);
-- sets up the MCP servers in Claude Desktop, Claude Code and Codex, the Siril scripts folder and the SASpro launchers.
+- sets up the MCP servers (DSPX's too) in Claude Desktop, Claude Code and Codex, the Siril scripts folder and the SASpro launchers.
 
 Before touching a config file it keeps a `.antes-astropilot` copy, and `-Simular` shows what it would do without changing anything. Run it again later to update. Options and details in [`instalar/README.en.md`](instalar/README.en.md).
 
@@ -59,6 +60,22 @@ The assistant for **Seti Astro Suite Pro (SASpro)** (`sas/`). The bridge runs in
 3. Reload the scripts and launch **Workflows > Scripts > AstroPilot > SetiAstroPilot (chat)** (in SASpro 1.x, the Scripts > AstroPilot menu): it starts the bridge and opens the chat.
 
 Details, tools and MCP setup in [`sas/README.md`](sas/README.md) (Spanish).
+
+## DSPX (beta)
+
+[DSPX](https://deepskycolors.com) (Deep Sky Colors, by Rogelio Bernal Andreo) ships **its own MCP server** (`DSPX.exe --mcp`), so there is no bridge of ours: Claude Desktop or Claude Code talk to DSPX directly and follow this guide, with the DSPX how-to in [Annex M](guia/anexos/M-dspx.md) (Spanish). You approve every change on DSPX cards.
+
+1. Requirements: DSPX 1.0 Beta 58 or later, on Windows.
+2. The [installer](#quick-install-on-windows) (or `instalar\Claude-MCP.cmd`) finds `DSPX.exe` and registers the `dspx-beta` server in Claude Desktop (also the Microsoft Store version), Claude Code and Codex, without touching the other servers.
+3. In DSPX, *Edit > Preferences > Assistants (MCP)*: turn the connection on, set «Pictures of images» to *Ask* (otherwise the assistant cannot see previews) and add your image folders to the trusted ones (otherwise every open asks for a card).
+
+Also in [`dspx/`](dspx/) (Spanish):
+
+- `dspx/scripts/`: Python scripts run headless with `DSPX.exe --run-script` (gradient, stretch, noise, enhancement and final candidates) or outside DSPX (separation with StarX, StarNet2 and Deep Star Removal; BlurX on stars only; channel alignment; measurements against a reference image). DSPX in safe mode only lets a script read its own folder: copy `cielo.py`, `debil.py`, `ghs.py`, `halo.py`, `medidas.py` and `orton.py` from `sas/herramientas/` there first (they are not versioned twice).
+- `dspx/evaluacion_dspx.md`: what DSPX brings and what it lacks for this guide.
+- `dspx/mejoras_para_rogelio.md` and `dspx/propuestas_tecnicas_rogelio.md`: improvements proposed to its author, with measurements.
+
+Status: **beta**, tested end to end with an M31 HDR master (30 Dec 2026). Known limits: StarX, NoiseX and StarNet2 cannot be run from DSPX scripts (they run outside, with `sas/herramientas/rc.py` and the StarNet2 command line); Deep Star Removal eats small galaxies (M32, M110); there is no bulk approval (one card per step or per route), and DSPX does not support local AI yet (Ollama, Pyroclast): commercial assistants only.
 
 ## Which AI to use and how to set it up
 

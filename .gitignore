@@ -39,3 +39,6 @@ pruebas/guia/validar_llamadas_anexo_j.py
 
 # Lo genera npm install en cada máquina: no se sube
 package-lock.json
+
+# Datos de trabajo de los scripts de DSPX (capas .npy, candidatos)
+dspx/scripts/tmp/

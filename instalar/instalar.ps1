@@ -2,11 +2,12 @@
 # Copyright (c) 2026 Rafael Vidal. Licencia MIT / MIT licence. https://github.com/Az0te/astro-agente-repo
 #
 # Qué hace / What it does:
-#   1. Busca Siril y Seti Astro Suite Pro / Finds Siril and Seti Astro Suite Pro.
+#   1. Busca Siril, Seti Astro Suite Pro y DSPX / Finds Siril, Seti Astro Suite Pro and DSPX.
 #   2. Descarga o actualiza el repositorio en la carpeta elegida (git o ZIP) / Downloads or updates the repo (git or ZIP).
 #   3. Comprueba Node.js 18+ (lo instala con winget si falta) / Checks Node.js 18+ (installs it with winget if missing).
 #   4. Guía para instalar la IA: Claude, Codex, local (Ollama) o Gemini / Guides the AI install: Claude, Codex, local, Gemini.
-#   5. Configura los servidores MCP (Claude Desktop, Claude Code, Codex), Siril y SASpro.
+#   5. Configura los servidores MCP (Claude Desktop, Claude Code, Codex), Siril y SASpro. DSPX trae su propio MCP
+#      (DSPX.exe --mcp): solo se registra / DSPX ships its own MCP server: it is only registered.
 #   6. Crea guia/perfil.md desde perfil-ejemplo.md / Creates guia/perfil.md from the example.
 # Copia de cada fichero de configuración tocado con .antes-astropilot / Backup of each config file touched: .antes-astropilot.
 #
@@ -122,7 +123,18 @@ if (-not $sasExe -and (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA "SASp
 $noEsta = T "no encontrado" "not found"
 if ($sirilExe) { Ok "Siril: $sirilExe" }      else { Info "Siril: $noEsta" }
 if ($sasExe)   { Ok "Seti Astro Suite Pro: $sasExe" } else { Info "Seti Astro Suite Pro: $noEsta" }
-if (-not ($sirilExe -or $sasExe)) {
+
+# DSPX (Deep Sky Colors, beta): trae su propio servidor MCP (DSPX.exe --mcp); no hay puente nuestro.
+$dspxExe = BuscarExe '^DSPX' @("app\DSPX.exe", "DSPX.exe") @(
+  (Join-Path $env:LOCALAPPDATA "Programs\DSPX Beta\app\DSPX.exe"),
+  (Join-Path $env:LOCALAPPDATA "Programs\DSPX\app\DSPX.exe"),
+  "C:\Program Files\DSPX Beta\app\DSPX.exe",
+  "C:\Program Files\DSPX\app\DSPX.exe")
+# Mismo nombre de servidor que pone el propio DSPX en «Connect an assistant».
+$dspxNombre = if ($dspxExe -and $dspxExe -match 'Beta') { "dspx-beta" } else { "dspx" }
+if ($dspxExe) { Ok "DSPX: $dspxExe" } else { Info "DSPX: $noEsta" }
+
+if (-not ($sirilExe -or $sasExe -or $dspxExe)) {
   Aviso (T "No encuentro Siril ni SASpro. Se puede descargar el repositorio igualmente, pero no habrá nada que configurar." `
            "Siril and SASpro not found. The repository can still be downloaded, but there will be nothing to configure.")
 }
@@ -456,6 +468,9 @@ foreach ($o in (("" + $eleccion) -split '[,; ]+' | Where-Object { $_ })) {
 $servidores = [ordered]@{}
 if ($sirilExe) { $servidores["sirilastropilot"] = Join-Path $REPO "siril\mcp\dist\sirilastropilot-mcp.mjs" }
 if ($sasExe)   { $servidores["setiastropilot"]  = Join-Path $REPO "sas\mcp\dist\setiastropilot-mcp.mjs" }
+# Servidores que son un ejecutable propio (no node + .mjs): nombre -> @(exe, argumentos...).
+$servidoresExe = [ordered]@{}
+if ($dspxExe) { $servidoresExe[$dspxNombre] = @($dspxExe, "--mcp") }
 
 function PonerVariable($nombre, $valor) {
   $actual = [Environment]::GetEnvironmentVariable($nombre, "User")
@@ -536,6 +551,10 @@ function ConfigurarClaudeDesktopEn($dir) {
     $envMcp[($k.ToUpper() + "_COMPACTO")] = "1"
     $srv[$k] = @{ command = "node"; args = @((Barras $servidores[$k])); env = $envMcp }
   }
+  foreach ($k in $servidoresExe.Keys) {
+    $v = $servidoresExe[$k]
+    $srv[$k] = @{ command = $v[0]; args = @($v[1..($v.Count - 1)]) }
+  }
   $js = Join-Path $env:TEMP "astropilot_desktop.js"
   EscribirUtf8SinBom $js $JS_DESKTOP
   $env:AP_CFG = $cfg; $env:AP_SRV = ($srv | ConvertTo-Json -Depth 5 -Compress)
@@ -589,6 +608,18 @@ function ConfigurarClaudeCode {
     if ($codigo -eq 0) { Ok ((T "Claude Code: servidor" "Claude Code: server") + " $k") }
     else { Aviso ((T "Claude Code: no pude registrar $k. A mano:" "Claude Code: could not register $k. By hand:") + " claude mcp add --scope user $k -- node $ruta") }
   }
+  foreach ($k in $servidoresExe.Keys) {
+    $v = $servidoresExe[$k]; $exe = $v[0]; $resto = @($v[1..($v.Count - 1)])
+    $aMano = "claude mcp add --scope user $k -- `"$exe`" $($resto -join ' ')"
+    if ($Simular) { Haria $aMano; continue }
+    $ErrorActionPreference = "Continue"
+    & $claude mcp remove --scope user $k 2>&1 | Out-Null
+    & $claude mcp add --scope user $k -- $exe @resto 2>&1 | Out-Null
+    $codigo = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($codigo -eq 0) { Ok ((T "Claude Code: servidor" "Claude Code: server") + " $k") }
+    else { Aviso ((T "Claude Code: no pude registrar $k. A mano:" "Claude Code: could not register $k. By hand:") + " $aMano") }
+  }
 }
 
 function ConfigurarCodex {
@@ -599,21 +630,26 @@ function ConfigurarCodex {
   $nuevas = New-Object System.Collections.Generic.List[string]
   $saltando = $false
   foreach ($l in $lineas) {
-    if ($l -match '^\s*\[') { $saltando = $false; foreach ($k in $servidores.Keys) { if ($l -match ('^\s*\[mcp_servers\.' + [regex]::Escape($k) + '(\.|\])')) { $saltando = $true } } }
+    if ($l -match '^\s*\[') { $saltando = $false; foreach ($k in (@($servidores.Keys) + @($servidoresExe.Keys))) { if ($l -match ('^\s*\[mcp_servers\.' + [regex]::Escape($k) + '(\.|\])')) { $saltando = $true } } }
     if (-not $saltando) { $nuevas.Add($l) }
   }
   while ($nuevas.Count -and [string]::IsNullOrWhiteSpace($nuevas[$nuevas.Count - 1])) { $nuevas.RemoveAt($nuevas.Count - 1) }
   foreach ($k in $servidores.Keys) {
     $nuevas.Add(""); $nuevas.Add("[mcp_servers.$k]"); $nuevas.Add('command = "node"'); $nuevas.Add('args = ["' + (Barras $servidores[$k]) + '"]')
   }
-  $t = (T "Codex: servidores" "Codex: servers") + " $($servidores.Keys -join ', ') (config.toml)"
+  foreach ($k in $servidoresExe.Keys) {
+    $v = $servidoresExe[$k]
+    $nuevas.Add(""); $nuevas.Add("[mcp_servers.$k]"); $nuevas.Add('command = "' + (Barras $v[0]) + '"')
+    $nuevas.Add('args = [' + ((@($v[1..($v.Count - 1)]) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']')
+  }
+  $t = (T "Codex: servidores" "Codex: servers") + " $((@($servidores.Keys) + @($servidoresExe.Keys)) -join ', ') (config.toml)"
   if ($Simular) { Haria $t; return }
   Copia $f
   EscribirUtf8SinBom $f (($nuevas -join "`r`n") + "`r`n")
   Ok $t
 }
 
-if ($servidores.Count) {
+if ($servidores.Count -or $servidoresExe.Count) {
   Titulo (T "Servidores MCP" "MCP servers")
   foreach ($k in $servidores.Keys) { if (-not (Test-Path -LiteralPath $servidores[$k]) -and -not $Simular) { Aviso ((T "Falta" "Missing") + " $($servidores[$k])") } }
   ConfigurarClaudeDesktop
@@ -624,7 +660,11 @@ if ($servidores.Count) {
             "Claude Desktop: with the free account use only Sonnet. To load the guide, press + in the chat and add SKILL.md from the sirilastropilot or setiastropilot connector. If the free quota runs out, carry on with Gemini (free with a key) or local Qwen (Ollama).")
   }
 } elseif ($SoloMCP) {
-  Aviso (T "No encuentro Siril ni SASpro: no hay ningún MCP que registrar." "Siril and SASpro not found: there is no MCP server to register.")
+  Aviso (T "No encuentro Siril, SASpro ni DSPX: no hay ningún MCP que registrar." "Siril, SASpro and DSPX not found: there is no MCP server to register.")
+}
+if ($dspxExe) {
+  Nota (T "DSPX: en Preferences > Assistants (MCP) activa la conexión, pon «Pictures of images» en Ask (el asistente verá previas solo cuando lo apruebes) y añade tus carpetas de imágenes a las de confianza. Cada cambio se aprueba en las tarjetas de DSPX. Guía: guia\anexos\M-dspx.md." `
+          "DSPX: in Preferences > Assistants (MCP) turn the connection on, set «Pictures of images» to Ask (the assistant sees previews only when you approve) and add your image folders to the trusted ones. Every change is approved on DSPX cards. Guide: guia\anexos\M-dspx.md.")
 }
 
 # --- 6. Cada programa / Each program --------------------------------------------------------------------------------

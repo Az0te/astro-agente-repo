@@ -16,13 +16,13 @@ Instala y configura AstroPilot (SirilAstroPilot y SetiAstroPilot) con un solo sc
 
 - **Con el repositorio ya descargado**: doble clic en `instalar\Instalar.cmd`.
 
-- **Solo añadir los MCP a Claude**: doble clic en `instalar\Claude-MCP.cmd`. Registra `sirilastropilot` y `setiastropilot` (según los programas que encuentre) en Claude Desktop y Claude Code, sin descargar nada ni tocar Siril, SASpro ni la IA. Sirve, por ejemplo, después de instalar Claude Desktop o si mueves el repositorio. La primera vez usa el instalador completo: Siril necesita su carpeta de scripts y SASpro sus lanzadores.
+- **Solo añadir los MCP a Claude**: doble clic en `instalar\Claude-MCP.cmd`. Registra `sirilastropilot`, `setiastropilot` y `dspx-beta` (según los programas que encuentre) en Claude Desktop y Claude Code, sin descargar nada ni tocar Siril, SASpro ni la IA. Sirve, por ejemplo, después de instalar Claude Desktop o si mueves el repositorio. La primera vez usa el instalador completo: Siril necesita su carpeta de scripts y SASpro sus lanzadores.
 
 Para ver lo que haría sin cambiar nada: `Instalar.cmd -Simular` (o `Claude-MCP.cmd -Simular`). Para actualizar más adelante, vuelve a ejecutarlo.
 
 ## Qué hace
 
-1. **Busca los programas**: Siril y Seti Astro Suite Pro (registro de Windows y carpetas habituales).
+1. **Busca los programas**: Siril, Seti Astro Suite Pro y DSPX (registro de Windows y carpetas habituales; DSPX en `%LOCALAPPDATA%\Programs\DSPX Beta\app`).
 2. **Descarga el repositorio** en la carpeta que elijas: con `git clone` si tienes Git y, si no, con el ZIP de GitHub. Si ya está, lo actualiza (`git pull` o ZIP encima; tus ficheros, como `guia/perfil.md`, se quedan).
 3. **Node.js 18 o superior** (lo necesitan los servidores MCP): si falta, ofrece instalarlo con `winget`.
 4. **La IA** que elijas (puedes elegir varias); ver abajo.
