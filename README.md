@@ -264,8 +264,9 @@ Abre una [*issue*](https://github.com/Az0te/astro-agente-repo/issues/new/choose)
 
 *Contributions are welcome in English too: see [`CONTRIBUTING.md`](CONTRIBUTING.md#how-to-contribute).*
 
-## Créditos
+## Créditos y terceros
 
+- **DBXtract** — Raúl Hussein (Astrocitas, https://www.youtube.com/@astrocitas), https://github.com/rahusga/dbxtract, licencia GPL-3.0-or-later. El modelo de desmezcla dual band (C = A·L + P), la fórmula del candidato `dbxtract` de `desmezclarDualBand` (Siril y SAS), la tabla de respuesta de los 16 sensores (calculada por él a partir de las curvas QE de los fabricantes) y las paletas SBO/HSBO vienen de su trabajo. Aquí están reescritos desde su descripción, sin copiar su código; para usar su programa, descárgalo de su repositorio.
 - **Alain Escaffre**, [pixinsight-mcp](https://github.com/aescaffre/pixinsight-mcp) (MIT): diseño del primer puente del proyecto (retirado) y muchas ideas de la guía (barreras de calidad, taxonomía de objetos).
 - **Jeff Henry**, [NOVA](https://github.com/measurethepixels/nova) (MIT): artículos con evidencia medida que se citan en la guía.
 - Las demás fuentes están en [`guia/FUENTES.md`](guia/FUENTES.md).

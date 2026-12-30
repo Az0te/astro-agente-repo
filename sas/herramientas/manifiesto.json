@@ -857,8 +857,8 @@
    "nivel": "vista",
    "timeout_s": 600,
    "paso": "lineal/07-extraccion-canales.md",
-   "descripcion": "L7 dual band: separa en lineal las dos rayas de una vista OSC con filtro dual band (HaO3 → Ha y OIII; S2Hb → SII y Hb; S2O3 → SII y OIII) en vistas mono nuevas, con su cielo, ruido y señal. Por defecto (metodo 'comparar') hace DOS separaciones y las compara: 'imx571' (mínimos cuadrados con la respuesta del IMX571 tras restar el fondo de cada canal, como DBXtract; capas <vista>_<raya>) y 'nbextract' (NBExtract de SASpro 2.1.2: mide la matriz canal × raya en la propia imagen con los espectros Gaia XP de las estrellas; resuelve la astrometría antes si falta; capas <vista>_<raya>_nbx). Devuelve la señal en ruidos de cada capa, la correlación entre capas (más alta = más mezcla sin separar), el reparto RGB de cada raya (tabla frente a medido), el Q de NBExtract y un recomendado con su motivo. Enseña los valores de los dos métodos al usuario y que elija; luego sigue con las capas elegidas y cierra las otras. Si NBExtract falla (sin Gaia XP, sin astrometría), queda el IMX571 y se dice por qué. Con carpeta, también las guarda como XISF. Usa TODOS los masters: las capas de la misma raya se juntan con unirCapas.",
-   "resumen": "L7: separa las rayas de un dual band (HaO3, S2Hb, S2O3) con la tabla IMX571 y con NBExtract, y las compara.",
+   "descripcion": "L7 dual band: separa en lineal las dos rayas de una vista OSC con filtro dual band (HaO3 → Ha y OIII; S2Hb → SII y Hb; S2O3 → SII y OIII) en vistas mono nuevas, con su cielo, ruido y señal. Por defecto (metodo 'comparar') hace TRES separaciones y las compara: 'imx571' (mínimos cuadrados con la respuesta del IMX571 tras restar el fondo de cada canal, como DBXtract; capas <vista>_<raya>) y 'nbextract' (NBExtract de SASpro 2.1.2: mide la matriz canal × raya en la propia imagen con los espectros Gaia XP de las estrellas; resuelve la astrometría antes si falta; capas <vista>_<raya>_nbx) y 'dbxtract' (fórmula de DBXtract 1.7 de Raúl Hussein reescrita: pedestal = moda, escalas empíricas, perfil de 'sensor'; capas <vista>_<raya>_dbx; sólo se recomienda si su capa débil sale ≥ 10 % mejor sin más mezcla). Devuelve la señal en ruidos de cada capa, la correlación entre capas (más alta = más mezcla sin separar), el reparto RGB de cada raya (tabla frente a medido), el Q de NBExtract y un recomendado con su motivo. Enseña los valores de los tres métodos al usuario y que elija; luego sigue con las capas elegidas y cierra las otras. Si NBExtract falla (sin Gaia XP, sin astrometría), queda el IMX571 y se dice por qué. Con carpeta, también las guarda como XISF. Usa TODOS los masters: las capas de la misma raya se juntan con unirCapas.",
+   "resumen": "L7: separa las rayas de un dual band (HaO3, S2Hb, S2O3) con la tabla IMX571, con NBExtract y con DBXtract, y las compara.",
    "params": {
     "type": "object",
     "properties": {
@@ -883,9 +883,10 @@
       "enum": [
        "comparar",
        "imx571",
-       "nbextract"
+       "nbextract",
+       "dbxtract"
       ],
-      "description": "'comparar' (por defecto): los dos métodos y recomendación; 'imx571' o 'nbextract': solo uno."
+      "description": "'comparar' (por defecto): los tres métodos y recomendación; 'imx571', 'nbextract' o 'dbxtract': solo uno."
      },
      "q1": {
       "type": "number",
@@ -894,6 +895,10 @@
      "q2": {
       "type": "number",
       "description": "Solo NBExtract: Q de la segunda raya. Sin él, el automático."
+     },
+     "sensor": {
+      "type": "string",
+      "description": "Solo DBXtract: sensor de la cámara (IMX571 por defecto; también IMX533, 585, 294, 183, 071, 410, 178, 455, 094, 462, 662, 678, 676, 366, 193)."
      }
     }
    }
@@ -1108,7 +1113,7 @@
    "nivel": "lectura",
    "timeout_s": 1800,
    "paso": "no-lineal/02-lrgb-paleta.md",
-   "descripcion": "NL2 paletas de banda estrecha con capas YA ESTIRADAS y alineadas (vistas mono: ha, oiii y opcionales sii y hb; de desmezclarDualBand/unirCapas y estirarCandidatos de cada una): HOO, HOO suave, HOO con OIII realzado, HOO dinámica, Foraxx bicolor dinámica (sólo Hα y OIII: R = Hα, G = ho·Hα + (1−ho)·OIII, B = OIII con ho = (Hα·OIII)^(1−Hα·OIII); turquesa donde sólo hay OIII y dorado donde hay los dos), SHO, SHO suave, HSO, Foraxx clásica dinámica (con SII, la de PixInsight y del Perfect Palette Picker: además R = o·SII + (1−o)·Hα con o = OIII^(1−OIII)) y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band, pasa TODAS las rayas). Mide dominante del cielo, verde residual, saturación y separación de tonos, y recomienda la que más separa los tonos con el cielo neutro (una que sólo falla por verde vale, con quitarVerde forzar: true después). La paleta va en 'vista' (RGB del mismo tamaño) o en una vista nueva «paleta». La vista NO cambia (aplicarCandidato). Si las capas tienen estrellas, la paleta también: no recombines estrellas después. También con capas LINEALES (esquema HOO v4.1E de Bernhard, 29 nov 2026): Hα y OIII (y SII) lineales y sin estrellas se normalizan en lineal al Hα (normalizar: p99 o difusa; factores en factores_normalizacion) y se mezclan HOO, HOO suave, HOO de Bernhard (G = 0,3·Hα + 0,7·OIII), SHO y SHO suave; la paleta queda LINEAL: aplicarCandidato y después estirarCandidatos una sola vez. Si SASpro trae Narrowband Normalization (Blanshan/Cranfield, la del esquema de Bernhard), añade sus candidatos NBN_HOO (y NBN_HOO_oiii en lineal, NBN_SHO con SII), en modo lineal o estirado según las capas; nbn_sas dice si está. En lineal cada candidato lleva sigue_lineal.",
+   "descripcion": "NL2 paletas de banda estrecha con capas YA ESTIRADAS y alineadas (vistas mono: ha, oiii y opcionales sii y hb; de desmezclarDualBand/unirCapas y estirarCandidatos de cada una): HOO, HOO suave, HOO con OIII realzado, HOO dinámica, Foraxx bicolor dinámica (sólo Hα y OIII: R = Hα, G = ho·Hα + (1−ho)·OIII, B = OIII con ho = (Hα·OIII)^(1−Hα·OIII); turquesa donde sólo hay OIII y dorado donde hay los dos), SHO, SHO suave, HSO, Foraxx clásica dinámica (con SII, la de PixInsight y del Perfect Palette Picker: además R = o·SII + (1−o)·Hα con o = OIII^(1−OIII)) y Natural (las cuatro rayas: Hα y SII en rojo, OIII y Hβ en turquesa; con varios dual band, pasa TODAS las rayas). Mide dominante del cielo, verde residual, saturación y separación de tonos, y recomienda la que más separa los tonos con el cielo neutro (una que sólo falla por verde vale, con quitarVerde forzar: true después). La paleta va en 'vista' (RGB del mismo tamaño) o en una vista nueva «paleta». La vista NO cambia (aplicarCandidato). Si las capas tienen estrellas, la paleta también: no recombines estrellas después. También con capas LINEALES (esquema HOO v4.1E de Bernhard, 29 nov 2026): Hα y OIII (y SII) lineales y sin estrellas se normalizan en lineal al Hα (normalizar: p99 o difusa; factores en factores_normalizacion) y se mezclan HOO, HOO suave, HOO de Bernhard (G = 0,3·Hα + 0,7·OIII), SHO y SHO suave; la paleta queda LINEAL: aplicarCandidato y después estirarCandidatos una sola vez. Si SASpro trae Narrowband Normalization (Blanshan/Cranfield, la del esquema de Bernhard), añade sus candidatos NBN_HOO (y NBN_HOO_oiii en lineal, NBN_SHO con SII), en modo lineal o estirado según las capas; nbn_sas dice si está. En lineal cada candidato lleva sigue_lineal. Con SII, Hβ y OIII también SBO (R = SII, G = Hβ, B = OIII) y HSBO (la SBO con el Hα de luminancia, de la galería de DBXtract).",
    "resumen": "NL2: compara paletas HOO, Foraxx bicolor, SHO, Foraxx clásica y Natural (con Hβ); no cambia la vista. Pasa todas las rayas que haya.",
    "params": {
     "type": "object",
@@ -1151,7 +1156,9 @@
         "Foraxx_bicolor",
         "Natural",
         "HSO",
-        "SHO_suave"
+        "SHO_suave",
+        "SBO",
+        "HSBO"
        ]
       }
      },

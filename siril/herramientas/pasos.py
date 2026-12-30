@@ -4895,6 +4895,12 @@ def _tonos(p, m):
     return float(np.degrees(np.sqrt(-2 * np.log(min(max(rb, 1e-9), 1.0)))))
 
 
+def _hsbo(Ha, S, Hb, O):
+    """HSBO: la SBO con el Hα de luminancia (media de los tres canales = Hα; el color de la SBO se queda)."""
+    d = Ha - (S + Hb + O) / 3.0
+    return tuple(np.clip(c + d, 0, 1).astype(np.float32) for c in (S, Hb, O))
+
+
 def paletasCandidatos(siril, ha=None, oiii=None, sii=None, paletas=None, dominante_max=5.0, verde_max=5.0, tipo=None, hb=None,
                       forzar=False):
     """Paso 2 no lineal: compone paletas de banda estrecha desde capas ya estiradas (de la imagen dual band cargada:
@@ -4951,6 +4957,12 @@ def paletasCandidatos(siril, ha=None, oiii=None, sii=None, paletas=None, dominan
     else:
         todas["Natural"] = ("Natural sin Hβ (R = 0,85·Hα + 0,15·SII; G = 0,85·OIII + 0,15·Hα; B = OIII)",
                             lambda: (Rn, 0.85 * Oan + 0.15 * Ha, Oan))
+    # 30 dic 2026 (DBXtract de Raúl Hussein, galería NGC 281): con SII, Hβ y OIII, SBO (R = SII, G = Hβ, B = OIII) y HSBO,
+    # la misma con el Hα de luminancia (él usa LRGBCombination; aquí, desplazando los tres canales hasta que su media es
+    # el Hα, que guarda las diferencias de color de la SBO).
+    if S is not None and Hbn is not None:
+        todas["SBO"] = ("SBO (R = SII, G = Hβ, B = OIII)", lambda: (San, Hbn, Oan))
+        todas["HSBO"] = ("HSBO (SBO con el Hα de luminancia)", lambda: _hsbo(Ha, San, Hbn, Oan))
     elegir = list(paletas) if paletas else list(todas)
     cel = z["medidas"]["_celdas"]
     huella = _huella(crudo)

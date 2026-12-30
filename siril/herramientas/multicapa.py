@@ -229,6 +229,102 @@ def _fondo_por_canal(p):
     return [float(np.percentile(b[i], 0.2)) for i in range(c)]
 
 
+# DBXtract (Raúl Hussein, Astrocitas; https://github.com/rahusga/dbxtract, GPL-3.0): tercer candidato de la desmezcla
+# (Rafael, 30 dic 2026). Aquí está REESCRITO desde su descripción y su fórmula 1.7, sin copiar su código (el repo es MIT).
+# No es mínimos cuadrados: saca la raya del verde/azul (OIII o Hβ) restando una fracción del rojo y la otra raya del rojo
+# restando lo que deja la primera, con escalas empíricas por sensor, pedestal = moda del histograma y sin corregir los
+# píxeles casi saturados (rojo > 0,6). Respuesta de cada sensor (QE de los fabricantes, tabla de DBXtract 1.7), por raya
+# como (R, G, B); la del IMX571 es la misma que RESPUESTA_IMX571.
+SENSORES_DBX = {
+    "IMX571": {"OIII": (0.04, 0.93, 0.50), "Ha": (0.80, 0.11, 0.04), "SII": (0.74, 0.13, 0.05), "Hb": (0.01, 0.67, 0.70)},
+    "IMX533": {"OIII": (0.04, 0.92, 0.50), "Ha": (0.80, 0.12, 0.04), "SII": (0.71, 0.13, 0.06), "Hb": (0.04, 0.82, 0.67)},
+    "IMX585": {"OIII": (0.04, 0.80, 0.40), "Ha": (0.98, 0.14, 0.05), "SII": (0.93, 0.17, 0.06), "Hb": (0.04, 0.72, 0.52)},
+    "IMX294": {"OIII": (0.05, 0.92, 0.48), "Ha": (0.90, 0.12, 0.04), "SII": (0.78, 0.13, 0.06), "Hb": (0.04, 0.85, 0.62)},
+    "IMX183": {"OIII": (0.05, 0.92, 0.47), "Ha": (0.77, 0.11, 0.04), "SII": (0.66, 0.13, 0.06), "Hb": (0.04, 0.77, 0.64)},
+    "IMX071": {"OIII": (0.04, 0.65, 0.50), "Ha": (0.75, 0.09, 0.03), "SII": (0.68, 0.13, 0.04), "Hb": (0.04, 0.50, 0.65)},
+    "IMX410": {"OIII": (0.04, 0.92, 0.45), "Ha": (0.80, 0.11, 0.04), "SII": (0.72, 0.13, 0.05), "Hb": (0.04, 0.77, 0.64)},
+    "IMX178": {"OIII": (0.05, 0.92, 0.47), "Ha": (0.78, 0.11, 0.05), "SII": (0.66, 0.13, 0.05), "Hb": (0.04, 0.77, 0.64)},
+    "IMX455": {"OIII": (0.03, 0.68, 0.40), "Ha": (0.66, 0.06, 0.02), "SII": (0.57, 0.08, 0.03), "Hb": (0.02, 0.57, 0.47)},
+    "IMX094": {"OIII": (0.04, 0.66, 0.45), "Ha": (0.79, 0.09, 0.02), "SII": (0.77, 0.11, 0.03), "Hb": (0.04, 0.46, 0.62)},
+    "IMX462": {"OIII": (0.05, 0.78, 0.45), "Ha": (0.81, 0.20, 0.09), "SII": (0.76, 0.23, 0.12), "Hb": (0.04, 0.77, 0.64)},
+    "IMX662": {"OIII": (0.05, 0.92, 0.40), "Ha": (0.87, 0.36, 0.06), "SII": (0.82, 0.34, 0.07), "Hb": (0.03, 0.85, 0.65)},
+    "IMX678": {"OIII": (0.07, 0.85, 0.45), "Ha": (0.93, 0.28, 0.09), "SII": (0.85, 0.30, 0.12), "Hb": (0.05, 0.72, 0.62)},
+    "IMX676": {"OIII": (0.05, 0.85, 0.45), "Ha": (0.93, 0.28, 0.10), "SII": (0.85, 0.32, 0.13), "Hb": (0.04, 0.69, 0.60)},
+    "IMX366": {"OIII": (0.08, 0.88, 0.47), "Ha": (0.80, 0.13, 0.04), "SII": (0.67, 0.14, 0.05), "Hb": (0.08, 0.75, 0.67)},
+    "IMX193": {"OIII": (0.07, 0.60, 0.50), "Ha": (0.15, 0.02, 0.01), "SII": (0.05, 0.01, 0.01), "Hb": (0.07, 0.48, 0.72)},
+}
+
+
+def _sensor_dbx(sensor):
+    s = re.sub(r"[^0-9]", "", str(sensor or "571"))
+    clave = f"IMX{s.zfill(3)}" if s else "IMX571"
+    if clave not in SENSORES_DBX:
+        raise ValueError(f"sensor '{sensor}' sin perfil de DBXtract; hay: " + ", ".join(SENSORES_DBX))
+    return clave
+
+
+def _moda_dbx(x):
+    """Pedestal de DBXtract: el valor más repetido (histograma de 1024 cajas en [0, 1], sin los ceros)."""
+    v = np.asarray(x, dtype=np.float64).ravel()
+    v = v[v > 1e-6]
+    if not v.size:
+        return 0.0
+    n = np.bincount(np.minimum(v * 1023, 1023).astype(np.intp), minlength=1024)
+    return float(n.argmax()) / 1023
+
+
+def _capas_dbxtract(p, rayas, sensor="IMX571"):
+    """Separación al estilo DBXtract 1.7 (ver SENSORES_DBX). Devuelve (capas, texto del método)."""
+    if rayas is None:
+        raise ValueError("DBXtract necesita saber el filtro (filtro='HaO3', 'S2O3' o 'S2Hb').")
+    sensor = _sensor_dbx(sensor)
+    qe, ref = SENSORES_DBX[sensor], SENSORES_DBX["IMX571"]
+    r1, g1, b1 = qe["OIII"]
+    SG = min(2.0, max(0.5, 1.5 * g1 / ref["OIII"][1]))       # escalas empíricas de DBXtract
+    SB = min(1.0, max(0.25, 0.5 * b1 / ref["OIII"][2]))
+    ped = [_moda_dbx(p[k]) for k in range(3)]
+    r, g, b = (p[k].astype(np.float64) - ped[k] for k in range(3))
+    roja = rayas[0]                                           # Ha o SII (siempre la primera en FILTROS_DUAL)
+    if rayas[1] == "OIII":
+        rj, gj, bj = qe[roja]
+        gamma, beta = round(0.9 * min(gj / rj, 0.12), 4), round(0.9 * min(bj / rj, 1.0), 4)
+        dg, db = g1 - gj * r1 / rj, b1 - beta * r1
+        sat = r > 0.6                                         # casi saturado: sin restar el rojo
+        verde = np.where(sat, g / g1, (g - gamma * r) / dg) * SG
+        azul = np.where(sat, b / b1, (b - beta * r) / db) * SB
+        o3 = np.clip((2 * g1 * verde + b1 * azul) / (2 * g1 + b1) + max(ped[1:]), 0, 1)
+        qr, qo = _moda_dbx(r), _moda_dbx(o3)
+        lr = np.clip((r - r1 * (o3 - qo)) / rj + qo + qr, 0, 1)
+        capas = ((roja, lr.astype(np.float32)), ("OIII", o3.astype(np.float32)))
+        txt = (f"DBXtract 1.7 reescrito ({sensor}): OIII = mezcla 2:1 de (G − {gamma:.4f}·R)/{dg:.4f} y "
+               f"(B − {beta:.4f}·R)/{db:.4f} (escalas {SG:.2f}/{SB:.2f}); {roja} = (R − {r1}·OIII)/{rj}; "
+               "pedestal = moda; rojo > 0,6 sin corregir")
+    else:                                                     # S2Hb: Hβ del verde/azul, SII del rojo
+        r4 = qe["Hb"][0]
+        base = 0.6 * ((2 * g1 * (g / g1) * SG + b1 * (b / b1) * SB) / (2 * g1 + b1) + max(ped[1:]))
+        hb = np.clip(np.where(r > 0.98, np.minimum(r, base), base), 0, 1)
+        qr, qh = _moda_dbx(r), _moda_dbx(hb)
+        s2 = np.clip(0.05 * (r / r4 + qh + qr), 0, 1)
+        capas = (("SII", s2.astype(np.float32)), ("Hb", hb.astype(np.float32)))
+        txt = (f"DBXtract 1.7 reescrito ({sensor}, SH): Hβ = 0,6 × mezcla 2:1 de G y B escalados; SII = 0,05·R/{r4} "
+               "(sin restar el Hβ, como DBXtract); pedestal = moda")
+    return capas, txt
+
+
+
+def _cruce_dbx(capas):
+    """Correlación (binado 8×, sin lo más brillante) entre las dos capas tras quitar el cielo, como en SetiAstroPilot:
+    entre dos separaciones de la MISMA imagen, más correlación = más mezcla que quedó sin separar."""
+    bs = []
+    for _, c in capas:
+        h, w = c.shape[0] // 8 * 8, c.shape[1] // 8 * 8
+        bs.append(np.median(c[:h, :w].reshape(h // 8, 8, w // 8, 8), axis=(1, 3)))
+    a, b = bs
+    ok = (a < np.percentile(a, 99.0)) & (b < np.percentile(b, 99.0))
+    a, b = a[ok] - np.median(a[ok]), b[ok] - np.median(b[ok])
+    return _r(float(np.corrcoef(a, b)[0, 1]), 3)
+
+
 def _extraer_cfa(siril, info, fichero, carpeta, nombre, previa, crudo_previo, huella_previa):
     """Master CFA sin debayer (1 canal con BAYERPAT): extract_HaOIII de Siril, que saca Hα de los píxeles rojos y OIII de los
     verdes y azules sin interpolar (27 nov 2026, Rafael). Sale a la resolución de la capa Hα (la mitad), con -resample=ha.
@@ -263,12 +359,19 @@ def _extraer_cfa(siril, info, fichero, carpeta, nombre, previa, crudo_previo, hu
                     "combinarlas con un RGB."}
 
 
-def desmezclarDualBand(siril, fichero=None, carpeta=None, nombre=None, filtro=None, quitar_patron=True):
+def desmezclarDualBand(siril, fichero=None, carpeta=None, nombre=None, filtro=None, quitar_patron=True, metodo="comparar",
+                       sensor="IMX571"):
     """Paso 7 lineal: separa las dos rayas de un master OSC dual band (HaO3 → Hα y OIII; S2Hb → SII y Hβ; S2O3 → SII y
     OIII), en lineal, como FITS mono. Con el filtro reconocido (nombre, FILTER o 'filtro'), por mínimos cuadrados con la
     respuesta del IMX571 tras restar el fondo de cada canal (como DBXtract); si no, Hα = rojo y OIII = (verde + azul)/2.
     Con 'fichero', al terminar vuelve a dejar cargada la imagen que había (11 nov 2026: dejaba cargado el dual band, el
-    modelo creyó que seguía el RGB y le hizo gradiente, astrometría, color y estirado al dual band)."""
+    modelo creyó que seguía el RGB y le hizo gradiente, astrometría, color y estirado al dual band).
+    metodo 'imx571': sólo mínimos cuadrados; 'dbxtract': sólo la fórmula de DBXtract 1.7 de Raúl Hussein (reescrita;
+    pedestal = moda, escalas empíricas, perfil de 'sensor'), capas <base>_<raya>_dbx; 'comparar' (por defecto): las dos,
+    con sus medidas y una recomendación (DBXtract sólo si su capa débil sale ≥ 10 % mejor sin más mezcla entre capas)."""
+    metodo = str(metodo or "comparar").lower().replace("-", "").replace(" ", "")
+    if metodo not in ("imx571", "dbxtract", "comparar"):
+        raise ValueError("metodo: 'imx571', 'dbxtract' o 'comparar'.")
     previa, crudo_previo, huella_previa = None, None, None
     if fichero:
         try:
@@ -295,9 +398,11 @@ def desmezclarDualBand(siril, fichero=None, carpeta=None, nombre=None, filtro=No
     cab = siril.get_image_fits_header() or ""
     mf = re.search(r"FILTER\s*=\s*'([^']*)'", cab)
     rayas = _rayas_del_filtro(filtro or f"{Path(fichero or info.get('fichero') or '').stem} {mf.group(1) if mf else ''}")
+    juegos = []
     if rayas is None:
         capas = (("Ha", p[0].astype(np.float32)), ("OIII", (0.5 * (p[1] + p[2])).astype(np.float32)))
-        metodo = "Hα = rojo; OIII = (verde + azul) / 2 (filtro no reconocido: pasa filtro='HaO3', 'S2Hb' o 'S2O3')"
+        txt = "Hα = rojo; OIII = (verde + azul) / 2 (filtro no reconocido: pasa filtro='HaO3', 'S2Hb' o 'S2O3')"
+        juegos.append(("imx571", "", capas, txt))
     else:
         A = np.array([RESPUESTA_IMX571[x] for x in rayas], dtype=np.float64).T
         Pi = np.linalg.pinv(A)
@@ -307,42 +412,86 @@ def desmezclarDualBand(siril, fichero=None, carpeta=None, nombre=None, filtro=No
             c = Pi[i, 0] * q[0] + Pi[i, 1] * q[1] + Pi[i, 2] * q[2]
             c = c - float(np.percentile(c[::8, ::8], 0.1)) + 1e-4
             capas.append((raya, np.clip(c, 0, 1).astype(np.float32)))
-        metodo = "mínimos cuadrados con la respuesta del IMX571 (" + "; ".join(
+        txt = "mínimos cuadrados con la respuesta del IMX571 (" + "; ".join(
             f"{x} = " + " ".join(f"{Pi[i, j]:+.4f}·{'RGB'[j]}" for j in range(3)) for i, x in enumerate(rayas)) + ")"
-    if quitar_patron:                      # malla de 2 px de la matriz Bayer (se ve tras un denoise fuerte; 15 nov 2026)
-        limpias, pct = [], []
-        for etiqueta, capa in capas:
-            pt = P._patron_2px(capa)
-            hp = capa - P._caja(capa, 1)
-            pct.append(f"{etiqueta} {_r(100.0 * float(np.std(pt[::3, ::3])) / max(float(np.std(hp[::3, ::3])), 1e-12), 2)} %")
-            limpias.append((etiqueta, np.clip(capa - pt, 0, 1).astype(np.float32)))
-        capas = limpias
-        metodo += "; quitado el patrón fijo de 2 px de la matriz Bayer (" + ", ".join(pct) + " de la escala fina)"
+        if metodo in ("imx571", "comparar"):
+            juegos.append(("imx571", "", capas, txt))
+        if metodo in ("dbxtract", "comparar"):
+            try:
+                capas_d, txt_d = _capas_dbxtract(p, rayas, sensor)
+                juegos.append(("dbxtract", "_dbx", capas_d, txt_d))
+            except Exception as e:
+                if metodo == "dbxtract":
+                    raise
+                juegos.append(("dbxtract", None, str(e), None))
+    if metodo == "dbxtract" and rayas is None:
+        raise ValueError("DBXtract necesita saber el filtro (filtro='HaO3', 'S2O3' o 'S2Hb').")
     base = Path(fichero).stem if fichero else (nombre or "dualband")
     destino = H._ruta(carpeta, "carpeta") if carpeta else (Path(fichero).parent if fichero else H.DATOS / "capas")
     destino.mkdir(parents=True, exist_ok=True)
-    out = {}
-    for etiqueta, capa in capas:
-        ruta = destino / f"{base}_{etiqueta}.fit"
-        k = 2
-        while ruta.exists():
-            ruta = destino / f"{base}_{etiqueta}_{k}.fit"
-            k += 1
-        siril.save_image_file(capa, cab, str(ruta))
-        H.GUARDADOS.add(H._clave(ruta))             # capa de un master, no otro master (freno del Paso 5)
-        c = P._cielo(capa[np.newaxis])
-        ruido = c["ruido_rel"] * c["cielo"]
-        senal = float(np.percentile(capa[::3, ::3], 99.5)) - c["cielo"]
-        out[etiqueta] = {"fichero": str(ruta), "cielo": c["cielo"], "ruido": _r(ruido, 6),
-                         "senal_p995_en_ruidos": _r(senal / max(ruido, 1e-9), 1)}
-        _anotar_origen(ruta, [fichero or info.get("fichero")])
+    res = {}
+    for clave, sufijo, capas, txt in juegos:
+        if sufijo is None:
+            res[clave] = {"error": capas}
+            continue
+        if quitar_patron:                  # malla de 2 px de la matriz Bayer (se ve tras un denoise fuerte; 15 nov 2026)
+            limpias, pct = [], []
+            for etiqueta, capa in capas:
+                pt = P._patron_2px(capa)
+                hp = capa - P._caja(capa, 1)
+                pct.append(f"{etiqueta} {_r(100.0 * float(np.std(pt[::3, ::3])) / max(float(np.std(hp[::3, ::3])), 1e-12), 2)} %")
+                limpias.append((etiqueta, np.clip(capa - pt, 0, 1).astype(np.float32)))
+            capas = limpias
+            txt += "; quitado el patrón fijo de 2 px de la matriz Bayer (" + ", ".join(pct) + " de la escala fina)"
+        out = {}
+        for etiqueta, capa in capas:
+            ruta = destino / f"{base}_{etiqueta}{sufijo}.fit"
+            k = 2
+            while ruta.exists():
+                ruta = destino / f"{base}_{etiqueta}{sufijo}_{k}.fit"
+                k += 1
+            siril.save_image_file(capa, cab, str(ruta))
+            H.GUARDADOS.add(H._clave(ruta))             # capa de un master, no otro master (freno del Paso 5)
+            c = P._cielo(capa[np.newaxis])
+            ruido = c["ruido_rel"] * c["cielo"]
+            senal = float(np.percentile(capa[::3, ::3], 99.5)) - c["cielo"]
+            out[etiqueta] = {"fichero": str(ruta), "cielo": c["cielo"], "ruido": _r(ruido, 6),
+                             "senal_p995_en_ruidos": _r(senal / max(ruido, 1e-9), 1)}
+            _anotar_origen(ruta, [fichero or info.get("fichero")])
+        res[clave] = {"capas": out, "metodo": txt, "cruce_entre_capas": _cruce_dbx(capas)}
     cargada = H._info(siril).get("fichero")
     if previa and Path(previa).is_file():
         siril.cmd("load", H._arg_cmd(Path(previa)))
         if crudo_previo is not None and P._huella(P._crudo(siril)) != huella_previa:
             P._restaurar(siril, crudo_previo)              # tenía cambios sin guardar: se reponen
         cargada = previa
-    return {"capas": out, "metodo": metodo,
+    comparado = {}
+    if len(res) > 1:
+        im, dbx = res["imx571"], res["dbxtract"]
+        if "error" in dbx:
+            rec, por = "imx571", "DBXtract no se ha podido usar: " + dbx["error"]
+        else:
+            s_i = min(v["senal_p995_en_ruidos"] for v in im["capas"].values())
+            s_d = min(v["senal_p995_en_ruidos"] for v in dbx["capas"].values())
+            if s_d >= 1.1 * s_i and dbx["cruce_entre_capas"] <= im["cruce_entre_capas"] + 0.05:
+                rec = "dbxtract"
+                por = (f"DBXtract: capa débil {s_d} frente a {s_i} ruidos (≥ 10 % mejor) y correlación entre capas "
+                       f"{dbx['cruce_entre_capas']} frente a {im['cruce_entre_capas']}")
+            else:
+                rec = "imx571"
+                por = (f"mínimos cuadrados: DBXtract no mejora lo bastante (capa débil {s_d} frente a {s_i} ruidos, "
+                       f"correlación {dbx['cruce_entre_capas']} frente a {im['cruce_entre_capas']})")
+        comparado = {"candidatos": {k: v for k, v in res.items()}, "recomendado": rec, "motivo": por,
+                     "leyenda": "senal_p995_en_ruidos: percentil 99,5 menos el cielo, en ruidos del cielo (manda la capa "
+                                "débil). cruce_entre_capas: correlación entre las dos capas (binado 8×, sin lo más "
+                                "brillante); más alta = más mezcla sin separar. Mira la capa débil de los dos a 1:1 y "
+                                "sigue con las del método elegido (las _dbx son de DBXtract)."}
+        elegido = res[rec]
+    else:
+        elegido = next(iter(res.values()))
+        if "error" in elegido:
+            raise RuntimeError(elegido["error"])
+    return {"capas": elegido["capas"], "metodo": elegido["metodo"], **comparado,
             "imagen_cargada": cargada,
             "nota": f"Queda cargada: {Path(cargada).name if cargada else '¿?'}. Capas lineales: cada una sigue la fase "
                     "lineal (gradiente, ruido suave) abriéndola con abrirImagen. Con varios dual band, las capas de la misma "
