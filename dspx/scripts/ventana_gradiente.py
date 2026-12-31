@@ -154,8 +154,10 @@ def razones(nombre, resultados, rec, tope):
     if nombre == rec.get("recomendado"):
         n = sum(1 for k, x in M.items() if k != "sin tocar" and not fallos(x, tope))
         r = [] if mal else ["Es el único que cumple los límites." if n == 1 else
-                            "De los %d que cumplen los límites, es el que mejor resultado da con la regla: poco gradiente, sin "
-                            "llevarse objeto ni dejar un borde marcado." % n]
+                            "De los %d que cumplen los límites, es el que mejor resultado da con la regla: poco gradiente y cielo "
+                            "parejo, sin llevarse objeto ni dejar un borde marcado." % n]
+        if m.get("irregularidad_cielo") is not None:
+            r.append("Cielo desigual: %s." % num(_pct(m["irregularidad_cielo"]), 0, " %"))
         r.append(rec["motivo"].split(": ", 1)[-1].replace("-0.0 %", "0.0 %"))
         r[-1] = r[-1][:1].upper() + r[-1][1:]
         if mal:
@@ -169,6 +171,7 @@ def razones(nombre, resultados, rec, tope):
         partes = []
         for clave, texto, f, dec, suf, margen in (
                 ("gradiente_restante", "gradiente que queda", 100.0, 0, " %", 0.5),
+                ("irregularidad_cielo", "cielo desigual", 100.0, 0, " %", 0.5),
                 ("objeto_quitado_pct", "objeto quitado", 1.0, 1, " %", 0.05),
                 ("rojo_quitado_pct", "rojo de la nebulosa quitado", 1.0, 0, " %", 3.0),
                 ("manchas_peor_pct", "peor mancha de color", 1.0, 1, " %", 0.05),
@@ -199,17 +202,18 @@ def etiqueta(nombre, m, rec, tope):
 
 
 COLOR = {"Recomendado": VERDE, "Alternativa": AZUL, "No cumple": ROJO}
-COLUMNAS = (("estado", "Resultado", 12), ("grad", "Gradiente que queda", 19), ("obj", "Objeto quitado", 14),
+COLUMNAS = (("estado", "Resultado", 12), ("grad", "Gradiente que queda", 19), ("irreg", "Cielo desigual", 14), ("obj", "Objeto quitado", 14),
             ("rojo", "Rojo quitado", 13), ("copia", "Parecido al objeto", 18), ("mancha", "Peor mancha de color", 20), ("borde", "Peor borde", 11),
             ("neg", "Negativos", 10), ("seg", "Tiempo", 8))
-CORTOS = {"grad": "Gradiente", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg."}
-AYUDA = ("Cuanto más cerca de cero, mejor. En un campo de nebulosa, la mancha de color puede ser nebulosa. Gradiente que queda: 100 % es el de la original. "
+CORTOS = {"grad": "Gradiente", "irreg": "Desigual", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg."}
+AYUDA = ("Cuanto más cerca de cero, mejor. En un campo de nebulosa, la mancha de color puede ser nebulosa. Gradiente que queda: inclinación del fondo; 100 % es la de la original. Cielo desigual: diferencias entre zonas del cielo, también frente a la original; cuenta el peor de los dos. "
          "Objeto quitado: luz del objeto que se va con el fondo. Rojo quitado: color de la nebulosa que se va (sólo en nebulosas; negativo, lo conserva). Peor borde: diferencia con el centro, en σ del ruido; "
          "desde 1 σ se ve como una banda al estirar.")
 
 
 def fila(nombre, m, rec, tope):
     return (etiqueta(nombre, m, rec, tope), num(_pct(m.get("gradiente_restante")), 0, " %"),
+            num(_pct(m.get("irregularidad_cielo")), 0, " %"),
             num(m.get("objeto_quitado_pct"), 1, " %"), num(m.get("rojo_quitado_pct"), 0, " %"), num(m.get("copia_objeto"), 2),
             num(m.get("manchas_peor_pct"), 1, " %"), num(m.get("peor_borde_sigma"), 1, " σ"),
             num(m.get("negativos_pct"), 2, " %"), num(m.get("segundos"), 0, " s"))
