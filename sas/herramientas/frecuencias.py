@@ -66,42 +66,52 @@ def _mad(v):
     return m, 1.4826 * float(np.median(np.abs(v - m)))
 
 
-def combinar(leer, n, base, pesos, medir, suelo=SUELO, k=3.0, tol=0.25, hilos=4, latido=None):
+def combinar(leer, n, base, pesos, medir, suelo=SUELO, k=3.0, tol=0.25, hilos=4, latido=None, paralelo=1):
     """leer(i) → toma i alineada y normalizada (c, h, w) float32, NaN donde no hay dato. base: apilado de partida
     (c, h, w), NaN sin dato. pesos: los n pesos por ruido. medir(L) → {"fwhm", "exc", "exc_angulo"} de la luminancia
     de una toma ya alineada (None o sin "fwhm" si no se pudo: esa toma usa la PSF mediana de las demás).
+    paralelo: tomas preparadas a la vez en hilos (leer, medir la PSF, recortar y transformar); la suma sigue el orden
+    de las tomas, así que el resultado es el mismo que con 1 (31-dic: el paso iba toma a toma y tardaba 3,6 min con 76).
     Devuelve (resultado (c, h, w) float32, info)."""
     base = np.asarray(base, np.float32)
     c, h, w = base.shape
     hay = np.isfinite(base)
     b0 = np.where(hay, base, 0).astype(np.float32)
     fondo = [_mad(base[j, ::8, ::8])[0] for j in range(c)]
-    kw = _KW(hilos)
+    paralelo = max(1, int(paralelo or 1))
+    kw = _KW(max(1, int(hilos) // paralelo))
     num = [None] * c
     a1 = np.zeros((h, w // 2 + 1), np.float32)
-    fw, covs, pend, recortados, total = [], [], [], 0, 0
+    fw, covs, pend, cuentas = [], [], [], [0, 0]
 
-    def _sumar(i, a, cov):
-        nonlocal recortados, total
+    def _espectros(i, a, cov):                       # en un hilo: lo pesado de una toma, sin tocar lo común
         H = mtf(cov, (h, w), suelo)
         H *= np.float32(pesos[i])
-        np.add(a1, H, out=a1)
+        F, rec, tot = [], 0, 0
         for j in range(c):
             d = a[j] - b0[j]
             vale = np.isfinite(d) & hay[j]
             s = _mad(d[::4, ::4][vale[::4, ::4]])[1]
             lim = k * s + tol * np.maximum(b0[j] - fondo[j], 0)
-            recortados += int((np.abs(d[vale]) > lim[vale]).sum())
-            total += int(vale.sum())
+            rec += int((np.abs(d[vale]) > lim[vale]).sum())
+            tot += int(vale.sum())
             np.clip(d, -lim, lim, out=d)
             d[~vale] = 0
             f = _F.rfft2(d, **kw)
             f *= H
-            num[j] = f.astype(np.complex64) if num[j] is None else num[j] + f
+            F.append(f.astype(np.complex64))
+        return H, F, rec, tot
+
+    def _sumar(H, F, rec, tot):                      # en el hilo principal y en el orden de las tomas
+        np.add(a1, H, out=a1)
+        for j in range(c):
+            num[j] = F[j] if num[j] is None else num[j] + F[j]
+        cuentas[0] += rec
+        cuentas[1] += tot
         if latido:
             latido()
 
-    for i in range(n):
+    def _preparar(i):
         a = np.asarray(leer(i), np.float32)
         m = None
         try:
@@ -109,19 +119,41 @@ def combinar(leer, n, base, pesos, medir, suelo=SUELO, k=3.0, tol=0.25, hilos=4,
         except Exception:
             m = None
         if not m or not m.get("fwhm"):
+            return i, None, None
+        cov = psf_cov(m["fwhm"], m.get("exc"), m.get("exc_angulo"))
+        return i, (float(m["fwhm"]), cov), _espectros(i, a, cov)
+
+    def _en_orden(fn, idx):                          # resultados en el orden de idx, como mucho paralelo+1 en vuelo
+        if paralelo == 1:
+            for i in idx:
+                yield fn(i)
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(paralelo, thread_name_prefix="frecuencias") as ex:
+            vuelo, idx = [], list(idx)
+            for i in idx:
+                vuelo.append(ex.submit(fn, i))
+                if len(vuelo) > paralelo:
+                    yield vuelo.pop(0).result()
+                    if latido:
+                        latido()
+            while vuelo:
+                yield vuelo.pop(0).result()
+
+    for i, med, res in _en_orden(_preparar, range(n)):
+        if med is None:
             pend.append(i)
             continue
-        cov = psf_cov(m["fwhm"], m.get("exc"), m.get("exc_angulo"))
-        fw.append(float(m["fwhm"]))
-        covs.append(cov)
-        _sumar(i, a, cov)
-        del a
+        fw.append(med[0])
+        covs.append(med[1])
+        _sumar(*res)
+        del res
     if not covs:
         raise RuntimeError("no se pudo medir la PSF de ninguna toma alineada")
     if pend:
         cov_med = tuple(float(np.median([cv[q] for cv in covs])) for q in range(3))
-        for i in pend:
-            _sumar(i, np.asarray(leer(i), np.float32), cov_med)
+        for r in _en_orden(lambda i: _espectros(i, np.asarray(leer(i), np.float32), cov_med), pend):
+            _sumar(*r)
     out = np.empty_like(base)
     for j in range(c):
         num[j] /= a1
@@ -130,5 +162,5 @@ def combinar(leer, n, base, pesos, medir, suelo=SUELO, k=3.0, tol=0.25, hilos=4,
         num[j] = None
     info = {"suelo": suelo, "tomas": n, "sin_psf": len(pend), "fwhm_min": round(min(fw), 3),
             "fwhm_mediana": round(float(np.median(fw)), 3), "fwhm_max": round(max(fw), 3),
-            "recortado_pct": round(100.0 * recortados / max(total, 1), 3)}
+            "recortado_pct": round(100.0 * cuentas[0] / max(cuentas[1], 1), 3)}
     return out, info

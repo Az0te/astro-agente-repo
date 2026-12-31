@@ -69,12 +69,17 @@ CARPETAS_TIPO = (("darkflat", ("darkflat", "flatdark", "darkflats", "flatdarks")
 #  - registro con hora de cada fase en <salida>/registro_apilado_<grupo>.txt;
 #  - vigilante (faulthandler): si en VIGILANTE_S no hay ni un latido, vuelca la pila de TODOS los hilos al registro
 #    (lo mismo que un py-spy dump, sin instalar nada) para ver dónde se ha parado.
+# 31-dic: con 4 hilos en SASpro 2.3.x se colgó también en la PRIMERA pasada de la sesión (LBN 788, 76 tomas: 0 % de
+# CPU nada más empezar el alineado, ninguna toma alineada en 8 min). Se queda en 1.
 HILOS_ALINEADO = 1          # 0 = automático (hasta 4 hilos)
 # Calibración (15-dic): la lectura sigue en el hilo principal (ctx.load_image de SASpro), y dark/flat/cosmética,
 # debayer, medida de estrellas y guardado van en HILOS_CALIBRADO hilos (numpy/OpenCV/scipy sueltan el GIL). El
 # debayer de SASpro va con un candado, de uno en uno. No son procesos: dentro de SASpro (PyInstaller) un proceso nuevo
 # arrancaría otro SASpro. 1 = como antes, todo en serie. Mismo resultado bit a bit (probado con 24 tomas de M31).
-HILOS_CALIBRADO = 3
+HILOS_CALIBRADO = 8         # 31-dic: de 3 a 8 (la medida de estrellas era lo que más tardaba; el debayer sigue de uno en uno)
+# Candidato por frecuencias: tomas preparadas a la vez (leer, medir la PSF y transformar); misma suma y mismo orden,
+# resultado idéntico bit a bit al de 1 (probado con datos sintéticos el 31-dic).
+HILOS_FRECUENCIAS = 4
 # Alineado fino (29-dic): tras la matriz de astroalign (semejanza con ≤ 50 estrellas) se ajusta con TODAS las estrellas
 # medidas un modelo con distorsión y se interpola con ese mapa. En LBN 788 (SQA106, con cambio de meridiano) el error
 # sistemático baja de 0,26 px de media (0,76 en esquinas) a 0,03 y la FWHM del master un 0,6 %; con campos anchos o
@@ -1605,7 +1610,8 @@ def _apilarCandidatos(ctx, carpeta, salida, filtro=None, aprobados=None, referen
 
             out_f, inf_f = FR.combinar(_toma_norm, n, res[vb], [t["peso_ruido"] for t in tomas],
                                        lambda Lx: MP.medir_psf(Lx, posiciones=pp, snr_min=20.0, zonas=False),
-                                       suelo=FRECUENCIAS_SUELO, hilos=max(2, (os.cpu_count() or 4) // 2), latido=_ev)
+                                       suelo=FRECUENCIAS_SUELO, hilos=max(2, (os.cpu_count() or 4) // 2), latido=_ev,
+                                       paralelo=HILOS_FRECUENCIAS)
             vf = (metodos[0], "frecuencias")
             variantes.append(vf)
             res[vf] = out_f
