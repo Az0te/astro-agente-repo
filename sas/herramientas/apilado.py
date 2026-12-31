@@ -70,7 +70,10 @@ CARPETAS_TIPO = (("darkflat", ("darkflat", "flatdark", "darkflats", "flatdarks")
 #  - vigilante (faulthandler): si en VIGILANTE_S no hay ni un latido, vuelca la pila de TODOS los hilos al registro
 #    (lo mismo que un py-spy dump, sin instalar nada) para ver dónde se ha parado.
 # 31-dic: con 4 hilos en SASpro 2.3.x se colgó también en la PRIMERA pasada de la sesión (LBN 788, 76 tomas: 0 % de
-# CPU nada más empezar el alineado, ninguna toma alineada en 8 min). Se queda en 1.
+# CPU nada más empezar el alineado, ninguna toma alineada en 8 min). Se queda en 1. Fuera de SASpro (Python 3.12,
+# paquete independiente) el mismo caso da «access violation»: el núcleo numba parallel=True de astroalign (capa omp) y
+# el alineado fino no admiten varios hilos a la vez. Con un candado en esas partes no se cae, pero tarda MÁS (3,0 min
+# frente a 1,6 en 1 hilo): astroalign ya usa todos los núcleos por dentro. No merece la pena.
 HILOS_ALINEADO = 1          # 0 = automático (hasta 4 hilos)
 # Calibración (15-dic): la lectura sigue en el hilo principal (ctx.load_image de SASpro), y dark/flat/cosmética,
 # debayer, medida de estrellas y guardado van en HILOS_CALIBRADO hilos (numpy/OpenCV/scipy sueltan el GIL). El
