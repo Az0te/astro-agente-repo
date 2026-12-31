@@ -2,10 +2,6 @@
 
 ## Sin publicar
 
-- **Plugin Máscara por Rango para DSPX** (31 dic 2026, pedido por Discord; `dspx/plugins/` nuevo, `instalar/instalar.ps1`, READMEs):
-  - `mascara_por_rango.py` 0.1.0: máscara por luminosidad y por color con barras de cuatro tiradores, vista previa en tiempo real y botón para aplicarla. Probado solo con el módulo simulado de DSPX; falta confirmar en DSPX real «Aplicar como máscara».
-  - `instalar-plugins.ps1` (e `Instalar-Plugins.cmd`): copia los plugins a `Documentos\DSPX Scripts`, también sin el repositorio. El instalador general lo llama si encuentra DSPX.
-
 - **Selección de tomas también entre noches** (30 dic 2026, Rafael: «puedes mejorar el nuestro»; `sas/herramientas/apilado.py`, `sas/pruebas/seleccion_tomas.py`, `lineal/04-preprocesado.md`, anexo K):
   - `_seleccion_entre_noches`: tras la vuelta por noche, cada toma que queda se compara con todas las noches de su grupo; fuera si la FWHM pasa de 1,3 veces la mediana y la nota sin fondo no llega a 0,67; tope del 50 % del grupo entre las dos vueltas; aviso con las tomas quitadas por noche. Una noche borrosa entera antes pasaba, porque cada toma solo se comparaba con las de su noche. Idea de las reglas de Blink de SASpro.
   - Comprobado con las medidas de los 4018 lights de SQA106: las mismas 627 de antes y 194 más (M31 60 s del 7-sep, 66; IC 63 del 11-oct, 43, a 5,1 px frente a 2,2; IC 63 del 8-oct, 19; IC 417 Hα del 28-dic, 18). Las estrellas solas no sirven entre noches: quitaban noches finas con menos estrellas.

@@ -33,7 +33,7 @@ Si ya lo tienes, haz doble clic en `instalar\Instalar.cmd`. El script:
 - descarga o actualiza el repositorio en la carpeta que elijas (con Git o con el ZIP);
 - comprueba Node.js y, si falta, lo instala con `winget`;
 - **te guía para instalar la IA** que elijas, una o varias: **Claude** (la app Claude Desktop, que vale con una cuenta gratis, y Claude Code si tienes suscripción), **Codex**, **local con Ollama** (propone el modelo Qwen según la memoria de tu gráfica) o **Gemini** (abre la página de la clave gratuita y la guarda);
-- configura los servidores MCP (también el de DSPX) en Claude Desktop, Claude Code y Codex, la carpeta de scripts de Siril, los lanzadores de SASpro y los plugins de DSPX.
+- configura los servidores MCP (también el de DSPX) en Claude Desktop, Claude Code y Codex, la carpeta de scripts de Siril y los lanzadores de SASpro.
 
 Antes de tocar un fichero de configuración guarda una copia `.antes-astropilot`, y con `-Simular` dice lo que haría sin cambiar nada. Para actualizar más adelante, vuelve a ejecutarlo. Opciones y detalles en [`instalar/README.md`](instalar/README.md).
 
@@ -71,7 +71,6 @@ Detalles, herramientas e instalación del MCP en [`sas/README.md`](sas/README.md
 
 Además, en [`dspx/`](dspx/):
 
-- [`dspx/plugins/`](dspx/plugins/README.md): plugins con ventana para DSPX, que se instalan también sueltos y sin IA. El primero es **Máscara por Rango**: máscaras por luminosidad y color con barras deslizantes y vista previa en tiempo real (beta, aún sin probar en DSPX real).
 - `dspx/scripts/`: scripts de Python que se lanzan sin ventana con `DSPX.exe --run-script` (candidatos de gradiente, estirado, ruido, realces y final) o fuera de DSPX (separación con StarX, StarNet2 y Deep Star Removal; BlurX sólo en estrellas; alinear canales; medidas frente a una imagen de referencia). DSPX en modo seguro sólo deja leer la carpeta del script: copia antes allí `cielo.py`, `debil.py`, `ghs.py`, `halo.py`, `medidas.py` y `orton.py` de `sas/herramientas/` (no se versionan dos veces).
 - `dspx/evaluacion_dspx.md`: qué aporta DSPX y qué le falta para esta guía.
 - `dspx/mejoras_para_rogelio.md` y `dspx/propuestas_tecnicas_rogelio.md`: las mejoras propuestas a su autor, con medidas.

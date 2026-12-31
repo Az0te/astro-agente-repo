@@ -30,7 +30,6 @@ Para ver lo que haría sin cambiar nada: `Instalar.cmd -Simular` (o `Claude-MCP.
    - Servidores MCP (`sirilastropilot`, `setiastropilot`) en Claude Desktop, Claude Code y Codex, los que tengas. En Claude Desktop vale aunque esté recién instalado y sin abrir (crea `%APPDATA%\Claude`). Si la configuración de Claude Desktop está rota (JSON incompleto), la repara; quita los servidores viejos del proyecto (`pixinsight`, `picopilot`, `piastropilot`) cuyo fichero ya no existe.
    - Siril: añade `siril\puente` a las carpetas de scripts (Siril tiene que estar **cerrado**, porque guarda su configuración al salir).
    - SASpro: copia los lanzadores a `%LOCALAPPDATA%\SASpro\scripts` y define `SETIASTROPILOT_REPO`.
-   - DSPX: registra su MCP (`dspx-beta`) y copia los [plugins](../dspx/plugins/README.md) a `Documentos\DSPX Scripts`. La primera vez hay que añadir esa carpeta en DSPX (panel Scripts > Add Folder...).
 6. Crea `guia/perfil.md` a partir del ejemplo, si no existe.
 
 Antes de tocar un fichero de configuración guarda una copia con la extensión `.antes-astropilot`.

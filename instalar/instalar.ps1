@@ -8,7 +8,6 @@
 #   4. Guía para instalar la IA: Claude, Codex, local (Ollama) o Gemini / Guides the AI install: Claude, Codex, local, Gemini.
 #   5. Configura los servidores MCP (Claude Desktop, Claude Code, Codex), Siril y SASpro. DSPX trae su propio MCP
 #      (DSPX.exe --mcp): solo se registra / DSPX ships its own MCP server: it is only registered.
-#      Copia los plugins de DSPX a Documentos\DSPX Scripts / Copies the DSPX plugins to Documents\DSPX Scripts.
 #   6. Crea guia/perfil.md desde perfil-ejemplo.md / Creates guia/perfil.md from the example.
 # Copia de cada fichero de configuración tocado con .antes-astropilot / Backup of each config file touched: .antes-astropilot.
 #
@@ -741,26 +740,6 @@ function ConfigurarSas {
   Info (T "En SASpro, Flujos de trabajo > Scripts > Reload Scripts: aparece AstroPilot > SetiAstroPilot." "In SASpro, Workflows > Scripts > Reload Scripts: AstroPilot > SetiAstroPilot appears.")
 }
 if ($sasExe -and -not $SoloMCP) { Titulo "Seti Astro Suite Pro"; ConfigurarSas }
-
-# Plugins con ventana de DSPX (dspx\plugins). En memoria: así no depende de la directiva de ejecución de PowerShell.
-# DSPX window plugins (dspx\plugins). Run in memory, so it does not depend on the PowerShell execution policy.
-function ConfigurarDspx {
-  $dir = Join-Path $REPO "dspx\plugins"
-  $ps1 = Join-Path $dir "instalar-plugins.ps1"
-  if (-not (Test-Path -LiteralPath $ps1)) {
-    if ($Simular) { Haria (T "DSPX: copiar los plugins a Documentos\DSPX Scripts" "DSPX: copy the plugins to Documents\DSPX Scripts") }
-    else { Aviso ((T "Falta" "Missing") + " $ps1") }
-    return
-  }
-  try {
-    & ([scriptblock]::Create([System.IO.File]::ReadAllText($ps1))) -Origen $dir -Simular:$Simular -Idioma $Idioma
-    Nota (T "DSPX: la primera vez, en el panel Scripts > Add Folder... añade Documentos\DSPX Scripts para ver el plugin Máscara por Rango." `
-            "DSPX: the first time, in the Scripts panel > Add Folder... add Documents\DSPX Scripts to see the range mask plugin.")
-  } catch {
-    Aviso ((T "DSPX: no se pudieron copiar los plugins:" "DSPX: the plugins could not be copied:") + " $($_.Exception.Message)")
-  }
-}
-if ($dspxExe -and -not $SoloMCP) { Titulo "DSPX"; ConfigurarDspx }
 
 # --- 7. Perfil / Profile --------------------------------------------------------------------------------------------
 

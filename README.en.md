@@ -33,7 +33,7 @@ If you already have it, double-click `instalar\Instalar.cmd`. The script:
 - downloads or updates the repository in the folder you choose (with Git or the ZIP);
 - checks Node.js and installs it with `winget` if missing;
 - **guides you through installing the AI** you pick, one or several: **Claude** (the Claude Desktop app, which works with a free account, and Claude Code if you have a subscription), **Codex**, **local with Ollama** (it suggests a Qwen model based on your GPU memory) or **Gemini** (it opens the free key page and saves the key);
-- sets up the MCP servers (DSPX's too) in Claude Desktop, Claude Code and Codex, the Siril scripts folder, the SASpro launchers and the DSPX plugins.
+- sets up the MCP servers (DSPX's too) in Claude Desktop, Claude Code and Codex, the Siril scripts folder and the SASpro launchers.
 
 Before touching a config file it keeps a `.antes-astropilot` copy, and `-Simular` shows what it would do without changing anything. Run it again later to update. Options and details in [`instalar/README.en.md`](instalar/README.en.md).
 
@@ -71,7 +71,6 @@ Details, tools and MCP setup in [`sas/README.md`](sas/README.md) (Spanish).
 
 Also in [`dspx/`](dspx/) (Spanish):
 
-- [`dspx/plugins/`](dspx/plugins/README.en.md): plugins with a window for DSPX, which can also be installed on their own and without AI. The first one is the **range mask**: masks by luminosity and colour with sliders and a live preview (beta, not yet tested in the real DSPX).
 - `dspx/scripts/`: Python scripts run headless with `DSPX.exe --run-script` (gradient, stretch, noise, enhancement and final candidates) or outside DSPX (separation with StarX, StarNet2 and Deep Star Removal; BlurX on stars only; channel alignment; measurements against a reference image). DSPX in safe mode only lets a script read its own folder: copy `cielo.py`, `debil.py`, `ghs.py`, `halo.py`, `medidas.py` and `orton.py` from `sas/herramientas/` there first (they are not versioned twice).
 - `dspx/evaluacion_dspx.md`: what DSPX brings and what it lacks for this guide.
 - `dspx/mejoras_para_rogelio.md` and `dspx/propuestas_tecnicas_rogelio.md`: improvements proposed to its author, with measurements.
