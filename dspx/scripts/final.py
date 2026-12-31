@@ -9,8 +9,8 @@
 # id = "tipo"
 # label = "Tipo de objeto"
 # type = "choice"
-# choices = ["galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura", "cumulo:Cúmulo"]
-# default = "galaxia"
+# choices = ["elegir:(elige uno)", "galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura", "cumulo:Cúmulo"]
+# default = "elegir"
 # [[tool.dspx.parameters]]
 # id = "prefijo"
 # label = "Prefijo de los archivos (vacío: el nombre de la imagen)"
@@ -38,6 +38,7 @@ import medidas as M
 img = dspx.image()
 D = os.path.join(comun.AQUI, "tmp")
 VER = comun.prefijo(img, dspx.params)
+TIPO = comun.tipo(dspx.params)
 P0 = img.pixels().astype(np.float32)
 C, H, W = P0.shape
 _e = os.path.join(D, "estrellas.npy")
@@ -229,7 +230,7 @@ if OBJ and "estrellas_medias" in OBJ:
 else:
     sanos = [m for m in est if m["altos_pct"] < 0.05 and m["modo"] == "canal"]
     elegida, en_rango = debil.elegir_visibles(sanos or est, lambda m: m["visibles_pct"],
-                                              lambda m: m["area_visible_pct"], debil.objetivo_visibles(dspx.params.tipo))
+                                              lambda m: m["area_visible_pct"], debil.objetivo_visibles(TIPO))
 dspx.log("ELEGIDO estrellas %s (en rango: %s; %d estrellas detectadas)" % (elegida["id"], en_rango, ys.size))
 Es = estirar(elegida)
 del E

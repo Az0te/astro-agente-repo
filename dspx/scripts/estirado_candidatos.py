@@ -9,8 +9,8 @@
 # id = "tipo"
 # label = "Tipo de objeto"
 # type = "choice"
-# choices = ["galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura", "cumulo:Cúmulo"]
-# default = "galaxia"
+# choices = ["elegir:(elige uno)", "galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura", "cumulo:Cúmulo"]
+# default = "elegir"
 # [[tool.dspx.parameters]]
 # id = "prefijo"
 # label = "Prefijo de los archivos (vacío: el nombre de la imagen)"
@@ -36,7 +36,7 @@ img = dspx.image()
 VER = comun.prefijo(img, dspx.params)
 P0 = img.pixels().astype(np.float32)
 C, H, W = P0.shape
-CIELO, RUIDO = comun.TIPOS[dspx.params.tipo]
+CIELO, RUIDO = comun.TIPOS[comun.tipo(dspx.params)]
 cero0 = [float((P0[k] <= 1e-5).mean()) * 100 for k in range(C)]
 Z = comun.Zonas(P0)
 nucleo, objeto = Z.nucleo, Z.objeto

@@ -88,7 +88,9 @@ Están en `dspx/scripts/` y valen para cualquier imagen: buscan solos el cielo, 
 distancias van en proporción al tamaño de la imagen. Lo que depende del objeto se elige con `tipo` (`galaxia`,
 `nebulosa`, `oscura`, `cumulo`). No traen rutas ni coordenadas: todo se da al lanzarlos.
 
-**Dentro de DSPX**, desde su editor de scripts o sin ventana:
+**Dentro de DSPX**, desde *Scripts > Scripts...*: la primera vez, *Add Folder...* con `dspx\scripts` (así no pide permiso
+cada vez que cambian). Al pulsar *Run* sale la ventana de ajustes, donde se elige el tipo. *Run Script File...* no la abre:
+ahí hay que escribir el tipo (`nebulosa`) en los argumentos. Sin tipo, el script se para y lo dice. Sin ventana:
 
 `DSPX.exe --run-script <script> --python <python con numpy> --file <imagen> --work <carpeta> --param tipo=nebulosa`
 
@@ -98,7 +100,7 @@ El modo seguro sólo deja leer la carpeta del script. El instalador copia allí 
 
 | Paso | Script | Imagen abierta | Parámetros y ficheros |
 |---|---|---|---|
-| L9 | `gradiente_candidatos.py` | lineal en color | `tipo`, `graxpert`, `guardar`, `prefijo`; la última línea del Log, `RECOMENDADO`, dice cuál gana y por qué. En nebulosa que llena el campo, elegir `nebulosa` u `oscura` |
+| L9 | `gradiente_candidatos.py` | lineal en color | `tipo`, `graxpert`, `guardar`, `ventana`, `prefijo`. Al acabar abre una ventana con las previas (imagen corregida y gradiente eliminado), las medidas y por qué gana o no cada candidato; el script espera a que se cierre. Sin nadie delante, `--param ventana=false`: el Log lleva las mismas razones y la línea `RECOMENDADO`. En nebulosa que llena el campo, elegir `nebulosa` u `oscura`: mide también el rojo (Hα) que quita cada uno. La crominancia sale completa, al 50 % y «sin nebulosa» |
 | L15 | `dsr_npy.py` | lineal | deja `dsr.npy` para `separar_fuera.py` |
 | NL1 | `estirado_candidatos.py` | lineal sin estrellas | `tipo`, `prefijo`; opcional `tmp/estirado.json` |
 | NL5 | `realces.py` | estirada sin estrellas | `prefijo`; opcional `tmp/objetivo.json` |
