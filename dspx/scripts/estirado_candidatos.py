@@ -1,50 +1,47 @@
 # /// script
-# dependencies = ["numpy"]
+# requires-python = ">=3.9"
 # [tool.dspx]
-# name = "AstroPilot: candidatos de estirado al fallo (galaxia)"
+# name = "AstroPilot: candidatos de estirado al fallo"
+# description = "Compara estirados de la guía y de DSPX sobre la imagen lineal sin estrellas y los mide. No cambia la imagen."
+# author = "astro-agente-repo"
+# api = ">=0.2"
+# [[tool.dspx.parameters]]
+# id = "tipo"
+# label = "Tipo de objeto"
+# type = "choice"
+# choices = ["galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura", "cumulo:Cúmulo"]
+# default = "galaxia"
+# [[tool.dspx.parameters]]
+# id = "prefijo"
+# label = "Prefijo de los archivos (vacío: el nombre de la imagen)"
+# type = "text"
 # ///
-"""NL1: candidatos de estirado sobre la starless lineal (abrir con --file). Nuestro GHS al fallo (ghs.py, cielo 0,07 y
-ruido ≤ 0,12 de galaxia), el mismo GHS al fallo hecho con Hyperbolic Stretch de DSPX en pasadas cortas, y Stretch
-Fusion de DSPX. Mide cielo, ruido relativo, negros recortados por canal (los que añade el estirado), luces, meseta del
-núcleo, contraste de los brazos frente al ruido y color del cielo; deja previas JPG y guarda cada candidato en XISF.
-Necesita medidas.py y ghs.py al lado. Prefijo de los archivos en tmp/version.txt."""
+"""NL1: candidatos de estirado sobre la imagen lineal sin estrellas. Nuestro GHS al fallo (ghs.py, con el cielo y el ruido
+que pide la guía para el tipo de objeto), el mismo GHS al fallo hecho con Hyperbolic Stretch de DSPX en pasadas cortas, y Stretch
+Fusion de DSPX. Mide cielo, ruido relativo, negros recortados por canal (los que añade el estirado), luces, meseta de
+la zona más brillante, contraste del objeto frente al ruido y color del cielo; deja previas JPG (si hay Pillow) y guarda
+cada candidato en XISF. Necesita cielo.py, medidas.py y ghs.py al lado. Ajustes propios, opcionales, en tmp/estirado.json:
+{"ghs": [[modo, ruido], ...], "dspx_ghs": true/false, "sf": [[nombre, {ajustes}], ...]}"""
 import json
-import os
 import time
 
 import numpy as np
-from PIL import Image
 
+import comun
 import dspx
 import ghs
 import medidas as M
 
 img = dspx.image()
-_v = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp", "version.txt")
-VER = open(_v, encoding="utf-8").read().strip() if os.path.exists(_v) else "v1d"
+VER = comun.prefijo(img, dspx.params)
 P0 = img.pixels().astype(np.float32)
 C, H, W = P0.shape
-CEN = (2047, 3022)                       # núcleo de M31 (y, x)
-CIELO, RUIDO = 0.07, 0.12
+CIELO, RUIDO = comun.TIPOS[dspx.params.tipo]
 cero0 = [float((P0[k] <= 1e-5).mean()) * 100 for k in range(C)]
-z = M.zonas_objeto_cielo(P0)
-obj = z["obj_px"]
-yy, xx = np.ogrid[:H, :W]
-nucleo = (yy - CEN[0]) ** 2 + (xx - CEN[1]) ** 2 < 250 ** 2
-brazos = obj & ~((yy - CEN[0]) ** 2 + (xx - CEN[1]) ** 2 < 500 ** 2)
+Z = comun.Zonas(P0)
+nucleo, objeto = Z.nucleo, Z.objeto
 res = []
-_j = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp", "estirado.json")
-CFG = json.load(open(_j, encoding="utf-8")) if os.path.exists(_j) else {}
-# {"ghs": [[modo, ruido], ...], "dspx_ghs": true/false, "sf": [[nombre, {ajustes}], ...]}
-
-
-def jpg(q, nombre):
-    a = np.clip(np.moveaxis(q, 0, -1), 0, 1)
-    full = Image.fromarray((a[::4, ::4] * 255 + 0.5).astype(np.uint8))
-    full.save("previa_%s_%s_completa.jpg" % (VER, nombre), quality=90)
-    y0, x0 = CEN[0] - 600, CEN[1] - 800
-    Image.fromarray((a[y0:y0 + 1200, x0:x0 + 1600] * 255 + 0.5).astype(np.uint8)).save(
-        "previa_%s_%s_nucleo.jpg" % (VER, nombre), quality=90)
+CFG = comun.leer_json("estirado.json") or {}
 
 
 def medir(nombre, q, seg, extra=None):
@@ -52,13 +49,12 @@ def medir(nombre, q, seg, extra=None):
     L = M.lum(q)
     cp = M.cielo_por_canal(q, c["_celdas"])
     cero = [round(float((q[k] <= 1e-5).mean()) * 100 - cero0[k], 4) for k in range(C)]
-    # M31 v1e (30 dic 2026): en luminancia el canal R del bulbo llegaba a 1 con L 0,85 y salía una mancha plana de
-    # 71 px de radio que la meseta por L no veía: la meseta se mide con el canal más alto
+    # la meseta se mide con el canal más alto: un canal puede llegar a 1 con la luminancia en 0,85 y dejar una mancha plana
     mes = float(np.sqrt(((q.max(axis=0) >= 0.98) & nucleo).sum() / np.pi))
     m = {"cielo": c["cielo"], "cielo_rgb": [round(float(v), 4) for v in cp], "ruido_rel": c["ruido_rel"],
          "negros_nuevos_pct_rgb": cero, "luces_095_pct": c["alto_pct"], "pico_nucleo": round(float(L[nucleo].max()), 4),
-         "meseta_nucleo_px": round(mes, 1), "mediana_brazos": round(float(np.median(L[brazos])), 4),
-         "contraste_brazos_ruido": round(M.contraste_local(L, brazos, r=16) / max(c["ruido"], 1e-9), 2),
+         "meseta_nucleo_px": round(mes, 1), "mediana_objeto": round(float(np.median(L[objeto])), 4),
+         "contraste_objeto_ruido": round(M.contraste_local(L, objeto, r=16) / max(c["ruido"], 1e-9), 2),
          "segundos": round(seg, 1)}
     dz = M.dominante_zonas(q[:, ::2, ::2])
     if dz:
@@ -77,17 +73,17 @@ def medir(nombre, q, seg, extra=None):
         m.update(extra)
     res.append({"id": nombre, **m})
     dspx.log("CANDIDATO " + json.dumps({"id": nombre, **m}, ensure_ascii=False))
-    jpg(q, nombre)
+    comun.previas(q, "%s_%s" % (VER, nombre), Z.cx, Z.cy)
 
 
 def guardar(nombre, q):
     img.write(np.ascontiguousarray(q, dtype=np.float32))
-    img.save("M31_DSPX_%s_NL1_%s.xisf" % (VER, nombre))
+    img.save("%s_NL1_%s.xisf" % (VER, nombre))
     dspx.clear_undo()
 
 
 # 1-2. Nuestro GHS al fallo (numpy), luminancia (color conservado) y enlazado
-for modo, rl in CFG.get("ghs", [["luminancia", RUIDO], ["enlazado", RUIDO]]):
+for modo, rl in CFG.get("ghs", [["luminancia", RUIDO], ["enlazado", RUIDO]] if C == 3 else [["luminancia", RUIDO]]):
     t0 = time.time()
     q, info = ghs.al_fallo(P0, cielo=CIELO, ruido=rl, modo=modo)
     nom = "ghs_fallo_" + modo + ("" if rl == RUIDO else "_ruido%03d" % round(rl * 100))
@@ -158,7 +154,7 @@ for nom, aj in CFG.get("sf", [["dspx_stretchfusion", dict(skyTarget=CIELO)],
     del q
 
 ok = [r for r in res if not r["no_cumple"]] or res
-mejor = max(ok, key=lambda r: r["contraste_brazos_ruido"])
+mejor = max(ok, key=lambda r: r["contraste_objeto_ruido"])
 dspx.log("ELEGIDO " + mejor["id"])
 dspx.log("RESUMEN " + json.dumps(res, ensure_ascii=False))
 img.write(P0)

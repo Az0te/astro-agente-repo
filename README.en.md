@@ -12,7 +12,7 @@ It includes these parts:
 
 - **[SirilAstroPilot](siril/README.md)** (`siril/`): the assistant for **Siril**, with a chat inside the program and an MCP server. See [SirilAstroPilot](#sirilastropilot).
 - **[SetiAstroPilot](sas/README.md)** (`sas/`): the assistant for **Seti Astro Suite Pro (SASpro)**, with a chat inside the program and an MCP server. See [SetiAstroPilot](#setiastropilot).
-- **DSPX** (`dspx/`, beta): DSPX ships its own MCP server; the installer registers it and the guide has its annex. See [DSPX](#dspx-beta).
+- **DSPX** (`dspx/`, beta): DSPX ships its own MCP server; the installer registers it, sets up the scripts and prepares the guide for Claude. See [DSPX](#dspx-beta).
 - **Processing guide** (`guia/`): a detailed manual, in Spanish, that Claude loads as a *skill*. The assistant answers in the language you ask in (English or any other), even though the guide is in Spanish. It follows the workflow: 17 steps of the linear phase, 11 of the non-linear phase and appendices (quality checks, anti-patterns, workflows by object type, glossary, and the how-to for each program); each step is a file with the why, the parameters, the function that does it and the check to verify it. It is the main part: it gathers techniques, traps, starting values and quality checks learned in real processing sessions.
 
 ## Principle
@@ -67,13 +67,14 @@ Details, tools and MCP setup in [`sas/README.md`](sas/README.md) (Spanish).
 
 1. Requirements: DSPX 1.0 Beta 58 or later, on Windows.
 2. The [installer](#quick-install-on-windows) (or `instalar\Claude-MCP.cmd`) finds `DSPX.exe` and registers the `dspx-beta` server in Claude Desktop (also the Microsoft Store version), Claude Code and Codex, without touching the other servers.
-3. In DSPX, *Edit > Preferences > Assistants (MCP)*: turn the connection on, set «Pictures of images» to *Ask* (otherwise the assistant cannot see previews) and add your image folders to the trusted ones (otherwise every open asks for a card).
+3. Upload the guide to Claude: the installer leaves `astro-procesado.zip` in the repository folder. In Claude, *Customize > Skills > + > Create skill > Upload a skill* (with *Code execution and file creation* on in *Settings > Capabilities*; a free account works). DSPX needs it (its MCP does not send our rules); do it again when the guide is updated. The ZIP contains your `perfil.md`: do not share it.
+4. In DSPX, *Edit > Preferences > Assistants (MCP)*: turn the connection on, set «Pictures of images» to *Ask* (otherwise the assistant cannot see previews) and add your image folders to the trusted ones (otherwise every open asks for a card).
 
 Also in [`dspx/`](dspx/) (Spanish):
 
-- `dspx/scripts/`: Python scripts run headless with `DSPX.exe --run-script` (gradient, stretch, noise, enhancement and final candidates) or outside DSPX (separation with StarX, StarNet2 and Deep Star Removal; BlurX on stars only; channel alignment; measurements against a reference image). DSPX in safe mode only lets a script read its own folder: copy `cielo.py`, `debil.py`, `ghs.py`, `halo.py`, `medidas.py` and `orton.py` from `sas/herramientas/` there first (they are not versioned twice).
+- `dspx/scripts/`: Python scripts for any image, with no fixed paths or coordinates. They find the sky and the object themselves, and you tell them the type (`galaxia`, `nebulosa`, `oscura` for dark nebulae, or `cumulo`). Some run inside DSPX (gradient, stretch, enhancement and final candidates) and others outside (separation with StarX, StarNet2 and Deep Star Removal; noise; BlurX on stars only; measurements of the final). How to use each one: [Annex M, Scripts](guia/anexos/M-dspx.md#scripts). The installer copies the six files they need from `sas/herramientas/` into that folder.
 
-Status: **beta**, tested end to end with an M31 HDR master (30 Dec 2026). Known limits: StarX, NoiseX and StarNet2 cannot be run from DSPX scripts (they run outside, with `sas/herramientas/rc.py` and the StarNet2 command line); Deep Star Removal eats small galaxies (M32, M110); there is no bulk approval (one card per step or per route), and DSPX does not support local AI yet (Ollama, Pyroclast): commercial assistants only.
+Status: **beta**. The chain was tested end to end with an M31 HDR master (30 Dec 2026); the scripts were made general afterwards, and that version has been tested with simulated images (galaxy, nebula and cluster), not yet in DSPX. Known limits: StarX, NoiseX and StarNet2 cannot be run from DSPX scripts (they run outside, with `sas/herramientas/rc.py` and the StarNet2 command line); Deep Star Removal can eat small galaxies; there is no bulk approval (one card per step or per route), and DSPX does not support local AI yet (Ollama, Pyroclast): commercial assistants only.
 
 ## Which AI to use and how to set it up
 

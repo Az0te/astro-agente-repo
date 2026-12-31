@@ -8,7 +8,7 @@ Cuenta con tiktoken (cl100k_base) si está instalado; si no, caracteres / 3,5. L
 de cada modelo (Claude, Qwen…) da cifras algo distintas, pero sirven para repartir el contexto. Reescribe el bloque que
 va desde «## Índice» hasta la línea «**Cómo en cada programa».
 
-«Se lee siempre» = SKILL.md + el arranque del anexo del programa (I en Siril, K en SASpro), cortado como lo corta
+«Se lee siempre» = SKILL.md + el arranque del anexo del programa (I en Siril, K en SASpro, M en DSPX), cortado como lo corta
 por_paso.guia_corta: hasta el segundo apartado «## ». Límite de ficha: MAX_FICHA de sas/herramientas/por_paso.py
 (lo que devuelve paso(), con la cabecera «=== guia/… ===»); avisa por encima del 95 %. Sale con código 1 si alguna
 ficha (o lo que carga paso('cometa'): el bloque de cometas del anexo D) pasa del límite.
@@ -21,7 +21,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[2]
 GUIA = RAIZ / "guia"
 SKILL = GUIA / "SKILL.md"
-ANEXOS = {"Siril": "anexos/I-siril.md", "SASpro": "anexos/K-saspro.md"}
+ANEXOS = {"Siril": "anexos/I-siril.md", "SASpro": "anexos/K-saspro.md", "DSPX": "anexos/M-dspx.md"}
 # MAX_FICHA, GRUPOS y la lectura de fichas («fichero.md#ancla») se toman del propio por_paso.py, para no desfasarse.
 _spec = importlib.util.spec_from_file_location("por_paso", RAIZ / "sas" / "herramientas" / "por_paso.py")
 por_paso = importlib.util.module_from_spec(_spec)
@@ -97,7 +97,8 @@ def bloque():
     ar = {p: tokens(arranque(rel)) for p, rel in ANEXOS.items()}
     lineas.append(f"**Se lee siempre:** SKILL.md ~{redondear(sk)} y el arranque del anexo del programa "
                   f"([I](anexos/I-siril.md#arranque) ~{redondear(ar['Siril'])} en Siril, "
-                  f"[K](anexos/K-saspro.md#arranque) ~{redondear(ar['SASpro'])} en SASpro). **Con 32k de contexto, no "
+                  f"[K](anexos/K-saspro.md#arranque) ~{redondear(ar['SASpro'])} en SASpro, "
+                  f"[M](anexos/M-dspx.md#arranque) ~{redondear(ar['DSPX'])} en DSPX). **Con 32k de contexto, no "
                   f"cargar más de una ficha y su apartado del anexo a la vez.** Cifras regeneradas con "
                   f"`pruebas/guia/indice_tokens.py`.")
     lineas.append("")

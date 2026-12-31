@@ -16,10 +16,14 @@
 # label = "Guardar los candidatos propios (XISF) en la carpeta de trabajo"
 # type = "boolean"
 # default = true
+# [[tool.dspx.parameters]]
+# id = "prefijo"
+# label = "Prefijo de los archivos (vacío: el nombre de la imagen)"
+# type = "text"
 # ///
 """Candidatos de gradiente (paso L9 de la guía) dentro de DSPX.
 
-Necesita halo.py y medidas.py (copias de sas/herramientas) en la misma carpeta que este script: el modo seguro de DSPX no
+Necesita cielo.py, halo.py y medidas.py (copias de sas/herramientas) en la misma carpeta que este script: el modo seguro de DSPX no
 deja leer otras carpetas. No cambia la imagen: cada proceso de DSPX se deshace tras medirlo. Escribe las métricas en el Log
 (una línea JSON por candidato y un resumen) y, si se pide, los candidatos propios como XISF en la carpeta de trabajo.
 """
@@ -29,6 +33,7 @@ import time
 import numpy as np
 
 import dspx
+import comun
 import cielo
 import halo
 import medidas
@@ -36,6 +41,9 @@ import medidas
 img = dspx.image()
 p0 = img.pixels().astype(np.float32)
 H, W = p0.shape[1:]
+VER = comun.prefijo(img, dspx.params)
+if p0.shape[0] != 3:
+    raise SystemExit("Este script necesita una imagen en color; en una mono usa Background Extraction y GraXpert.")
 dspx.log("Imagen %dx%dx%d" % (p0.shape[2], p0.shape[1], p0.shape[0]))
 
 t = time.time()
@@ -113,9 +121,8 @@ if croma is not None:
     medir("propio fuera del halo + crominancia", croma, seg)
 
 # Cadenas con nuestros modelos de cielo (cielo.py, port de gradbordes.js): sobre un método que no se coma el objeto, el
-# «gradiente de bordes» y el «cielo con máscara». En M31 (16-nov, SASpro/PI) halo + croma + cielo con máscara fue lo
-# mejor (0,6 % de galaxia, desnivel 0,007, color 0,002) y el ganador de PI fue MGC + bordes + cielo con máscara.
-guardar = {"M31_grad_halo": poly, "M31_grad_halo_croma": croma}
+# «gradiente de bordes» y el «cielo con máscara».
+guardar = {VER + "_grad_halo": poly, VER + "_grad_halo_croma": croma}
 masc, ncc, ntot = cielo.mascara_cielo(medidas.binar(medidas.lum(p0), cielo.B))
 dspx.log("cielo con máscara: %d de %d cajas de cielo" % (ncc, ntot))
 fuentes = [("propio fuera del halo + crominancia", croma)]
@@ -132,7 +139,7 @@ for nom0, q0 in fuentes:
         q = fn(q0)
         medir(nom0 + suf, q, time.time() - t0)
         if nom0.startswith("propio"):
-            guardar["M31_grad_halo_croma" + suf.replace(" + ", "_").replace(" ", "_")] = q
+            guardar[VER + "_grad_halo_croma" + suf.replace(" + ", "_").replace(" ", "_")] = q
 
 dspx.clear_undo()
 if dspx.params.guardar:
@@ -148,4 +155,6 @@ if dspx.params.guardar:
         except (dspx.LicenseError, OSError, PermissionError) as e:
             dspx.log("No se guardó %s: %s" % (nombre, e), "warning")
 
+img.write(p0)
+dspx.clear_undo()
 dspx.log("RESUMEN " + json.dumps(resultados, ensure_ascii=False))

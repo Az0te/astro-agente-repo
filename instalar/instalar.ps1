@@ -7,7 +7,8 @@
 #   3. Comprueba Node.js 18+ (lo instala con winget si falta) / Checks Node.js 18+ (installs it with winget if missing).
 #   4. Guía para instalar la IA: Claude, Codex, local (Ollama) o Gemini / Guides the AI install: Claude, Codex, local, Gemini.
 #   5. Configura los servidores MCP (Claude Desktop, Claude Code, Codex), Siril y SASpro. DSPX trae su propio MCP
-#      (DSPX.exe --mcp): solo se registra / DSPX ships its own MCP server: it is only registered.
+#      (DSPX.exe --mcp): se registra, se dejan listos sus scripts y se prepara la guía en un ZIP para subirla a Claude /
+#      DSPX ships its own MCP server: it is registered, its scripts are made ready and the guide is zipped to upload to Claude.
 #   6. Crea guia/perfil.md desde perfil-ejemplo.md / Creates guia/perfil.md from the example.
 # Copia de cada fichero de configuración tocado con .antes-astropilot / Backup of each config file touched: .antes-astropilot.
 #
@@ -750,6 +751,59 @@ if (-not $SoloMCP -and -not (Test-Path -LiteralPath $perfil) -and (Test-Path -Li
   $t = T "Creado guia\perfil.md: rellénalo con tu equipo, tu cielo y tus rutas." "Created guia\perfil.md: fill it in with your equipment, sky and paths."
   if ($Simular) { Haria $t } else { Copy-Item -LiteralPath $ejemplo -Destination $perfil; Ok $t }
 }
+
+# --- 8. DSPX: scripts y skill / scripts and skill -------------------------------------------------------------------
+# Va después del perfil para que la skill lo lleve dentro / after the profile, so the skill includes it.
+
+# DSPX en modo seguro solo deja leer la carpeta del script: copia al lado los ficheros que usan / helper files next to the scripts.
+function PrepararScriptsDspx {
+  $destino = Join-Path $REPO "dspx\scripts"
+  $origen = Join-Path $REPO "sas\herramientas"
+  $ficheros = @("cielo.py", "debil.py", "ghs.py", "halo.py", "medidas.py", "orton.py")
+  $faltan = @($ficheros | Where-Object { -not (Test-Path -LiteralPath (Join-Path $origen $_)) })
+  if ($faltan.Count -or -not (Test-Path -LiteralPath $destino)) {
+    Aviso (T "DSPX: el repositorio está incompleto y no puedo preparar los scripts. Actualízalo." "DSPX: the repository is incomplete and the scripts cannot be prepared. Update it."); return
+  }
+  $viejos = @($ficheros | Where-Object { -not (MismoTexto (Join-Path $destino $_) (Join-Path $origen $_)) })
+  if (-not $viejos.Count) { Info (T "DSPX: los scripts ya están listos." "DSPX: the scripts are already set up."); return }
+  $t = (T "DSPX: scripts listos en" "DSPX: scripts ready in") + " $destino ($($viejos -join ', '))"
+  if ($Simular) { Haria $t; return }
+  foreach ($n in $viejos) { Copy-Item -LiteralPath (Join-Path $origen $n) -Destination (Join-Path $destino $n) -Force }
+  Ok $t
+}
+
+# DSPX no manda nuestras reglas al conectarse (Siril y SASpro sí), así que con él hace falta subir la guía como skill.
+# El ZIP lleva una carpeta astro-procesado con barras normales (Compress-Archive de PowerShell 5.1 las pone al revés).
+function PrepararSkill {
+  $guia = Join-Path $REPO "guia"
+  $zip = Join-Path $REPO "astro-procesado.zip"
+  $t = (T "Guía preparada para Claude:" "Guide ready for Claude:") + " $zip"
+  if ($Simular) { Haria $t }
+  else {
+    $tmp = "$zip.tmp"
+    try {
+      Add-Type -AssemblyName System.IO.Compression
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+      $z = [System.IO.Compression.ZipFile]::Open($tmp, [System.IO.Compression.ZipArchiveMode]::Create)
+      try {
+        foreach ($f in (Get-ChildItem -LiteralPath $guia -Recurse -File)) {
+          $rel = Barras $f.FullName.Substring($guia.Length).TrimStart('\', '/')
+          if ($rel -match '^herramientas/|__pycache__|\.antes-astropilot') { continue }
+          [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $f.FullName, "astro-procesado/$rel")
+        }
+      } finally { $z.Dispose() }
+      Move-Item -LiteralPath $tmp -Destination $zip -Force
+      Ok $t
+    } catch {
+      if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+      Aviso ((T "No he podido preparar la guía en ZIP:" "Could not prepare the guide ZIP:") + " $($_.Exception.Message)"); return
+    }
+  }
+  Nota (T "DSPX: sube la guía a Claude una vez (y otra vez cuando se actualice). En Claude, Customize > Skills > + > Create skill > Upload a skill, y elige $zip. Lleva dentro tu perfil.md: no compartas ese ZIP." `
+          "DSPX: upload the guide to Claude once (and again when it is updated). In Claude, Customize > Skills > + > Create skill > Upload a skill, and pick $zip. It contains your perfil.md: do not share that ZIP.")
+}
+if ($dspxExe -and -not $SoloMCP) { Titulo "DSPX"; PrepararScriptsDspx; PrepararSkill }
 
 # --- Resumen / Summary ----------------------------------------------------------------------------------------------
 
