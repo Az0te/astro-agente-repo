@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 
+import halo
 import medidas
 
 LADO = 1100                       # lado mayor de las previas guardadas, en píxeles
@@ -43,8 +44,8 @@ class Previas:
         self.med = {k: [_mediana(c) for c in a] for k, a in mini.items()}
         self.sig = [max(1e-9, float(np.median([_mad(a[c]) for a in mini.values()]))) for c in range(self.n)]
         quitado = [self._modelo(k) for k in mini if k != "sin tocar"]
-        # Percentil y no máximo: las estrellas que algún método copia en el modelo taparían el gradiente.
-        self.amp = max([float(np.percentile(np.abs(m[:, ::3, ::3]), 99)) for m in quitado] or [0.0]) or 1e-9
+        # La misma escala para todos: percentil (alguno copia estrellas) y mediana, para que uno muy malo no apague al resto.
+        self.amp = max(1e-9, float(np.median([np.percentile(np.abs(m[:, ::3, ::3]), 99) for m in quitado]))) if quitado else 1e-9
         self.memoria = {}
 
     def _modelo(self, k):
@@ -83,6 +84,31 @@ def encajar(a, ancho, alto):
     return a[(np.arange(nh) + 0.5).astype(int) * a.shape[0] // nh][:, (np.arange(nw) + 0.5).astype(int) * a.shape[1] // nw]
 
 
+# ---------------------------------------------------------------- rojo de la nebulosa
+
+ROJO_MAX = 40.0                   # % del rojo de la nebulosa que se tolera perder. Con IC 1396 (31 dic 2026) la crominancia
+#                                   completa quita más de la mitad y al 50 %, cerca de un tercio
+
+
+def rojo_quitado(mini, referencia):
+    """% del exceso de rojo (R−G) de las zonas más rojas del campo que quita cada candidato, frente a la referencia, un
+    polinomio de grado 2 que no puede seguir la nebulosa. «Objeto quitado» mide luz y no ve esto: la crominancia apenas toca
+    la luminancia. Negativo: deja más rojo que la referencia. {} si no hay zonas rojas que medir."""
+    k = max(1, max(mini[referencia].shape[1:]) // 200)
+
+    def exceso(a):
+        m = [halo._binar_mediana(c, k) for c in a[:2]]            # la mediana quita las estrellas
+        d = halo._suave(m[0] - m[1], 2)
+        return d - np.median(d)
+
+    e0 = exceso(mini[referencia])
+    zona = e0 > np.percentile(e0, 85)
+    fuerza = float(e0[zona].mean())
+    if fuerza < 0.01 * float(np.median(mini[referencia][1])):      # menos del 1 % del fondo: no hay nebulosa roja que perder
+        return {}
+    return {n: round(100.0 * (1.0 - float(exceso(a)[zona].mean()) / fuerza), 1) for n, a in mini.items() if n != "sin tocar"}
+
+
 # ---------------------------------------------------------------- razones
 
 def num(v, dec=1, sufijo=""):
@@ -110,6 +136,9 @@ def fallos(m, tope):
         r.append("no se pudo medir cuánto objeto se lleva")
     elif abs(q) > tope:
         r.append("cambia el objeto un %s (límite %s)" % (num(abs(q), 1, " %"), num(tope, 0, " %")))
+    if (m.get("rojo_quitado_pct") or 0) > ROJO_MAX:
+        r.append("quita el %s del rojo de la nebulosa (límite %s)" % (num(m["rojo_quitado_pct"], 0, " %"),
+                                                                     num(ROJO_MAX, 0, " %")))
     if abs(c or 0) >= 0.3:
         r.append("el fondo que quita se parece al objeto (correlación %s, límite 0,30)" % num(abs(c), 2))
     return r
@@ -141,12 +170,14 @@ def razones(nombre, resultados, rec, tope):
         for clave, texto, f, dec, suf, margen in (
                 ("gradiente_restante", "gradiente que queda", 100.0, 0, " %", 0.5),
                 ("objeto_quitado_pct", "objeto quitado", 1.0, 1, " %", 0.05),
+                ("rojo_quitado_pct", "rojo de la nebulosa quitado", 1.0, 0, " %", 3.0),
                 ("manchas_peor_pct", "peor mancha de color", 1.0, 1, " %", 0.05),
                 ("peor_borde_sigma", "peor borde", 1.0, 1, " σ", 0.05)):
             a, b = m.get(clave), g.get(clave)
             if a is None or b is None:
                 continue
-            a, b = abs(a * f), abs(b * f)
+            # Rojo negativo = lo conserva: no es peor que cero.
+            a, b = (max(0.0, a), max(0.0, b)) if clave == "rojo_quitado_pct" else (abs(a * f), abs(b * f))
             peor = "igual" if abs(a - b) < margen else "peor" if a > b else "mejor"
             partes.append("%s %s frente a %s (%s)" % (texto, num(a, dec, suf), num(b, dec, suf), peor))
         r.append("Comparado con el recomendado: " + "; ".join(partes) + ".")
@@ -169,17 +200,17 @@ def etiqueta(nombre, m, rec, tope):
 
 COLOR = {"Recomendado": VERDE, "Alternativa": AZUL, "No cumple": ROJO}
 COLUMNAS = (("estado", "Resultado", 12), ("grad", "Gradiente que queda", 19), ("obj", "Objeto quitado", 14),
-            ("copia", "Parecido al objeto", 18), ("mancha", "Peor mancha de color", 20), ("borde", "Peor borde", 11),
+            ("rojo", "Rojo quitado", 13), ("copia", "Parecido al objeto", 18), ("mancha", "Peor mancha de color", 20), ("borde", "Peor borde", 11),
             ("neg", "Negativos", 10), ("seg", "Tiempo", 8))
-CORTOS = {"grad": "Gradiente", "obj": "Objeto", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg."}
-AYUDA = ("En todas las columnas, cuanto más cerca de cero, mejor. Gradiente que queda: 100 % es el de la original. "
-         "Objeto quitado: luz del objeto que se va con el fondo. Peor borde: diferencia con el centro, en σ del ruido; "
+CORTOS = {"grad": "Gradiente", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg."}
+AYUDA = ("Cuanto más cerca de cero, mejor. En un campo de nebulosa, la mancha de color puede ser nebulosa. Gradiente que queda: 100 % es el de la original. "
+         "Objeto quitado: luz del objeto que se va con el fondo. Rojo quitado: color de la nebulosa que se va (sólo en nebulosas; negativo, lo conserva). Peor borde: diferencia con el centro, en σ del ruido; "
          "desde 1 σ se ve como una banda al estirar.")
 
 
 def fila(nombre, m, rec, tope):
     return (etiqueta(nombre, m, rec, tope), num(_pct(m.get("gradiente_restante")), 0, " %"),
-            num(m.get("objeto_quitado_pct"), 1, " %"), num(m.get("copia_objeto"), 2),
+            num(m.get("objeto_quitado_pct"), 1, " %"), num(m.get("rojo_quitado_pct"), 0, " %"), num(m.get("copia_objeto"), 2),
             num(m.get("manchas_peor_pct"), 1, " %"), num(m.get("peor_borde_sigma"), 1, " σ"),
             num(m.get("negativos_pct"), 2, " %"), num(m.get("segundos"), 0, " s"))
 
@@ -356,8 +387,11 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
                 rueda.create_rectangle(x - 2, y - 2, x + aw + 1, y + ah + 1, width=3 if n == sel.get() else 2,
                                        outline="#ffffff" if n == sel.get() else col, tags=tag)
             rueda.create_text(x, y + ah + 4, anchor="nw", fill=col, font=base, width=aw, tags=tag,
-                              text="%s\n%s · queda %s · objeto %s" % (n, et, num(_pct(M[n].get("gradiente_restante")), 0, " %"),
-                                                                   num(M[n].get("objeto_quitado_pct"), 1, " %")))
+                              text="%s\n%s · queda %s · objeto %s%s" % (
+                                  n, et, num(_pct(M[n].get("gradiente_restante")), 0, " %"),
+                                  num(M[n].get("objeto_quitado_pct"), 1, " %"),
+                                  "" if M[n].get("rojo_quitado_pct") is None
+                                  else " · rojo " + num(M[n]["rojo_quitado_pct"], 0, " %")))
             rueda.tag_bind(tag, "<Button-1>", lambda e, n=n: sel.set(n))
             rueda.tag_bind(tag, "<Double-Button-1>", lambda e: pest.select(dos))
         filas = -(-len(nombres) // cols)

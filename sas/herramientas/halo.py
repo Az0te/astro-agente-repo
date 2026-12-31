@@ -217,6 +217,24 @@ def _tps_robusta(P, z, lam):
     return f, int(keep.sum())
 
 
+def _tps_protegida(P, z, lam):
+    """Como _tps_robusta, pero sólo se apoya en las cajas sin exceso de color: la nebulosa de emisión suma rojo (o azul) y
+    nunca lo resta, así que las cajas que sobresalen > 1σ del ajuste se quitan hasta que no cambian. σ sale de las de abajo."""
+    keep = np.ones(len(z), bool)
+    f = None
+    for _ in range(12):
+        if keep.sum() < max(12, 0.25 * len(z)):
+            break
+        f = _tps(P[keep], z[keep], lam)
+        r = z - f(P)
+        sd = 1.4826 * float(np.median(np.abs(r[keep & (r <= 0)]))) if (keep & (r <= 0)).any() else 0.0
+        nuevo = (r < sd) & (r > -3.5 * sd) if sd > 0 else keep
+        if (nuevo == keep).all():
+            break
+        keep = nuevo
+    return f, int(keep.sum())
+
+
 def _ampliar(m, H, W):
     """Rejilla gruesa -> tamaño completo, bilineal con centros de píxel alineados."""
     hc, wc = m.shape
@@ -230,8 +248,10 @@ def _ampliar(m, H, W):
     return (top * (1 - fy) + bot * fy).astype(np.float32)
 
 
-def calcular(p, escala=1.1, elipse=None, circulos=(), cajas=21, suavizado=0.005, croma=True, base=None):
-    """Devuelve (poly, poly+croma o None, info). p: (3, alto, ancho) float32 0–1."""
+def calcular(p, escala=1.1, elipse=None, circulos=(), cajas=21, suavizado=0.005, croma=True, base=None, proteger=False):
+    """Devuelve (poly, poly+croma o None, info). p: (3, alto, ancho) float32 0–1.
+    proteger: crominancia que no sigue los excesos de color, para campos llenos de nebulosa (ahí las cajas de «cielo» llevan
+    Hα y la normal se lo quita). Usar con suavizado 0,05. IC 1396 RGB (31 dic 2026): se lleva el 1 % del rojo, no el 64 %."""
     if p.shape[0] < 3:
         raise RuntimeError("hace falta una imagen en color")
     base = base or preparar(p)
@@ -278,8 +298,9 @@ def calcular(p, escala=1.1, elipse=None, circulos=(), cajas=21, suavizado=0.005,
     zB = (C[:, 4] - pol[2]) - (C[:, 3] - pol[1])
     esc = 1.5 / max(w, h)
     P = np.stack([X, Y], -1) * esc
-    fR, uR = _tps_robusta(P, zR, suavizado)
-    fB, uB = _tps_robusta(P, zB, suavizado)
+    ajustar = _tps_protegida if proteger else _tps_robusta
+    fR, uR = ajustar(P, zR, suavizado)
+    fB, uB = ajustar(P, zB, suavizado)
     if fR is None or fB is None:
         info["aviso"] = "no se pudo ajustar la crominancia"
         return poly, None, info

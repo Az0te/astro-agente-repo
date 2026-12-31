@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+- **Crominancia que respeta la nebulosa** (31 dic 2026, Rafael, con IC 1396: «se ha llevado un poco de nebulosidad»; `sas/herramientas/halo.py`, `dspx/scripts/gradiente_candidatos.py`, `ventana_gradiente.py`): en un campo lleno de nebulosa las cajas de «cielo» llevan Hα y la crominancia lo seguía. `objeto_quitado_pct` mide luz y no lo veía.
+  - Tres versiones: completa, al 50 % y «sin nebulosa» (`calcular(proteger=True)`: no se apoya en las cajas con exceso de color). Con el RGB de IC 1396 quitan el 64 %, el 32 % y el 1 % del rojo. Sin `proteger`, `halo.py` da lo mismo que antes, así que SASpro no cambia.
+  - Medida nueva `rojo_quitado_pct` con «nebulosa» y «oscura», límite del 40 % (elegido con esa sola imagen). La alternativa ya no se elige por la mancha de color, que ahí es en parte nebulosa, y las cadenas parten de la versión «sin nebulosa».
+  - Sólo se guardan el recomendado y los candidatos propios que cumplen los límites. Hay que pasar el instalador para actualizar la copia de `halo.py`.
+
 - **Ventana de resultados del gradiente en DSPX** (31 dic 2026, Rafael: «sólo sugiere cuál, no se ven las razones ni las previas»; `dspx/scripts/ventana_gradiente.py` nuevo, `gradiente_candidatos.py`, anexo M): al acabar muestra las previas de todos los candidatos con el mismo estirado, el gradiente que quita cada uno, la tabla de medidas y por qué gana, es alternativa o no cumple. Si no se puede abrir la ventana, las previas salen como una imagen nueva; `ventana=false` para lanzarlo sin nadie delante. Probado con imágenes simuladas y en DSPX real (Beta 58, Windows, RGB de IC 1396 de 6100 × 3990, tipo nebulosa): la ventana se abre en modo seguro.
 
 - **Los scripts de DSPX ya no suponen «galaxia»** (31 dic 2026, tras la prueba real; `dspx/scripts/comun.py`, `gradiente_candidatos.py`, `estirado_candidatos.py`, `final.py`, `separar_fuera.py`, anexo M): DSPX sólo abre la ventana de ajustes desde el panel Scripts o el editor; con *Run Script File…* entraba el valor por defecto sin avisar. Ahora, sin tipo, se paran y dicen cómo indicarlo; también vale escribirlo en los argumentos. El Log muestra el tipo usado. En `separar_fuera.py`, `--tipo` es obligatorio. Probado con el sustituto del módulo de DSPX, no en DSPX real.

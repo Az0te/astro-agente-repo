@@ -4,7 +4,7 @@
 # name = "AstroPilot: candidatos de gradiente"
 # description = "Compara modelos de fondo de DSPX con los de la guía astro-procesado (polinomio fuera del halo, + crominancia) y los mide con las métricas de la guía."
 # author = "astro-agente-repo"
-# version = "0.3.0"
+# version = "0.4.0"
 # api = ">=0.2"
 # [[tool.dspx.parameters]]
 # id = "tipo"
@@ -19,7 +19,7 @@
 # default = true
 # [[tool.dspx.parameters]]
 # id = "guardar"
-# label = "Guardar los candidatos propios y el recomendado (XISF) en la carpeta de trabajo"
+# label = "Guardar (XISF) el recomendado y los candidatos propios que cumplen los límites"
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
@@ -37,12 +37,15 @@
 Necesita ventana_gradiente.py, comun.py y cielo.py, halo.py y medidas.py (copias de sas/herramientas) en la misma carpeta que
 este script: el modo seguro de DSPX no deja leer otras carpetas. No cambia la imagen: todos los candidatos parten de la
 original, que se repone al acabar. Escribe las métricas en el Log (una línea JSON por candidato, un resumen y el recomendado según la guía y el tipo de objeto) y, si se
-pide, los candidatos propios y el recomendado como XISF en la carpeta de trabajo. En una nebulosa que llena el campo no hay
-cielo de verdad: con «nebulosa» u «oscura» se descartan los modelos que se llevan nebulosa extensa.
+pide, el recomendado y los candidatos propios que cumplen los límites como XISF en la carpeta de trabajo. En una nebulosa que llena el campo no hay
+cielo de verdad: con «nebulosa» u «oscura» se descartan los modelos que se llevan nebulosa extensa o su color rojo (Hα).
+
+La crominancia sale en tres versiones: completa, al 50 % y «sin nebulosa», que no sigue los excesos de color.
 
 Al acabar abre una ventana con las previas de todos, el gradiente que quita cada uno, sus medidas y por qué gana el
 recomendado. El script espera a que se cierre: para lanzarlo sin nadie delante (DSPX --run-script), --param ventana=false.
 """
+import inspect
 import json
 import time
 
@@ -54,6 +57,10 @@ import cielo
 import halo
 import medidas
 import ventana_gradiente as ventana
+
+if "proteger" not in inspect.signature(halo.calcular).parameters:
+    raise SystemExit("halo.py es de una versión anterior. Ejecuta el instalador (instalar\\Instalar.cmd) o cópialo de "
+                     "sas\\herramientas a la carpeta de este script.")
 
 img = dspx.image()
 p0 = img.pixels().astype(np.float32)
@@ -86,7 +93,7 @@ def manchas(p):
 
 
 resultados = []
-mini = {}                         # copia reducida de cada candidato para las previas: enteras no caben en memoria
+mini = {}                         # copia reducida de cada candidato (previas y color): enteras no caben en memoria
 
 
 def medir(nombre, p, seg):
@@ -95,8 +102,7 @@ def medir(nombre, p, seg):
     m["segundos"] = round(seg, 1)
     m["mediana_rgb"] = [round(float(np.median(p[c][::8, ::8])), 6) for c in range(3)]
     resultados.append({"id": nombre, "metricas": m})
-    if dspx.params.ventana:
-        mini[nombre] = ventana.reducir(p)
+    mini[nombre] = ventana.reducir(p)
     dspx.log("CANDIDATO " + json.dumps({"id": nombre, **m}, ensure_ascii=False))
 
 
@@ -134,11 +140,23 @@ def recomendar():
     """La regla de la guía (medidas.elegir_gradiente, la misma que en SASpro) y, si la hay, una alternativa igual de segura
     con bastante menos mancha de color, que esa regla no mira."""
     c = [{"id": x["id"], "metodo": x["id"], "metricas": x["metricas"]} for x in resultados if x["id"] != "sin tocar"]
+    conservan = [x for x in c if (x["metricas"].get("rojo_quitado_pct") or 0) <= ventana.ROJO_MAX]
+    quitan_rojo = [x["id"] for x in c if x not in conservan]
+    c = conservan or c
     mejor, criterio, motivo = medidas.elegir_gradiente(c, base["objeto_campo_pct"], TIPO)
     r = {"recomendado": mejor, "criterio": criterio, "motivo": motivo,
          "descartados": {x["id"]: x["no_cumple"] for x in c if x.get("no_cumple")}}
+    if quitan_rojo and conservan:
+        r["descartados"].update({n: ["quita el rojo de la nebulosa"] for n in quitan_rojo})
     m = next((x["metricas"] for x in c if x["id"] == mejor), None)
-    if m:
+    if m and EXTENSO:
+        # Aquí las «manchas de color» son en parte nebulosa y premiarían al que se la lleva: la alternativa es la crominancia
+        # que no sigue los excesos de color, si cumple.
+        a = next((x for x in c if x["id"] == PROTEGIDA and x["id"] != mejor), None)
+        if a and not ventana.fallos(a["metricas"], medidas.tope_gradiente(base["objeto_campo_pct"], TIPO)[1]):
+            r["alternativa"] = PROTEGIDA
+            r["por_que_alternativa"] = "corrige también el color del fondo sin seguir el rojo de la nebulosa; compararla a ojo"
+    elif m:
         tope = medidas.tope_gradiente(base["objeto_campo_pct"], TIPO)[1]
         alt = [x for x in c if x["id"] != mejor and not x.get("no_cumple")
                and abs(x["metricas"]["objeto_quitado_pct"] or 0) <= tope and abs(x["metricas"]["copia_objeto"] or 0) < 0.3
@@ -156,6 +174,8 @@ def recomendar():
     return r
 
 
+EXTENSO = TIPO in ("nebulosa", "oscura")
+PROTEGIDA = "propio fuera del halo + crominancia sin nebulosa"
 medir("sin tocar", p0, 0.0)
 BE = "BackgroundExtraction"
 con_dspx("DSPX polinomio 1", [(BE, dict(modelType="Polynomial", polyDegree=1, normalize=True))])
@@ -174,16 +194,28 @@ poly, croma, info = halo.calcular(p0, base=hbase)
 seg = time.time() - t0
 dspx.log("halo: " + json.dumps(info, ensure_ascii=False))
 medir("propio polinomio fuera del halo", poly, seg)
+guardar = {"propio polinomio fuera del halo": VER + "_grad_halo"}
+listos = {"propio polinomio fuera del halo": poly}
+suave = None
 if croma is not None:
     medir("propio fuera del halo + crominancia", croma, seg)
+    mitad = 0.5 * (poly + croma)
+    medir("propio fuera del halo + crominancia 50 %", mitad, seg)
+    t0 = time.time()
+    suave = halo.calcular(p0, base=hbase, suavizado=0.05, proteger=True)[1]
+    medir(PROTEGIDA, suave, time.time() - t0)
+    listos.update({"propio fuera del halo + crominancia": croma, "propio fuera del halo + crominancia 50 %": mitad,
+                   PROTEGIDA: suave})
+    guardar.update({"propio fuera del halo + crominancia": VER + "_grad_halo_croma",
+                    "propio fuera del halo + crominancia 50 %": VER + "_grad_halo_croma50",
+                    PROTEGIDA: VER + "_grad_halo_croma_sin_nebulosa"})
 
 # Cadenas con nuestros modelos de cielo (cielo.py, port de gradbordes.js): sobre un método que no se coma el objeto, el
 # «gradiente de bordes» y el «cielo con máscara».
-guardar = {VER + "_grad_halo": poly, VER + "_grad_halo_croma": croma}
-guardado = {"propio polinomio fuera del halo", "propio fuera del halo + crominancia"}
 masc, ncc, ntot = cielo.mascara_cielo(medidas.binar(medidas.lum(p0), cielo.B))
 dspx.log("cielo con máscara: %d de %d cajas de cielo" % (ncc, ntot))
-fuentes = [("propio fuera del halo + crominancia", croma)]
+# En un campo de nebulosa, la crominancia completa ya se ha llevado el rojo: las cadenas parten de la protegida.
+fuentes = [(PROTEGIDA, suave) if EXTENSO else ("propio fuera del halo + crominancia", croma)]
 if dspx.params.graxpert and gx is not None:
     fuentes.append(("GraXpert IA 0,5", gx))
 for nom0, q0 in fuentes:
@@ -196,19 +228,24 @@ for nom0, q0 in fuentes:
         t0 = time.time()
         q = fn(q0)
         medir(nom0 + suf, q, time.time() - t0)
-        if not nom0.startswith("propio"):
-            rehacer[nom0 + suf] = lambda fn=fn, q0=q0: fn(q0)
-        else:
-            guardado.add(nom0 + suf)
-            guardar[VER + "_grad_halo_croma" + suf.replace(" + ", "_").replace(" ", "_")] = q
+        rehacer[nom0 + suf] = lambda fn=fn, q0=q0: fn(q0)
+        if nom0.startswith("propio"):
+            guardar[nom0 + suf] = guardar[nom0] + suf.replace(" + ", "_").replace(" ", "_")
 
+if EXTENSO:
+    rojo = ventana.rojo_quitado(mini, "propio polinomio fuera del halo")
+    for x in resultados:
+        x["metricas"]["rojo_quitado_pct"] = rojo.get(x["id"])
 rec = recomendar()
+tope = medidas.tope_gradiente(base["objeto_campo_pct"], TIPO)[1]
 if dspx.params.guardar:
-    if rec["recomendado"] and rec["recomendado"] not in guardado and rec["recomendado"] in rehacer:
-        guardar[VER + "_grad_recomendado"] = rehacer[rec["recomendado"]]()
-    for nombre, arr in guardar.items():
-        if arr is None:
-            continue
+    # Cada archivo ocupa cientos de MB: sólo los que se pueden usar, y las cadenas se rehacen en vez de tenerlas en memoria.
+    buenos = {x["id"] for x in resultados if not ventana.fallos(x["metricas"], tope)}
+    archivos = {n: a for n, a in guardar.items() if n in buenos or n == rec["recomendado"]}
+    if rec["recomendado"] and rec["recomendado"] not in archivos:
+        archivos[rec["recomendado"]] = VER + "_grad_recomendado"
+    for cand, nombre in archivos.items():
+        arr = listos[cand] if cand in listos else rehacer[cand]()
         try:
             # Sobre la propia imagen (copia de trabajo), no con dspx.new: una imagen nueva sale sin cabecera ni
             # astrometría y la SPCC no podría usarla. El master no se toca: el script sólo guarda archivos nuevos.
@@ -219,7 +256,6 @@ if dspx.params.guardar:
             dspx.log("No se guardó %s: %s" % (nombre, e), "warning")
 
 reponer()
-tope = medidas.tope_gradiente(base["objeto_campo_pct"], TIPO)[1]
 for x in ventana.ordenar(resultados, rec, tope):
     dspx.log("%s [%s]: %s" % (x["id"], ventana.etiqueta(x["id"], x["metricas"], rec, tope),
                               " ".join(ventana.razones(x["id"], resultados, rec, tope))))
