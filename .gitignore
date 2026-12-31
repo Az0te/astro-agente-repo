@@ -42,6 +42,7 @@ package-lock.json
 
 # Datos de trabajo de los scripts de DSPX (capas .npy, candidatos)
 dspx/scripts/tmp/
+dspx/scripts/gradiente_lista.json
 
 # Evaluación de DSPX y notas para su autor: solo en local, no se suben
 /dspx/evaluacion_dspx.md

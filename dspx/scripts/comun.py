@@ -103,14 +103,16 @@ def prefijo(img, params=None):
     return limpiar_nombre((params.get("prefijo") if params is not None else "") or img.name)
 
 
-def tipo(params):
+def tipo(params, obligatorio=True):
     """El tipo de objeto elegido en la ventana de ajustes, con --param tipo=… o como argumento (Run Script File). DSPX sólo
     abre la ventana desde el panel Scripts o el editor; por las demás vías entraba el valor por defecto sin avisar, así que
-    sin elegir se para antes de empezar."""
+    sin elegir se para antes de empezar (obligatorio=False: devuelve «», para preguntarlo después)."""
     t = str(params.get("tipo") or "")
     if t not in TIPOS:
         args = [a.strip().lower().replace("tipo=", "").lstrip("-") for a in sys.argv[1:]]
         t = next((a for a in args if a in TIPOS), "")
+    if not t and not obligatorio:
+        return ""
     if not t:
         raise SystemExit("Falta el tipo de objeto. Lanza el script desde Scripts > Scripts... y elígelo en la ventana, o "
                          "con Run Script File escribe uno de estos en los argumentos: " + ", ".join(sorted(TIPOS)) + ".")

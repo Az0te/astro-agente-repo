@@ -2,6 +2,15 @@
 
 ## Sin publicar
 
+- **Gradiente configurable en DSPX** (31 dic 2026, Rafael: «decirle qué métodos lanzar, añadir y quitar, seleccionar valores», «candidatos diferentes dependiendo del tipo», «exportar importar candidatos»; `dspx/scripts/config_gradiente.py` nuevo, `gradiente_candidatos.py`, `ventana_gradiente.py`, anexo M): antes de empezar se abre una ventana con diez métodos (Background Extraction, GraXpert y los propios), sus valores y pasos encadenados.
+  - Pregunta el tipo de objeto y propone una lista distinta para cada uno, con lo que dice `lineal/09`: en galaxia, las cadenas con el cielo con máscara; en nebulosa y polvo, el plano en las zonas oscuras (`cielo.plano_oscuras`, nuevo en DSPX) y la crominancia que respeta el rojo; en cúmulo, modelos más flexibles. La lista de cúmulo es una propuesta sin medidas detrás.
+  - Cada tipo tiene su lista: los cambios (marcas, valores, métodos añadidos o quitados) se quedan al cambiar de tipo y también para la próxima vez. Los 28 candidatos están en todos los tipos; los que no se proponen para ese tipo salen detrás, sin marcar.
+  - `dspx/gradiente_dspx.zip`: los siete archivos juntos para usarlo sin instalar nada. Hay que rehacerlo si cambia alguno.
+  - Importa y exporta candidatos sueltos, los marcados o la lista entera. `gradiente_lista.json` junto al script se carga sola.
+  - Desde los resultados se vuelve a la configuración y sólo se calcula lo nuevo. El elegido, o varios, se abren en DSPX como imágenes nuevas con su cabecera y astrometría; guardarlos en XISF es opcional.
+  - Si falta el polinomio 1 en una nebulosa, se mide igual como referencia, porque la regla compara con él.
+  - Probado con imágenes simuladas y un sustituto del módulo de DSPX; las medidas de la lista anterior salen idénticas. **Sin probar en DSPX real**, tampoco los cuadros de importar y exportar en modo seguro.
+
 - **Crominancia que respeta la nebulosa** (31 dic 2026, Rafael, con IC 1396: «se ha llevado un poco de nebulosidad»; `sas/herramientas/halo.py`, `dspx/scripts/gradiente_candidatos.py`, `ventana_gradiente.py`): en un campo lleno de nebulosa las cajas de «cielo» llevan Hα y la crominancia lo seguía. `objeto_quitado_pct` mide luz y no lo veía.
   - Tres versiones: completa, al 50 % y «sin nebulosa» (`calcular(proteger=True)`: no se apoya en las cajas con exceso de color). Con el RGB de IC 1396 quitan el 64 %, el 32 % y el 1 % del rojo. Sin `proteger`, `halo.py` da lo mismo que antes, así que SASpro no cambia.
   - Medida nueva `rojo_quitado_pct` con «nebulosa» y «oscura», límite del 40 % (elegido con esa sola imagen). La alternativa ya no se elige por la mancha de color, que ahí es en parte nebulosa, y las cadenas parten de la versión «sin nebulosa».

@@ -100,7 +100,7 @@ El modo seguro sólo deja leer la carpeta del script. El instalador copia allí 
 
 | Paso | Script | Imagen abierta | Parámetros y ficheros |
 |---|---|---|---|
-| L9 | `gradiente_candidatos.py` | lineal en color | `tipo`, `graxpert`, `guardar`, `ventana`, `prefijo`. Al acabar abre una ventana con las previas (imagen corregida y gradiente eliminado), las medidas y por qué gana o no cada candidato; el script espera a que se cierre. Sin nadie delante, `--param ventana=false`: el Log lleva las mismas razones y la línea `RECOMENDADO`. En nebulosa que llena el campo, elegir `nebulosa` u `oscura`: mide también el rojo (Hα) que quita cada uno. La crominancia sale completa, al 50 % y «sin nebulosa» |
+| L9 | `gradiente_candidatos.py` | lineal en color | `tipo`, `configurar`, `graxpert`, `guardar`, `ventana`, `prefijo`. Primero abre una ventana: al elegir el tipo de objeto marca los candidatos propuestos (los demás salen sin marcar), cada tipo recuerda sus cambios de una vez a otra, y ahí se añaden, quitan, duplican, encadenan o cambian de valores; se importan y exportan sueltos o en lista (JSON). Al acabar abre otra con las previas (imagen corregida y gradiente eliminado), las medidas y por qué gana o no cada uno; desde ella se abren en DSPX, como imágenes nuevas, el elegido o varios (y se guardan en XISF si se pide), y se vuelve a la configuración, sin repetir lo ya calculado. Sin nadie delante, `--param ventana=false` y `tipo`: prueba la lista propuesta (o `gradiente_lista.json`, exportada y puesta junto al script) y el Log lleva las mismas razones y la línea `RECOMENDADO`. En nebulosa que llena el campo, elegir `nebulosa` u `oscura`: mide también el rojo (Hα) que quita cada uno. Ahí la crominancia sale al 50 % y «sin nebulosa», y no se proponen las cadenas con «cielo con máscara», que la aplanan |
 | L15 | `dsr_npy.py` | lineal | deja `dsr.npy` para `separar_fuera.py` |
 | NL1 | `estirado_candidatos.py` | lineal sin estrellas | `tipo`, `prefijo`; opcional `tmp/estirado.json` |
 | NL5 | `realces.py` | estirada sin estrellas | `prefijo`; opcional `tmp/objetivo.json` |
@@ -124,6 +124,8 @@ brillantes y medias, zona débil), nunca uno solo.
 
 ## Reglas aprendidas en DSPX
 
+- **Cabecera de un script:** textos cortos (nombre y `label` hasta 60 caracteres). Con un `label` de 87, DSPX (Beta 58) no
+  reconoció ningún parámetro y el script falló con «declares no parameter»; con 78 sí los leía.
 - **Guardar un candidato:** escribirlo sobre `dspx.image()` y guardar con `img.save(...)`. Con `dspx.new` sale sin
   cabecera ni astrometría y la SPCC no lo acepta.
 - **Manchas de color:** nivelar antes el cielo de los tres canales. Sin calibrar, un canal muy débil infla los porcentajes.

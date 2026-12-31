@@ -1,7 +1,7 @@
 # /// script
 # dependencies = ["numpy"]
 # [tool.dspx]
-# name = "AstroPilot: escribir píxeles de un .npy sobre la imagen y guardarla"
+# name = "AstroPilot: guardar un .npy con la cabecera de la imagen"
 # ///
 """Escribe tmp/guardar.npy (mismo tamaño) sobre la imagen abierta, que conserva su cabecera y astrometría, y la guarda
 con el nombre de tmp/guardar.txt. Sirve para devolver a DSPX un resultado calculado fuera (p. ej. NoiseX por rc-astro)."""
