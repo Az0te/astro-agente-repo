@@ -1,6 +1,6 @@
 """Ventana final de gradiente_candidatos.py: previas de cada candidato, fondo que quita, medidas y por qué se recomienda.
 
-Ni cambia la imagen ni guarda nada: devuelve qué candidatos hay que guardar y si se quiere volver a la configuración. Usa tkinter y numpy (el Python de DSPX no trae Pillow). Si tkinter no se
+Ni cambia la imagen ni guarda nada: devuelve qué candidatos hay que abrir y si se quiere volver a la configuración. Usa tkinter y numpy (el Python de DSPX no trae Pillow). Si tkinter no se
 puede abrir, lamina() monta las mismas previas en una sola imagen para que DSPX la abra."""
 import math
 
@@ -202,10 +202,10 @@ def etiqueta(nombre, m, rec, tope):
 
 
 COLOR = {"Recomendado": VERDE, "Alternativa": AZUL, "No cumple": ROJO}
-COLUMNAS = (("estado", "Resultado", 12), ("guardar", "Guardar", 9), ("grad", "Gradiente que queda", 19), ("irreg", "Cielo desigual", 14), ("obj", "Objeto quitado", 14),
+COLUMNAS = (("estado", "Resultado", 12), ("abrir", "Abrir", 8), ("grad", "Gradiente que queda", 19), ("irreg", "Cielo desigual", 14), ("obj", "Objeto quitado", 14),
             ("rojo", "Rojo quitado", 13), ("copia", "Parecido al objeto", 18), ("mancha", "Peor mancha de color", 20), ("borde", "Peor borde", 11),
             ("neg", "Negativos", 10), ("seg", "Tiempo", 8))
-CORTOS = {"grad": "Gradiente", "irreg": "Desigual", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg.", "guardar": "Guardar"}
+CORTOS = {"grad": "Gradiente", "irreg": "Desigual", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg."}
 AYUDA = ("Cuanto más cerca de cero, mejor. En un campo de nebulosa, la mancha de color puede ser nebulosa. Gradiente que queda: inclinación del fondo; 100 % es la de la original. Cielo desigual: diferencias entre zonas del cielo, también frente a la original; cuenta el peor de los dos. "
          "Objeto quitado: luz del objeto que se va con el fondo. Rojo quitado: color de la nebulosa que se va (sólo en nebulosas; negativo, lo conserva). Peor borde: diferencia con el centro, en σ del ruido; "
          "desde 1 σ se ve como una banda al estirar.")
@@ -292,20 +292,20 @@ def cerrar(root):
         pass
 
 
-def abrir(titulo, mini, resultados, rec, tope, nota="", marcados=(), configurar=False):
-    """Abre la ventana y espera. Devuelve {"accion": "cerrar" o "configurar", "guardar": candidatos marcados, "elegido": el
-    seleccionado}. Lanza ImportError o tkinter.TclError si no se puede abrir."""
+def abrir(titulo, mini, resultados, rec, tope, nota="", marcados=(), archivo=False, configurar=False):
+    """Abre la ventana y espera. Devuelve {"accion": "abrir", "cerrar" o "configurar", "abrir": los marcados o, si no hay, el
+    seleccionado, "marcados", "archivo": guardar también el XISF, "elegido": el seleccionado}. Lanza ImportError o tkinter.TclError si no se puede abrir."""
     import tkinter as tk
     from tkinter import ttk
 
     root = tk.Tk()
     try:
-        return _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, configurar)
+        return _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, archivo, configurar)
     finally:
         cerrar(root)
 
 
-def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, configurar):
+def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, archivo, configurar):
     root.withdraw()
     base = estilo(root, "Candidatos de gradiente - " + titulo)
     negrita = base.copy()
@@ -327,24 +327,24 @@ def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, 
     pie = ttk.Frame(root)
     pie.pack(side="bottom", fill="x", padx=12, pady=(4, 10))
     salida = {"accion": "cerrar"}
-    guardar = set(marcados) & set(nombres)
+    marcas = {n for n in marcados if n in nombres}
+    v_archivo = tk.BooleanVar(root, archivo)
 
-    def configurar_otra_vez():
-        salida["accion"] = "configurar"
+    def acabar(accion):
+        salida["accion"] = accion
         root.quit()
 
-    def sin_guardar():
-        guardar.clear()
-        root.quit()
-    ttk.Button(pie, text="Cerrar sin guardar", command=sin_guardar).pack(side="right")
-    b_cerrar = ttk.Button(pie, command=root.quit)
-    b_cerrar.pack(side="right", padx=(0, 8))
+    def cerrar_sin_mas():
+        acabar("cerrar")
+    ttk.Button(pie, text="Cerrar sin abrir", command=cerrar_sin_mas).pack(side="right")
+    b_abrir = ttk.Button(pie, style="Fuerte.TButton", command=lambda: acabar("abrir"))
+    b_abrir.pack(side="right", padx=8)
     if configurar:
-        ttk.Button(pie, text="Cambiar métodos y valores", style="Fuerte.TButton",
-                   command=configurar_otra_vez).pack(side="right", padx=8)
-    v_guardar = tk.BooleanVar(root, False)
-    b_guardar = ttk.Checkbutton(pie, text="Guardar el seleccionado", variable=v_guardar)
-    b_guardar.pack(side="right", padx=(8, 8))
+        ttk.Button(pie, text="Cambiar métodos y valores", command=lambda: acabar("configurar")).pack(side="right")
+    ttk.Checkbutton(pie, text="Guardar también en XISF", variable=v_archivo).pack(side="right", padx=(8, 12))
+    v_marca = tk.BooleanVar(root, False)
+    b_marca = ttk.Checkbutton(pie, text="Marcar para abrir varios", variable=v_marca)
+    b_marca.pack(side="right", padx=(8, 0))
     ttk.Label(pie, text=nota, foreground=GRIS).pack(side="left")
 
     cab = ttk.Label(root, font=negrita, foreground=VERDE,
@@ -473,22 +473,23 @@ def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, 
         pend["id"] = None
         pintar_dos() if pest.index("current") == 0 else pintar_todas()
 
-    def marcas():
-        v_guardar.set(sel.get() in guardar)
-        b_guardar.state(["disabled"] if sel.get() == "sin tocar" else ["!disabled"])
-        b_cerrar.configure(text="Guardar %d y cerrar" % len(guardar) if guardar else "Guardar y cerrar")
-        b_cerrar.state(["!disabled"] if guardar else ["disabled"])
-        for n in nombres:
-            tabla.set(n, "guardar", "Sí" if n in guardar else "")
+    def pintar_marcas():
+        n, original = sel.get(), sel.get() == "sin tocar"
+        v_marca.set(n in marcas)
+        b_marca.state(["disabled"] if original else ["!disabled"])
+        b_abrir.configure(text="Abrir en DSPX los marcados (%d)" % len(marcas) if marcas else "Abrir en DSPX el seleccionado")
+        b_abrir.state(["disabled"] if original and not marcas else ["!disabled"])
+        for x in nombres:
+            tabla.set(x, "abrir", "Sí" if x in marcas else "")
 
     def marcar():
-        guardar.symmetric_difference_update({sel.get()})
-        marcas()
-    b_guardar.configure(command=marcar)
+        marcas.symmetric_difference_update({sel.get()})
+        pintar_marcas()
+    b_marca.configure(command=marcar)
 
     def elegido(*_):
         n = sel.get()
-        marcas()
+        pintar_marcas()
         porque.configure(text=n + "\n" + "\n".join(razones(n, resultados, rec, tope)),
                          foreground=COLOR.get(etiqueta(n, M[n], rec, tope), TEXTO))
         if tabla.selection() != (n,):
@@ -513,14 +514,15 @@ def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, 
             for t in (crit, ayuda, porque):
                 t.configure(wraplength=max(300, e.width - 30))
     root.bind("<Configure>", ajustar_textos)
-    root.bind("<Escape>", lambda e: sin_guardar())
-    root.protocol("WM_DELETE_WINDOW", sin_guardar)
+    root.bind("<Escape>", lambda e: cerrar_sin_mas())
+    root.protocol("WM_DELETE_WINDOW", cerrar_sin_mas)
 
     elegido()
     mostrar(root, 0.9, 0.88)
     root.after(150, lambda: tabla.yview_moveto(0))
     root.mainloop()
-    return {**salida, "guardar": [n for n in nombres if n in guardar], "elegido": sel.get()}
+    abrir_ = [n for n in nombres if n in marcas]
+    return {**salida, "marcados": abrir_, "abrir": abrir_ or [sel.get()], "archivo": v_archivo.get(), "elegido": sel.get()}
 
 
 # ---------------------------------------------------------------- sin ventana

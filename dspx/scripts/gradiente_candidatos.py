@@ -24,7 +24,7 @@
 # default = true
 # [[tool.dspx.parameters]]
 # id = "guardar"
-# label = "Guardar el recomendado en XISF"
+# label = "Sin ventanas: guardar el recomendado en XISF"
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
@@ -48,7 +48,8 @@ calcula lo nuevo. El script espera a que se cierren: para lanzarlo sin nadie del
 Necesita config_gradiente.py, ventana_gradiente.py, comun.py y cielo.py, halo.py y medidas.py (copias de sas/herramientas)
 en la misma carpeta que este script: el modo seguro de DSPX no deja leer otras carpetas. No cambia la imagen: todos los
 candidatos parten de la original, que se repone al acabar. Escribe las métricas en el Log (una línea JSON por candidato, un
-resumen y el recomendado según la guía y el tipo de objeto) y guarda los elegidos como XISF en la carpeta de trabajo.
+resumen y el recomendado según la guía y el tipo de objeto). El elegido se abre en DSPX como imagen nueva y, si se pide, se
+guarda como XISF en la carpeta de trabajo.
 
 En una nebulosa que llena el campo no hay cielo de verdad: con «nebulosa» u «oscura» se descartan los modelos que se llevan
 nebulosa extensa o su color rojo (Hα).
@@ -332,18 +333,45 @@ def archivo(nombre):
     return VER + "_grad_" + comun.limpiar_nombre(t)
 
 
-def guardar(elegidos):
+def como_nueva(nombre):
+    """Copia de la imagen de trabajo como imagen del script, con su cabecera y su astrometría. dspx.new no lleva la
+    astrometría, así que pasa por un archivo temporal de la carpeta de trabajo."""
+    tmp = "_abrir_tmp.xisf"
+    try:
+        img.save(tmp, overwrite=True)
+        return dspx.load(tmp)
+    except (OSError, ValueError) as e:
+        dspx.log("%s se abre sin astrometría (%s)." % (nombre, e), "warning")
+        r = dspx.new(p0.shape[2], p0.shape[1], 3)
+        r.write(img.pixels())
+        r.copy_metadata(img)
+        return r
+    finally:
+        try:                                                # DSPX copiaría a los resultados lo que quede aquí
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def entregar(elegidos, abrir, archivos):
+    """Abre los elegidos como imágenes nuevas de DSPX (salen al acabar el script) y, si se pide, los guarda en XISF."""
     for i, c in enumerate(elegidos):
         n = config.nombre(c)
-        dspx.progress(i / len(elegidos), "Guardando %s" % n)
+        dspx.progress(i / len(elegidos), "Preparando %s" % n)
         try:
-            # Sobre la propia imagen (copia de trabajo), no con dspx.new: una imagen nueva sale sin cabecera ni
-            # astrometría y la SPCC no podría usarla. El master no se toca: el script sólo guarda archivos nuevos.
+            # Sobre la propia imagen (copia de trabajo): así el archivo lleva su cabecera y su astrometría, y la SPCC
+            # puede usarlo. El master no se toca: se repone al acabar.
             poner(cadena(c, elegidos[i + 1:]))
-            img.save(archivo(n) + ".xisf")
-            dspx.log("Guardado %s.xisf" % archivo(n))
-        except ERRORES + (OSError,) as e:
-            dspx.log("No se guardó %s: %s" % (n, e), "warning")
+            if archivos:
+                img.save(archivo(n) + ".xisf")
+                dspx.log("Guardado %s.xisf" % archivo(n))
+            if abrir:
+                nueva = como_nueva(n)
+                dspx.add_image(nueva, archivo(n))
+                del nueva                                   # cientos de MB
+                dspx.log("Se abre en DSPX: %s" % archivo(n))
+        except ERRORES + (OSError, ValueError) as e:
+            dspx.log("No se pudo entregar %s: %s" % (n, e), "warning")
     guardados.clear()
     dspx.progress_reset()
 
@@ -394,7 +422,8 @@ dspx.log("Preparado en %.1f s; objeto en el %.0f %% del campo; cielo con máscar
          % (time.time() - t, base["objeto_campo_pct"], ncc, ntot))
 original = medir("sin tocar", p0, 0.0)
 
-elegidos, anterior = [], None
+elegidos, marcados, abrir, archivos = [], [], False, GUARDAR and not VENTANA
+v = {}
 while True:
     # Sin repetidos: dos candidatos iguales se lanzan una vez.
     usados = list({config.clave(c): c for c in lista if c["usar"]}.values())
@@ -405,15 +434,10 @@ while True:
     poner(p0)
     mini, resultados, rec, tope = evaluar(usados, tipo)
     por_nombre = {config.nombre(c): c for c in usados}
-    # Cada archivo ocupa cientos de MB: con la ventana sólo se marca el recomendado y el resto se elige allí.
-    propios = [] if VENTANA else [
-        x["id"] for x in resultados if x["id"].startswith("propio") and not ventana.fallos(x["metricas"], tope)]
-    marcados = [n for n in dict.fromkeys(propios + [rec["recomendado"]]) if n] if GUARDAR else []
-    if not VENTANA:
-        elegidos = marcados
+    if not VENTANA:                                         # sin nadie que elija: el recomendado y los propios que cumplen
+        propios = [x["id"] for x in resultados if x["id"].startswith("propio") and not ventana.fallos(x["metricas"], tope)]
+        elegidos = [n for n in dict.fromkeys(propios + [rec["recomendado"]]) if n] if GUARDAR else []
         break
-    if anterior:                                            # lo que se marcó a mano en la tanda de antes sigue marcado
-        marcados = list(dict.fromkeys(marcados + [n for n in anterior["guardar"] if n != anterior["recomendado"]]))
     nota = "La imagen no ha cambiado."
     malos = [config.nombre(c) for c in usados if config.clave(c) in fallidos]
     if malos:
@@ -421,9 +445,9 @@ while True:
     try:
         while True:
             dspx.log("Ventana de resultados abierta: el script sigue al cerrarla.")
-            v = ventana.abrir(TITULO, mini, resultados, rec, tope, nota, marcados, CONFIGURAR)
-            elegidos = marcados = v["guardar"]
-            if v["accion"] == "cerrar":
+            v = ventana.abrir(TITULO, mini, resultados, rec, tope, nota, marcados, v.get("archivo", False), CONFIGURAR)
+            marcados = v["marcados"]
+            if v["accion"] != "configurar":
                 break
             r = preguntar(lista, tipo, config.clave(por_nombre[v["elegido"]]) if v["elegido"] in por_nombre else None, True)
             if r is not None:
@@ -437,12 +461,13 @@ while True:
             dspx.add_image(hoja, VER + "_gradiente_previas")
         except dspx.LicenseError as e2:
             dspx.log("Tampoco se pudo abrir la imagen con las previas: %s" % e2, "warning")
-        elegidos = marcados
+        elegidos, archivos = [rec["recomendado"]] if GUARDAR and rec["recomendado"] else [], GUARDAR
         break
-    if v["accion"] == "cerrar":
+    if v["accion"] == "abrir":
+        elegidos, abrir, archivos = v["abrir"], True, v["archivo"]
+    if v["accion"] != "configurar":
         break
-    anterior = {"guardar": elegidos, "recomendado": rec["recomendado"]}
     lista, tipo = r
 
-guardar([por_nombre[n] for n in elegidos if n in por_nombre])
+entregar([por_nombre[n] for n in elegidos if n in por_nombre], abrir, archivos)
 poner(p0)
