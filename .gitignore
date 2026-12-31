@@ -43,5 +43,6 @@ package-lock.json
 # Datos de trabajo de los scripts de DSPX (capas .npy, candidatos)
 dspx/scripts/tmp/
 
-# Notas para el autor de DSPX: solo en local, no se suben
+# Evaluación de DSPX y notas para su autor: solo en local, no se suben
+/dspx/evaluacion_dspx.md
 /dspx/*rogelio*.md

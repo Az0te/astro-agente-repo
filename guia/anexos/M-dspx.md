@@ -4,8 +4,7 @@
 
 Bajo demanda: sólo hace falta con DSPX abierto y su servidor MCP conectado (`DSPX.exe --mcp`, en
 `claude_desktop_config.json` como `dspx-beta`, que es lo que registra el instalador). Las fichas dicen **qué** hacer y
-con **qué criterios**; aquí sólo está **con qué proceso de DSPX** y qué hace falta poner de nuestra parte. Evaluación
-completa: `dspx/evaluacion_dspx.md`.
+con **qué criterios**; aquí sólo está **con qué proceso de DSPX** y qué hace falta poner de nuestra parte.
 
 <a id="arranque"></a>
 ## Arranque en DSPX (leer con SKILL.md)

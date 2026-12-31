@@ -72,7 +72,6 @@ Details, tools and MCP setup in [`sas/README.md`](sas/README.md) (Spanish).
 Also in [`dspx/`](dspx/) (Spanish):
 
 - `dspx/scripts/`: Python scripts run headless with `DSPX.exe --run-script` (gradient, stretch, noise, enhancement and final candidates) or outside DSPX (separation with StarX, StarNet2 and Deep Star Removal; BlurX on stars only; channel alignment; measurements against a reference image). DSPX in safe mode only lets a script read its own folder: copy `cielo.py`, `debil.py`, `ghs.py`, `halo.py`, `medidas.py` and `orton.py` from `sas/herramientas/` there first (they are not versioned twice).
-- `dspx/evaluacion_dspx.md`: what DSPX brings and what it lacks for this guide.
 
 Status: **beta**, tested end to end with an M31 HDR master (30 Dec 2026). Known limits: StarX, NoiseX and StarNet2 cannot be run from DSPX scripts (they run outside, with `sas/herramientas/rc.py` and the StarNet2 command line); Deep Star Removal eats small galaxies (M32, M110); there is no bulk approval (one card per step or per route), and DSPX does not support local AI yet (Ollama, Pyroclast): commercial assistants only.
 
