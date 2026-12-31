@@ -80,8 +80,7 @@ para comparar gradientes valen las métricas; las previas, a partir del color ca
 
 **Límites conocidos (Beta 58).** Sin herramienta de candidatos ni copia de imagen en el MCP; tarjeta por cambio fuera
 de las rutas; previas y guardados cuentan para la licencia; los scripts no tienen red y sólo leen su carpeta; sin
-filtros Triband ni Astrodon en la biblioteca; sin chat propio ni IA local (mejoras anotadas en
-`dspx/mejoras_para_rogelio.md`).
+filtros Triband ni Astrodon en la biblioteca; sin chat propio ni IA local.
 
 ## Experiencia: M31 HDR 60/120 s hasta el lineal (30-dic-2026)
 

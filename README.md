@@ -73,7 +73,6 @@ Además, en [`dspx/`](dspx/):
 
 - `dspx/scripts/`: scripts de Python que se lanzan sin ventana con `DSPX.exe --run-script` (candidatos de gradiente, estirado, ruido, realces y final) o fuera de DSPX (separación con StarX, StarNet2 y Deep Star Removal; BlurX sólo en estrellas; alinear canales; medidas frente a una imagen de referencia). DSPX en modo seguro sólo deja leer la carpeta del script: copia antes allí `cielo.py`, `debil.py`, `ghs.py`, `halo.py`, `medidas.py` y `orton.py` de `sas/herramientas/` (no se versionan dos veces).
 - `dspx/evaluacion_dspx.md`: qué aporta DSPX y qué le falta para esta guía.
-- `dspx/mejoras_para_rogelio.md` y `dspx/propuestas_tecnicas_rogelio.md`: las mejoras propuestas a su autor, con medidas.
 
 Estado: **beta**, probado de principio a fin con un master HDR de M31 (30-dic-2026). Límites conocidos: StarX, NoiseX y StarNet2 no se pueden lanzar desde los scripts de DSPX (se usan fuera, con `sas/herramientas/rc.py` y la línea de comandos de StarNet2); Deep Star Removal se come las galaxias pequeñas (M32, M110); no hay aprobación en bloque (una tarjeta por paso o por ruta) y DSPX aún no admite IA local (Ollama, Pyroclast): sólo asistentes comerciales.
 
