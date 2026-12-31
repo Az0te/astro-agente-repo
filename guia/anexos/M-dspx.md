@@ -124,6 +124,8 @@ brillantes y medias, zona débil), nunca uno solo.
 
 ## Reglas aprendidas en DSPX
 
+- **Cabecera de un script:** textos cortos (nombre y `label` hasta 60 caracteres). Con un `label` de 87, DSPX (Beta 58) no
+  reconoció ningún parámetro y el script falló con «declares no parameter»; con 78 sí los leía.
 - **Guardar un candidato:** escribirlo sobre `dspx.image()` y guardar con `img.save(...)`. Con `dspx.new` sale sin
   cabecera ni astrometría y la SPCC no lo acepta.
 - **Manchas de color:** nivelar antes el cielo de los tres canales. Sin calibrar, un canal muy débil infla los porcentajes.

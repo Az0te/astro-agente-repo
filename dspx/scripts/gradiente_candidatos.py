@@ -14,7 +14,7 @@
 # default = "elegir"
 # [[tool.dspx.parameters]]
 # id = "configurar"
-# label = "Antes de empezar, elegir qué métodos y valores probar"
+# label = "Elegir antes qué métodos y valores probar"
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
@@ -24,12 +24,12 @@
 # default = true
 # [[tool.dspx.parameters]]
 # id = "guardar"
-# label = "Guardar (XISF) el recomendado; sin ventana, también los propios que cumplen los límites"
+# label = "Guardar el recomendado en XISF"
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
 # id = "ventana"
-# label = "Al acabar, abrir una ventana con las previas, las medidas y las razones"
+# label = "Abrir al acabar la ventana de resultados"
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
@@ -74,7 +74,18 @@ if "proteger" not in inspect.signature(halo.calcular).parameters:
 
 TIPOS = {"galaxia": "Galaxia", "nebulosa": "Nebulosa", "oscura": "Nebulosa oscura o polvo", "cumulo": "Cúmulo"}
 EXTENSOS = ("nebulosa", "oscura")
-CONFIGURAR = bool(dspx.params.ventana and dspx.params.configurar)
+
+
+def ajuste(nombre):
+    """Un ajuste de sí o no. Todos valen sí de entrada, también si DSPX no puede leer la cabecera y no los conoce."""
+    try:
+        return bool(getattr(dspx.params, nombre))
+    except AttributeError:
+        return True
+
+
+VENTANA, GRAXPERT, GUARDAR = ajuste("ventana"), ajuste("graxpert"), ajuste("guardar")
+CONFIGURAR = VENTANA and ajuste("configurar")
 
 img = dspx.image()
 p0 = img.pixels().astype(np.float32)
@@ -349,18 +360,18 @@ def lista_inicial(tipo):
             return lista, tipo or (t if t in TIPOS else "")
         except (OSError, ValueError) as e:
             dspx.log("gradiente_lista.json no se puede usar (%s): se prueba la lista propuesta." % e, "warning")
-    return config.guia(tipo, dspx.params.graxpert), tipo
+    return config.guia(tipo, GRAXPERT), tipo
 
 
 def preguntar(lista, tipo, elegido=None, otra_vez=False):
     """(lista, tipo) de la ventana de configuración; None si se cierra sin lanzar."""
     dspx.log("Ventana de configuración abierta: elige qué probar y pulsa Lanzar.")
-    return config.abrir(TITULO, lista, tipo, TIPOS, dspx.params.graxpert, hechos, fallidos, elegido, otra_vez)
+    return config.abrir(TITULO, lista, tipo, TIPOS, GRAXPERT, hechos, fallidos, elegido, otra_vez)
 
 
 tipo = comun.tipo(dspx.params, obligatorio=not CONFIGURAR)
 lista, tipo = lista_inicial(tipo)
-if dspx.params.ventana:
+if VENTANA:
     ventana.nitida()
 if CONFIGURAR:
     try:
@@ -368,7 +379,7 @@ if CONFIGURAR:
     except Exception as e:  # sin tkinter o sin permiso para abrir ventanas
         dspx.log("No se pudo abrir la ventana de configuración (%s): se prueba la lista propuesta." % e, "warning")
         CONFIGURAR, tipo = False, tipo or comun.tipo(dspx.params)
-        r = lista or config.guia(tipo, dspx.params.graxpert), tipo
+        r = lista or config.guia(tipo, GRAXPERT), tipo
     if r is None:
         dspx.log("Cancelado: no se ha probado nada y la imagen no ha cambiado.")
         raise SystemExit(0)
@@ -395,10 +406,10 @@ while True:
     mini, resultados, rec, tope = evaluar(usados, tipo)
     por_nombre = {config.nombre(c): c for c in usados}
     # Cada archivo ocupa cientos de MB: con la ventana sólo se marca el recomendado y el resto se elige allí.
-    propios = [] if dspx.params.ventana else [
+    propios = [] if VENTANA else [
         x["id"] for x in resultados if x["id"].startswith("propio") and not ventana.fallos(x["metricas"], tope)]
-    marcados = [n for n in dict.fromkeys(propios + [rec["recomendado"]]) if n] if dspx.params.guardar else []
-    if not dspx.params.ventana:
+    marcados = [n for n in dict.fromkeys(propios + [rec["recomendado"]]) if n] if GUARDAR else []
+    if not VENTANA:
         elegidos = marcados
         break
     if anterior:                                            # lo que se marcó a mano en la tanda de antes sigue marcado
