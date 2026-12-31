@@ -88,7 +88,9 @@ Están en `dspx/scripts/` y valen para cualquier imagen: buscan solos el cielo, 
 distancias van en proporción al tamaño de la imagen. Lo que depende del objeto se elige con `tipo` (`galaxia`,
 `nebulosa`, `oscura`, `cumulo`). No traen rutas ni coordenadas: todo se da al lanzarlos.
 
-**Dentro de DSPX**, desde su editor de scripts o sin ventana:
+**Dentro de DSPX**, desde *Scripts > Scripts...*: la primera vez, *Add Folder...* con `dspx\scripts` (así no pide permiso
+cada vez que cambian). Al pulsar *Run* sale la ventana de ajustes, donde se elige el tipo. *Run Script File...* no la abre:
+ahí hay que escribir el tipo (`nebulosa`) en los argumentos. Sin tipo, el script se para y lo dice. Sin ventana:
 
 `DSPX.exe --run-script <script> --python <python con numpy> --file <imagen> --work <carpeta> --param tipo=nebulosa`
 

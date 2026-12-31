@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- **Los scripts de DSPX ya no suponen «galaxia»** (31 dic 2026, tras la prueba real; `dspx/scripts/comun.py`, `gradiente_candidatos.py`, `estirado_candidatos.py`, `final.py`, `separar_fuera.py`, anexo M): DSPX sólo abre la ventana de ajustes desde el panel Scripts o el editor; con *Run Script File…* entraba el valor por defecto sin avisar. Ahora, sin tipo, se paran y dicen cómo indicarlo; también vale escribirlo en los argumentos. El Log muestra el tipo usado. En `separar_fuera.py`, `--tipo` es obligatorio. Probado con el sustituto del módulo de DSPX, no en DSPX real.
+
 - **Gradiente en DSPX: arreglo y recomendación por tipo de objeto** (31 dic 2026, `dspx/scripts/gradiente_candidatos.py`, anexo M), tras la primera prueba real, en un campo lleno de nebulosa:
   - Tras la cadena polinomio 2 + GraXpert sólo se deshacía el último proceso, así que «GraXpert sin muestras» partía de una imagen ya corregida (sus medianas salían iguales que las del polinomio 2). Ahora cada candidato parte de los píxeles originales.
   - Ajuste nuevo `tipo` y línea `RECOMENDADO` con la regla de la guía (`elegir_gradiente`): en nebulosas descarta los modelos que aplanan la estructura grande más de un 5 % respecto al polinomio 1. Propone una alternativa si hay otra igual de segura con bastante menos mancha de color. El recomendado se guarda también si es de DSPX o GraXpert.

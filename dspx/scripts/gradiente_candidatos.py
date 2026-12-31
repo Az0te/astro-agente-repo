@@ -10,8 +10,8 @@
 # id = "tipo"
 # label = "Tipo de objeto"
 # type = "choice"
-# choices = ["galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura o polvo", "cumulo:Cúmulo"]
-# default = "galaxia"
+# choices = ["elegir:(elige uno)", "galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura o polvo", "cumulo:Cúmulo"]
+# default = "elegir"
 # [[tool.dspx.parameters]]
 # id = "graxpert"
 # label = "Incluir GraXpert IA"
@@ -50,7 +50,7 @@ img = dspx.image()
 p0 = img.pixels().astype(np.float32)
 H, W = p0.shape[1:]
 VER = comun.prefijo(img, dspx.params)
-TIPO = str(dspx.params.tipo)
+TIPO = comun.tipo(dspx.params)
 if p0.shape[0] != 3:
     raise SystemExit("Este script necesita una imagen en color; en una mono usa Background Extraction y GraXpert.")
 dspx.log("Imagen %dx%dx%d" % (p0.shape[2], p0.shape[1], p0.shape[0]))

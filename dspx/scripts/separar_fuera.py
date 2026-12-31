@@ -9,7 +9,7 @@ Mide: luz de cada núcleo que se queda en la imagen sin estrellas, núcleo que s
 borde de la máscara y halos alrededor de estrellas brillantes y medias. Guarda cada candidato (.npy) y láminas con todos
 lado a lado.
 
-Uso: python separar_fuera.py lineal.xisf carpeta [--tipo galaxia] [--nucleos 3500,2870 3440,660] [--dsr dsr.npy]
+Uso: python separar_fuera.py lineal.xisf carpeta --tipo galaxia [--nucleos 3500,2870 3440,660] [--dsr dsr.npy]
                              [--metodos sxt starnet2] [--prefijo nombre]"""
 import argparse
 import json
@@ -34,7 +34,7 @@ def punto(t):
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("lineal")
 ap.add_argument("carpeta")
-ap.add_argument("--tipo", default="galaxia", choices=sorted(comun.TIPOS))
+ap.add_argument("--tipo", required=True, choices=sorted(comun.TIPOS))
 ap.add_argument("--nucleos", nargs="*", type=punto, default=[])
 ap.add_argument("--dsr")
 ap.add_argument("--metodos", nargs="*", default=["sxt", "starnet2"], choices=["sxt", "starnet2"])
