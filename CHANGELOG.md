@@ -7,7 +7,7 @@
   - `separar_fuera.py --tipo galaxia` busca el núcleo principal; las compañeras, con `--nucleos`. `gradiente_candidatos.py` deja la imagen como estaba (antes acababa con el último candidato encima).
   - La skill reconoce DSPX y manda al anexo M; el anexo explica cada script y deja M31 sólo como ejemplo medido.
   - Instalador: con DSPX, copia a `dspx/scripts` los seis ficheros que usan los scripts y prepara `astro-procesado.zip` para subirlo a Claude.
-  - Probado con imágenes simuladas y un sustituto del módulo de DSPX. **Sin probar en DSPX real ni en Windows.** Hay que resubir la skill a claude.ai.
+  - Probado con imágenes simuladas y un sustituto del módulo de DSPX. El instalador, probado en Windows; `gradiente_candidatos.py`, en DSPX real con un campo de nebulosas oscuras de 6100 × 3990 (82 s, la imagen queda como estaba). **Los demás scripts, sin probar en DSPX real.** Hay que resubir la skill a claude.ai.
 
 - **Selección de tomas también entre noches** (30 dic 2026, Rafael: «puedes mejorar el nuestro»; `sas/herramientas/apilado.py`, `sas/pruebas/seleccion_tomas.py`, `lineal/04-preprocesado.md`, anexo K):
   - `_seleccion_entre_noches`: tras la vuelta por noche, cada toma que queda se compara con todas las noches de su grupo; fuera si la FWHM pasa de 1,3 veces la mediana y la nota sin fondo no llega a 0,67; tope del 50 % del grupo entre las dos vueltas; aviso con las tomas quitadas por noche. Una noche borrosa entera antes pasaba, porque cada toma solo se comparaba con las de su noche. Idea de las reglas de Blink de SASpro.
