@@ -332,13 +332,19 @@ def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, 
     def configurar_otra_vez():
         salida["accion"] = "configurar"
         root.quit()
+
+    def sin_guardar():
+        guardar.clear()
+        root.quit()
+    ttk.Button(pie, text="Cerrar sin guardar", command=sin_guardar).pack(side="right")
     b_cerrar = ttk.Button(pie, command=root.quit)
-    b_cerrar.pack(side="right")
+    b_cerrar.pack(side="right", padx=(0, 8))
     if configurar:
         ttk.Button(pie, text="Cambiar métodos y valores", style="Fuerte.TButton",
                    command=configurar_otra_vez).pack(side="right", padx=8)
-    b_guardar = ttk.Button(pie)
-    b_guardar.pack(side="right", padx=(8, 0))
+    v_guardar = tk.BooleanVar(root, False)
+    b_guardar = ttk.Checkbutton(pie, text="Guardar el seleccionado", variable=v_guardar)
+    b_guardar.pack(side="right", padx=(8, 8))
     ttk.Label(pie, text=nota, foreground=GRIS).pack(side="left")
 
     cab = ttk.Label(root, font=negrita, foreground=VERDE,
@@ -468,9 +474,10 @@ def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, 
         pintar_dos() if pest.index("current") == 0 else pintar_todas()
 
     def marcas():
-        b_guardar.configure(text="No guardar éste" if sel.get() in guardar else "Guardar éste")
+        v_guardar.set(sel.get() in guardar)
         b_guardar.state(["disabled"] if sel.get() == "sin tocar" else ["!disabled"])
-        b_cerrar.configure(text="Guardar %d y cerrar" % len(guardar) if guardar else "Cerrar sin guardar")
+        b_cerrar.configure(text="Guardar %d y cerrar" % len(guardar) if guardar else "Guardar y cerrar")
+        b_cerrar.state(["!disabled"] if guardar else ["disabled"])
         for n in nombres:
             tabla.set(n, "guardar", "Sí" if n in guardar else "")
 
@@ -506,8 +513,8 @@ def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, 
             for t in (crit, ayuda, porque):
                 t.configure(wraplength=max(300, e.width - 30))
     root.bind("<Configure>", ajustar_textos)
-    root.bind("<Escape>", lambda e: root.quit())
-    root.protocol("WM_DELETE_WINDOW", root.quit)
+    root.bind("<Escape>", lambda e: sin_guardar())
+    root.protocol("WM_DELETE_WINDOW", sin_guardar)
 
     elegido()
     mostrar(root, 0.9, 0.88)
