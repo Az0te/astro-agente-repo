@@ -161,8 +161,24 @@ def nombre(c):
     return " + ".join(_nombre_paso(m, v) for m, v in c["pasos"])
 
 
+TIPOS = ("galaxia", "nebulosa", "oscura", "cumulo")
+
+
 def guia(tipo, graxpert=True):
-    """Los candidatos que se proponen para cada tipo de objeto (guía, lineal/09); [] sin tipo.
+    """La lista de un tipo de objeto: primero sus candidatos propuestos y detrás, sin marcar, los que se proponen para los
+    demás tipos. Así están todos en todos los tipos y sólo cambia lo marcado. [] sin tipo."""
+    lista = _propuestos(tipo, graxpert)
+    ya = {clave(c) for c in lista}
+    for t in TIPOS if lista else ():
+        for c in _propuestos(t, graxpert):
+            if clave(c) not in ya:
+                ya.add(clave(c))
+                lista.append(dict(c, usar=False))
+    return lista
+
+
+def _propuestos(tipo, graxpert):
+    """Los candidatos que se proponen para cada tipo de objeto (guía, lineal/09).
 
     Galaxia: hay cielo libre, así que ganan las cadenas que terminan en el modelo del cielo. Nebulosa: no lo hay; esas cadenas
     la aplanan y la crominancia completa se lleva su rojo, así que salen las que la respetan. Oscura: además, pocos métodos
@@ -237,11 +253,28 @@ def de_texto(t):
     return lista, str(d.get("tipo") or "")
 
 
+def leer_listas(ruta):
+    """{tipo: lista} con lo que se cambió otras veces. {} si no hay nada o el archivo no se entiende."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)["listas"]
+        return {t: de_texto(json.dumps({"candidatos": d[t]}))[0] for t in TIPOS if d.get(t)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def guardar_listas(ruta, listas):
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump({"version": VERSION, "listas": listas}, f, ensure_ascii=False, indent=1)
+
+
 # ---------------------------------------------------------------- ventana
 
-def abrir(titulo, lista, tipo, tipos, graxpert=True, hechos=(), fallidos=None, elegido=None, otra_vez=False):
+def abrir(titulo, lista, tipo, tipos, graxpert=True, hechos=(), fallidos=None, elegido=None, otra_vez=False,
+          listas=None):
     """Abre la ventana y espera. Devuelve (lista, tipo) al pulsar Lanzar o None si se cierra. tipos: {id: nombre};
-    hechos y fallidos: claves ya calculadas y las que dieron error, con su motivo."""
+    hechos y fallidos: claves ya calculadas y las que dieron error, con su motivo. listas: {tipo: lista} con las que se han
+    cambiado; al cerrar, de cualquier forma, quedan ahí los cambios de cada tipo."""
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     import ventana_gradiente as V
@@ -251,13 +284,13 @@ def abrir(titulo, lista, tipo, tipos, graxpert=True, hechos=(), fallidos=None, e
         root.withdraw()
         base = V.estilo(root, "Gradiente: qué probar - " + titulo)
         return _montar(root, tk, ttk, filedialog, messagebox, V, base, copy.deepcopy(lista), tipo, tipos, graxpert,
-                       set(hechos), fallidos or {}, elegido, otra_vez)
+                       set(hechos), fallidos or {}, elegido, otra_vez, {} if listas is None else listas)
     finally:
         V.cerrar(root)
 
 
 def _montar(root, tk, ttk, filedialog, messagebox, V, base, lista, tipo, tipos, graxpert, hechos, fallidos,
-            elegido, otra_vez):
+            elegido, otra_vez, listas):
     letra = base.measure("0")
     salida = {"r": None}
     est = {"i": 0}
@@ -283,7 +316,8 @@ def _montar(root, tk, ttk, filedialog, messagebox, V, base, lista, tipo, tipos, 
     ttk.Label(cab, text="Tipo de objeto:").pack(side="left")
     c_tipo = ttk.Combobox(cab, textvariable=v_tipo, values=rotulos, state="readonly", width=26)
     c_tipo.pack(side="left", padx=8)
-    ttk.Label(cab, text="Según el tipo cambian los candidatos propuestos y los límites para recomendar uno.", foreground=V.GRIS).pack(side="left")
+    ttk.Label(cab, text="Según el tipo cambian los candidatos marcados y los límites para recomendar uno.",
+              foreground=V.GRIS).pack(side="left")
 
     cuerpo = ttk.Frame(root)
     cuerpo.pack(fill="both", expand=True, padx=12)
@@ -363,7 +397,10 @@ def _montar(root, tk, ttk, filedialog, messagebox, V, base, lista, tipo, tipos, 
         elif k in fallidos:
             aviso.configure(text="No se pudo calcular: " + fallidos[k], foreground=V.ROJO)
         else:
-            aviso.configure(text="Los ya calculados no se repiten." if otra_vez else "La imagen no cambia.", foreground=V.GRIS)
+            t = "Los ya calculados no se repiten." if otra_vez else "La imagen no cambia."
+            if lista != guia(tipo_id(), graxpert):
+                t = "Lista con tus cambios: se recuerdan para este tipo. " + t
+            aviso.configure(text=t, foreground=V.GRIS)
 
     def rellenar(sel=0):
         tabla.delete(*tabla.get_children())
@@ -568,7 +605,7 @@ def _montar(root, tk, ttk, filedialog, messagebox, V, base, lista, tipo, tipos, 
         if not tipo_id() and t in tipos:                    # el archivo dice para qué tipo se hizo
             v_tipo.set(tipos[t])
             if not sustituir:
-                lista[:] = guia(t, graxpert)
+                lista[:] = lista_de(t)
         antes = [] if sustituir else list(lista)
         ya = {clave(c) for c in antes}
         distintos = [c for c in {clave(c): c for c in nuevos}.values() if clave(c) not in ya]
@@ -598,22 +635,29 @@ def _montar(root, tk, ttk, filedialog, messagebox, V, base, lista, tipo, tipos, 
         b.configure(menu=m)
         b.pack(side="left", padx=(6, 0))
 
-    # --- sucesos
+    # --- sucesos: cada tipo tiene su lista
     ultimo = {"tipo": tipo}
+
+    def lista_de(t):
+        return copy.deepcopy(listas[t]) if t in listas else guia(t, graxpert)
+
+    def recordar():
+        t = ultimo["tipo"]
+        if t and lista and lista != guia(t, graxpert):
+            listas[t] = copy.deepcopy(lista)
+        elif t:                                             # la propuesta no se guarda: así llega la de una versión nueva
+            listas.pop(t, None)
 
     def tipo_cambiado(_=None):
         c_tipo.selection_clear()
         t = tipo_id()
-        # Si la lista sigue siendo la propuesta, pasa a la del tipo nuevo; si se ha tocado, se respeta.
-        if lista == guia(ultimo["tipo"], graxpert):
-            lista[:] = guia(t, graxpert)
-            rellenar()
-        else:
-            resumen()
-            if t and t != ultimo["tipo"]:
-                aviso.configure(text="Tu lista se mantiene. Para la de este tipo: «Lista propuesta para el tipo».",
-                                foreground=V.GRIS)
+        if t == ultimo["tipo"]:
+            return
+        recordar()
+        if ultimo["tipo"] or not lista:                     # una lista importada antes de elegir el tipo se queda
+            lista[:] = lista_de(t)
         ultimo["tipo"] = t
+        rellenar()
     c_tipo.bind("<<ComboboxSelected>>", tipo_cambiado)
 
     def elegir(_):
@@ -645,6 +689,7 @@ def _montar(root, tk, ttk, filedialog, messagebox, V, base, lista, tipo, tipos, 
     rellenar(next((i for i, c in enumerate(lista) if clave(c) == elegido), 0))
     V.mostrar(root, 0.8, 0.85)
     root.mainloop()
+    recordar()
     return salida["r"]
 
 

@@ -4,7 +4,7 @@
 # name = "AstroPilot: candidatos de gradiente"
 # description = "Compara modelos de fondo de DSPX con los de la guía astro-procesado (polinomio fuera del halo, + crominancia) y los mide con las métricas de la guía."
 # author = "astro-agente-repo"
-# version = "0.5.0"
+# version = "0.6.0"
 # api = ">=0.2"
 # [[tool.dspx.parameters]]
 # id = "tipo"
@@ -40,7 +40,7 @@
 """Candidatos de gradiente (paso L9 de la guía) dentro de DSPX.
 
 Antes de empezar abre una ventana para elegir qué métodos se prueban y con qué valores (config_gradiente.py): se añaden,
-quitan, duplican y encadenan, la lista propuesta depende del tipo de objeto y se importa y exporta. Al acabar abre otra (ventana_gradiente.py) con las previas, el
+quitan, duplican y encadenan, cada tipo de objeto tiene su lista y recuerda los cambios, y se importa y exporta. Al acabar abre otra (ventana_gradiente.py) con las previas, el
 gradiente que quita cada uno, sus medidas y por qué gana el recomendado; desde ella se vuelve a la configuración y sólo se
 calcula lo nuevo. El script espera a que se cierren: para lanzarlo sin nadie delante (DSPX --run-script),
 --param ventana=false. Sin configurar se prueba la lista propuesta para el tipo o, si está, gradiente_lista.json de esta carpeta.
@@ -391,17 +391,34 @@ def lista_inicial(tipo):
     return config.guia(tipo, GRAXPERT), tipo
 
 
+def ruta_listas():
+    """Donde se recuerda la lista de cada tipo de objeto: la carpeta que DSPX guarda para este script entre una vez y otra."""
+    return os.path.join(str(dspx.data_dir()), "gradiente_listas.json")
+
+
 def preguntar(lista, tipo, elegido=None, otra_vez=False):
-    """(lista, tipo) de la ventana de configuración; None si se cierra sin lanzar."""
+    """(lista, tipo) de la ventana de configuración; None si se cierra sin lanzar. Recuerda los cambios de cada tipo."""
     dspx.log("Ventana de configuración abierta: elige qué probar y pulsa Lanzar.")
-    return config.abrir(TITULO, lista, tipo, TIPOS, GRAXPERT, hechos, fallidos, elegido, otra_vez)
+    r = config.abrir(TITULO, listas.get(tipo, lista), tipo, TIPOS, GRAXPERT, hechos, fallidos, elegido, otra_vez, listas)
+    try:
+        config.guardar_listas(ruta_listas(), listas)
+    except Exception as e:  # sin esa carpeta los cambios valen sólo mientras dura el script
+        dspx.log("No se pudieron recordar las listas para otra vez: %s" % e, "warning")
+    return r
 
 
 tipo = comun.tipo(dspx.params, obligatorio=not CONFIGURAR)
 lista, tipo = lista_inicial(tipo)
+listas = {}                       # {tipo: lista cambiada en la ventana}, de esta vez y de las anteriores
 if VENTANA:
     ventana.nitida()
 if CONFIGURAR:
+    try:
+        listas = config.leer_listas(ruta_listas())
+    except Exception as e:
+        dspx.log("No se pudieron leer las listas de otras veces: %s" % e, "warning")
+    if lista != config.guia(tipo, GRAXPERT):                # gradiente_lista.json manda sobre lo recordado
+        listas.pop(tipo, None)
     try:
         r = preguntar(lista, tipo)
     except Exception as e:  # sin tkinter o sin permiso para abrir ventanas
