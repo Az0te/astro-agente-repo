@@ -144,6 +144,9 @@ def recomendar():
     quitan_rojo = [x["id"] for x in c if x not in conservan]
     c = conservan or c
     mejor, criterio, motivo = medidas.elegir_gradiente(c, base["objeto_campo_pct"], TIPO)
+    for x in c:                                             # la regla lo apunta en el candidato y la ventana lee las métricas
+        if x.get("no_cumple"):
+            x["metricas"]["no_cumple"] = x["no_cumple"]
     r = {"recomendado": mejor, "criterio": criterio, "motivo": motivo,
          "descartados": {x["id"]: x["no_cumple"] for x in c if x.get("no_cumple")}}
     if quitan_rojo and conservan:
