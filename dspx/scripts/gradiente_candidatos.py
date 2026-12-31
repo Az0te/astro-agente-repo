@@ -4,8 +4,14 @@
 # name = "AstroPilot: candidatos de gradiente"
 # description = "Compara modelos de fondo de DSPX con los de la guía astro-procesado (polinomio fuera del halo, + crominancia) y los mide con las métricas de la guía."
 # author = "astro-agente-repo"
-# version = "0.1.0"
+# version = "0.2.0"
 # api = ">=0.2"
+# [[tool.dspx.parameters]]
+# id = "tipo"
+# label = "Tipo de objeto"
+# type = "choice"
+# choices = ["galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura o polvo", "cumulo:Cúmulo"]
+# default = "galaxia"
 # [[tool.dspx.parameters]]
 # id = "graxpert"
 # label = "Incluir GraXpert IA"
@@ -13,7 +19,7 @@
 # default = true
 # [[tool.dspx.parameters]]
 # id = "guardar"
-# label = "Guardar los candidatos propios (XISF) en la carpeta de trabajo"
+# label = "Guardar los candidatos propios y el recomendado (XISF) en la carpeta de trabajo"
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
@@ -24,8 +30,10 @@
 """Candidatos de gradiente (paso L9 de la guía) dentro de DSPX.
 
 Necesita cielo.py, halo.py y medidas.py (copias de sas/herramientas) en la misma carpeta que este script: el modo seguro de DSPX no
-deja leer otras carpetas. No cambia la imagen: cada proceso de DSPX se deshace tras medirlo. Escribe las métricas en el Log
-(una línea JSON por candidato y un resumen) y, si se pide, los candidatos propios como XISF en la carpeta de trabajo.
+deja leer otras carpetas. No cambia la imagen: todos los candidatos parten de la original, que se repone al acabar. Escribe
+las métricas en el Log (una línea JSON por candidato, un resumen y el recomendado según la guía y el tipo de objeto) y, si se
+pide, los candidatos propios y el recomendado como XISF en la carpeta de trabajo. En una nebulosa que llena el campo no hay
+cielo de verdad: con «nebulosa» u «oscura» se descartan los modelos que se llevan nebulosa extensa.
 """
 import json
 import time
@@ -42,6 +50,7 @@ img = dspx.image()
 p0 = img.pixels().astype(np.float32)
 H, W = p0.shape[1:]
 VER = comun.prefijo(img, dspx.params)
+TIPO = str(dspx.params.tipo)
 if p0.shape[0] != 3:
     raise SystemExit("Este script necesita una imagen en color; en una mono usa Background Extraction y GraXpert.")
 dspx.log("Imagen %dx%dx%d" % (p0.shape[2], p0.shape[1], p0.shape[0]))
@@ -79,24 +88,60 @@ def medir(nombre, p, seg):
     dspx.log("CANDIDATO " + json.dumps({"id": nombre, **m}, ensure_ascii=False))
 
 
+def reponer():
+    # dspx.run guarda un estado antes de cada proceso, así que un solo undo() tras una cadena de dos deja puesto el primero:
+    # el candidato siguiente partía de una imagen ya corregida. Reponer los píxeles vale para cualquier número de pasos.
+    img.write(p0)
+    dspx.clear_undo()
+
+
+rehacer = {}
+
+
 def con_dspx(nombre, pasos):
-    dspx.checkpoint("antes de " + nombre)
-    t0 = time.time()
-    try:
+    def aplicar():
+        reponer()
         for proc, ajustes in pasos:
             dspx.run(proc, **ajustes)
+        return img.pixels().astype(np.float32)
+
+    t0 = time.time()
+    try:
+        p = aplicar()
     except (dspx.ProcessError, dspx.LicenseError) as e:
         dspx.log("%s: no se pudo (%s)" % (nombre, e), "warning")
-        try:
-            dspx.undo()
-        except dspx.Error:
-            pass
-        return
-    seg = time.time() - t0
-    p = img.pixels().astype(np.float32)
-    dspx.undo()
-    medir(nombre, p, seg)
+        return None
+    finally:
+        reponer()
+    rehacer[nombre] = aplicar
+    medir(nombre, p, time.time() - t0)
     return p
+
+
+def recomendar():
+    """La regla de la guía (medidas.elegir_gradiente, la misma que en SASpro) y, si la hay, una alternativa igual de segura
+    con bastante menos mancha de color, que esa regla no mira."""
+    c = [{"id": x["id"], "metodo": x["id"], "metricas": x["metricas"]} for x in resultados if x["id"] != "sin tocar"]
+    mejor, criterio, motivo = medidas.elegir_gradiente(c, base["objeto_campo_pct"], TIPO)
+    r = {"recomendado": mejor, "criterio": criterio, "motivo": motivo,
+         "descartados": {x["id"]: x["no_cumple"] for x in c if x.get("no_cumple")}}
+    m = next((x["metricas"] for x in c if x["id"] == mejor), None)
+    if m:
+        tope = medidas.tope_gradiente(base["objeto_campo_pct"], TIPO)[1]
+        alt = [x for x in c if x["id"] != mejor and not x.get("no_cumple")
+               and abs(x["metricas"]["objeto_quitado_pct"] or 0) <= tope and abs(x["metricas"]["copia_objeto"] or 0) < 0.3
+               and x["metricas"]["gradiente_restante"] is not None and m["gradiente_restante"] is not None
+               and x["metricas"]["gradiente_restante"] <= m["gradiente_restante"] + 0.15
+               and x["metricas"]["manchas_peor_pct"] <= 0.6 * m["manchas_peor_pct"]]
+        if alt:
+            # A manchas parecidas (hasta un 25 % más), la que deja menos gradiente.
+            lim = 1.25 * min(x["metricas"]["manchas_peor_pct"] for x in alt)
+            a = min((x for x in alt if x["metricas"]["manchas_peor_pct"] <= lim),
+                    key=lambda x: x["metricas"]["gradiente_restante"])
+            r["alternativa"] = a["id"]
+            r["por_que_alternativa"] = ("mancha de color %.1f %% frente a %.1f %%: compararlas a ojo"
+                                        % (a["metricas"]["manchas_peor_pct"], m["manchas_peor_pct"]))
+    return r
 
 
 medir("sin tocar", p0, 0.0)
@@ -123,6 +168,7 @@ if croma is not None:
 # Cadenas con nuestros modelos de cielo (cielo.py, port de gradbordes.js): sobre un método que no se coma el objeto, el
 # «gradiente de bordes» y el «cielo con máscara».
 guardar = {VER + "_grad_halo": poly, VER + "_grad_halo_croma": croma}
+guardado = {"propio polinomio fuera del halo", "propio fuera del halo + crominancia"}
 masc, ncc, ntot = cielo.mascara_cielo(medidas.binar(medidas.lum(p0), cielo.B))
 dspx.log("cielo con máscara: %d de %d cajas de cielo" % (ncc, ntot))
 fuentes = [("propio fuera del halo + crominancia", croma)]
@@ -138,11 +184,16 @@ for nom0, q0 in fuentes:
         t0 = time.time()
         q = fn(q0)
         medir(nom0 + suf, q, time.time() - t0)
-        if nom0.startswith("propio"):
+        if not nom0.startswith("propio"):
+            rehacer[nom0 + suf] = lambda fn=fn, q0=q0: fn(q0)
+        else:
+            guardado.add(nom0 + suf)
             guardar[VER + "_grad_halo_croma" + suf.replace(" + ", "_").replace(" ", "_")] = q
 
-dspx.clear_undo()
+rec = recomendar()
 if dspx.params.guardar:
+    if rec["recomendado"] and rec["recomendado"] not in guardado and rec["recomendado"] in rehacer:
+        guardar[VER + "_grad_recomendado"] = rehacer[rec["recomendado"]]()
     for nombre, arr in guardar.items():
         if arr is None:
             continue
@@ -155,6 +206,6 @@ if dspx.params.guardar:
         except (dspx.LicenseError, OSError, PermissionError) as e:
             dspx.log("No se guardó %s: %s" % (nombre, e), "warning")
 
-img.write(p0)
-dspx.clear_undo()
+reponer()
 dspx.log("RESUMEN " + json.dumps(resultados, ensure_ascii=False))
+dspx.log("RECOMENDADO " + json.dumps(rec, ensure_ascii=False))

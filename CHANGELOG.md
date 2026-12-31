@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+- **Gradiente en DSPX: arreglo y recomendación por tipo de objeto** (31 dic 2026, `dspx/scripts/gradiente_candidatos.py`, anexo M), tras la primera prueba real, en un campo lleno de nebulosa:
+  - Tras la cadena polinomio 2 + GraXpert sólo se deshacía el último proceso, así que «GraXpert sin muestras» partía de una imagen ya corregida (sus medianas salían iguales que las del polinomio 2). Ahora cada candidato parte de los píxeles originales.
+  - Ajuste nuevo `tipo` y línea `RECOMENDADO` con la regla de la guía (`elegir_gradiente`): en nebulosas descarta los modelos que aplanan la estructura grande más de un 5 % respecto al polinomio 1. Propone una alternativa si hay otra igual de segura con bastante menos mancha de color. El recomendado se guarda también si es de DSPX o GraXpert.
+  - Probado con imágenes simuladas (galaxia, nebulosa y cúmulo). **Esta versión, sin probar en DSPX real.**
+
 - **AstroPilot para DSPX, para cualquier imagen** (31 dic 2026, Rafael: «los scripts con rutas fijas o zonas concretas no sirven»; `dspx/scripts/`, `guia/SKILL.md`, anexo M, `instalar/instalar.ps1`, `pruebas/guia/indice_tokens.py`, READMEs):
   - Scripts sin rutas, coordenadas ni objetos fijos: `comun.py` (nuevo) mide en cada imagen el cielo, el objeto y su zona más brillante; el tipo de objeto se elige con `tipo` y el nombre de salida con `prefijo`. StarNet2 se busca solo (`STARNET2_EXE` para indicarlo). Retirados los de un solo uso: `estrellas_nucleo.py`, `ruido_candidatos.py`, `separar_candidatos.py`, `limpiar_centro.py`, `plancha_v2.py`, `vis_comun.py`.
   - `separar_fuera.py --tipo galaxia` busca el núcleo principal; las compañeras, con `--nucleos`. `gradiente_candidatos.py` deja la imagen como estaba (antes acababa con el último candidato encima).
