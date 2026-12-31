@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- **Ventana de resultados del gradiente en DSPX** (31 dic 2026, Rafael: «sólo sugiere cuál, no se ven las razones ni las previas»; `dspx/scripts/ventana_gradiente.py` nuevo, `gradiente_candidatos.py`, anexo M): al acabar muestra las previas de todos los candidatos con el mismo estirado, el gradiente que quita cada uno, la tabla de medidas y por qué gana, es alternativa o no cumple. Si no se puede abrir la ventana, las previas salen como una imagen nueva; `ventana=false` para lanzarlo sin nadie delante. Probado con imágenes simuladas y el módulo simulado de DSPX en Linux; **falta en DSPX real**, sobre todo que el modo seguro deje abrir la ventana.
+
 - **Los scripts de DSPX ya no suponen «galaxia»** (31 dic 2026, tras la prueba real; `dspx/scripts/comun.py`, `gradiente_candidatos.py`, `estirado_candidatos.py`, `final.py`, `separar_fuera.py`, anexo M): DSPX sólo abre la ventana de ajustes desde el panel Scripts o el editor; con *Run Script File…* entraba el valor por defecto sin avisar. Ahora, sin tipo, se paran y dicen cómo indicarlo; también vale escribirlo en los argumentos. El Log muestra el tipo usado. En `separar_fuera.py`, `--tipo` es obligatorio. Probado con el sustituto del módulo de DSPX, no en DSPX real.
 
 - **Gradiente en DSPX: arreglo y recomendación por tipo de objeto** (31 dic 2026, `dspx/scripts/gradiente_candidatos.py`, anexo M), tras la primera prueba real, en un campo lleno de nebulosa:

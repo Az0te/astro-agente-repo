@@ -100,7 +100,7 @@ El modo seguro sólo deja leer la carpeta del script. El instalador copia allí 
 
 | Paso | Script | Imagen abierta | Parámetros y ficheros |
 |---|---|---|---|
-| L9 | `gradiente_candidatos.py` | lineal en color | `tipo`, `graxpert`, `guardar`, `prefijo`; la última línea del Log, `RECOMENDADO`, dice cuál gana y por qué. En nebulosa que llena el campo, elegir `nebulosa` u `oscura` |
+| L9 | `gradiente_candidatos.py` | lineal en color | `tipo`, `graxpert`, `guardar`, `ventana`, `prefijo`. Al acabar abre una ventana con las previas (imagen corregida y gradiente eliminado), las medidas y por qué gana o no cada candidato; el script espera a que se cierre. Sin nadie delante, `--param ventana=false`: el Log lleva las mismas razones y la línea `RECOMENDADO`. En nebulosa que llena el campo, elegir `nebulosa` u `oscura` |
 | L15 | `dsr_npy.py` | lineal | deja `dsr.npy` para `separar_fuera.py` |
 | NL1 | `estirado_candidatos.py` | lineal sin estrellas | `tipo`, `prefijo`; opcional `tmp/estirado.json` |
 | NL5 | `realces.py` | estirada sin estrellas | `prefijo`; opcional `tmp/objetivo.json` |

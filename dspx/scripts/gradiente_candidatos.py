@@ -4,7 +4,7 @@
 # name = "AstroPilot: candidatos de gradiente"
 # description = "Compara modelos de fondo de DSPX con los de la guía astro-procesado (polinomio fuera del halo, + crominancia) y los mide con las métricas de la guía."
 # author = "astro-agente-repo"
-# version = "0.2.0"
+# version = "0.3.0"
 # api = ">=0.2"
 # [[tool.dspx.parameters]]
 # id = "tipo"
@@ -23,17 +23,25 @@
 # type = "boolean"
 # default = true
 # [[tool.dspx.parameters]]
+# id = "ventana"
+# label = "Al acabar, abrir una ventana con las previas, las medidas y las razones"
+# type = "boolean"
+# default = true
+# [[tool.dspx.parameters]]
 # id = "prefijo"
 # label = "Prefijo de los archivos (vacío: el nombre de la imagen)"
 # type = "text"
 # ///
 """Candidatos de gradiente (paso L9 de la guía) dentro de DSPX.
 
-Necesita cielo.py, halo.py y medidas.py (copias de sas/herramientas) en la misma carpeta que este script: el modo seguro de DSPX no
-deja leer otras carpetas. No cambia la imagen: todos los candidatos parten de la original, que se repone al acabar. Escribe
-las métricas en el Log (una línea JSON por candidato, un resumen y el recomendado según la guía y el tipo de objeto) y, si se
+Necesita ventana_gradiente.py, comun.py y cielo.py, halo.py y medidas.py (copias de sas/herramientas) en la misma carpeta que
+este script: el modo seguro de DSPX no deja leer otras carpetas. No cambia la imagen: todos los candidatos parten de la
+original, que se repone al acabar. Escribe las métricas en el Log (una línea JSON por candidato, un resumen y el recomendado según la guía y el tipo de objeto) y, si se
 pide, los candidatos propios y el recomendado como XISF en la carpeta de trabajo. En una nebulosa que llena el campo no hay
 cielo de verdad: con «nebulosa» u «oscura» se descartan los modelos que se llevan nebulosa extensa.
+
+Al acabar abre una ventana con las previas de todos, el gradiente que quita cada uno, sus medidas y por qué gana el
+recomendado. El script espera a que se cierre: para lanzarlo sin nadie delante (DSPX --run-script), --param ventana=false.
 """
 import json
 import time
@@ -45,6 +53,7 @@ import comun
 import cielo
 import halo
 import medidas
+import ventana_gradiente as ventana
 
 img = dspx.image()
 p0 = img.pixels().astype(np.float32)
@@ -77,6 +86,7 @@ def manchas(p):
 
 
 resultados = []
+mini = {}                         # copia reducida de cada candidato para las previas: enteras no caben en memoria
 
 
 def medir(nombre, p, seg):
@@ -85,6 +95,8 @@ def medir(nombre, p, seg):
     m["segundos"] = round(seg, 1)
     m["mediana_rgb"] = [round(float(np.median(p[c][::8, ::8])), 6) for c in range(3)]
     resultados.append({"id": nombre, "metricas": m})
+    if dspx.params.ventana:
+        mini[nombre] = ventana.reducir(p)
     dspx.log("CANDIDATO " + json.dumps({"id": nombre, **m}, ensure_ascii=False))
 
 
@@ -207,5 +219,24 @@ if dspx.params.guardar:
             dspx.log("No se guardó %s: %s" % (nombre, e), "warning")
 
 reponer()
+tope = medidas.tope_gradiente(base["objeto_campo_pct"], TIPO)[1]
+for x in ventana.ordenar(resultados, rec, tope):
+    dspx.log("%s [%s]: %s" % (x["id"], ventana.etiqueta(x["id"], x["metricas"], rec, tope),
+                              " ".join(ventana.razones(x["id"], resultados, rec, tope))))
 dspx.log("RESUMEN " + json.dumps(resultados, ensure_ascii=False))
 dspx.log("RECOMENDADO " + json.dumps(rec, ensure_ascii=False))
+if dspx.params.ventana:
+    dspx.log("Ventana de resultados abierta: el script acaba al cerrarla.")
+    try:
+        ventana.abrir(img.name or VER, mini, resultados, rec, tope,
+                      "La imagen no se ha cambiado. Al cerrar, DSPX termina el script" +
+                      (" y deja los XISF en la carpeta de resultados." if dspx.params.guardar else "."))
+    except Exception as e:  # sin tkinter o sin permiso para abrir ventanas: las mismas previas, como imagen de DSPX
+        dspx.log("No se pudo abrir la ventana (%s): las previas se abren como imagen nueva." % e, "warning")
+        lam = ventana.lamina(mini, resultados, rec, tope, lambda t, n: dspx.text(t, n).mask)
+        try:
+            hoja = dspx.new(lam.shape[2], lam.shape[1], 3)
+            hoja.write(lam)
+            dspx.add_image(hoja, VER + "_gradiente_previas")
+        except dspx.LicenseError as e2:
+            dspx.log("Tampoco se pudo abrir la imagen con las previas: %s" % e2, "warning")
