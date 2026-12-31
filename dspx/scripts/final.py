@@ -1,44 +1,54 @@
 # /// script
-# dependencies = ["numpy"]
+# requires-python = ">=3.9"
 # [tool.dspx]
-# name = "AstroPilot: nitidez, estrellas y recombinación (galaxia)"
+# name = "AstroPilot: nitidez, estrellas y recombinación"
+# description = "Compara nitidez y tamaños de estrella sobre la imagen estirada sin estrellas, elige con las medidas de la guía y recombina. Guarda archivos nuevos."
+# author = "astro-agente-repo"
+# api = ">=0.2"
+# [[tool.dspx.parameters]]
+# id = "tipo"
+# label = "Tipo de objeto"
+# type = "choice"
+# choices = ["galaxia:Galaxia", "nebulosa:Nebulosa", "oscura:Nebulosa oscura", "cumulo:Cúmulo"]
+# default = "galaxia"
+# [[tool.dspx.parameters]]
+# id = "prefijo"
+# label = "Prefijo de los archivos (vacío: el nombre de la imagen)"
+# type = "text"
 # ///
-"""NL7–NL9 sobre la starless estirada con su ruido final (abrir con --file): nitidez por candidatos (Multiscale Sharpen
+"""NL7–NL9 sobre la imagen estirada sin estrellas, con su ruido final: nitidez por candidatos (Multiscale Sharpen
 y Local Contrast textura de DSPX), ruido del cielo ≤ ×1,10; estrellas lineales de tmp/estrellas.npy estiradas con
-arcsinh a varios p90 y elegidas por la regla de Rafael (80–90 % de las estrellas visibles, las más pequeñas en el
+arcsinh a varios p90 y elegidas por la regla de la guía (80–90 % de las estrellas visibles, las más pequeñas en el
 rango); recombinación screen (aporte ≥ 2 %). Guarda NL7, la capa de estrellas estirada y final_sin_recorte.npy.
-Necesita medidas.py y debil.py (+ orton.py) al lado."""
+Necesita cielo.py, medidas.py, debil.py y orton.py al lado. Opcionales en tmp/: estrellas_cand.json (lista de {"modo":
+"canal"|"color", "p90": x, "reduccion": y}) y objetivo.json ({"estrellas_medias": [radio a media altura, radio visible,
+saturación]}, como las da estrellas_final_medir.py)."""
 import json
 import os
 import time
 
 import numpy as np
-from PIL import Image
 
+import comun
 import cielo
 import debil
 import dspx
 import medidas as M
 
 img = dspx.image()
-D = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tmp")
-VER = open(os.path.join(D, "version.txt"), encoding="utf-8").read().strip()
+D = os.path.join(comun.AQUI, "tmp")
+VER = comun.prefijo(img, dspx.params)
 P0 = img.pixels().astype(np.float32)
 C, H, W = P0.shape
-CEN = (2047, 3022)
-yy, xx = np.ogrid[:H, :W]
-r2 = (yy - CEN[0]) ** 2 + (xx - CEN[1]) ** 2
-z = M.zonas_objeto_cielo(P0)
-brazos = z["obj_px"] & (r2 > 500 ** 2)
+_e = os.path.join(D, "estrellas.npy")
+if not os.path.exists(_e):
+    raise SystemExit("Falta la capa de estrellas lineal en tmp/estrellas.npy (la deja separar_fuera.py).")
+E = np.load(_e).astype(np.float32)
+if E.shape != P0.shape:
+    raise SystemExit("La capa de estrellas mide %s y la imagen %s." % (E.shape, P0.shape))
+Z = comun.Zonas(P0)
+objeto = Z.objeto
 c0 = M.cielo(P0)
-
-
-def jpg(q, nombre, recorte=(CEN[0] - 600, CEN[1] - 800)):
-    a = np.clip(np.moveaxis(q, 0, -1), 0, 1)
-    Image.fromarray((a[::4, ::4] * 255 + 0.5).astype(np.uint8)).save("previa_%s_%s_completa.jpg" % (VER, nombre), quality=90)
-    y0, x0 = recorte
-    Image.fromarray((a[y0:y0 + 1200, x0:x0 + 1600] * 255 + 0.5).astype(np.uint8)).save(
-        "previa_%s_%s_detalle.jpg" % (VER, nombre), quality=90)
 
 
 def log(etapa, d):
@@ -62,7 +72,7 @@ nit = [("sin_nitidez", lambda: P0.copy()),
        ("dspx_textura20", lambda: dspx_fn(LC, texture=20)),
        ("dspx_textura40", lambda: dspx_fn(LC, texture=40))]
 L0 = M.lum(P0)
-fino0 = M.contraste_local(L0, brazos, r=2)
+fino0 = M.contraste_local(L0, objeto, r=2)
 res = []
 for nom, fn in nit:
     t0 = time.time()
@@ -70,10 +80,10 @@ for nom, fn in nit:
     c = M.cielo(q)
     L = M.lum(q)
     m = {"id": nom, "ruido_cielo_x": round(c["ruido"] / max(c0["ruido"], 1e-9), 3),
-         "detalle_fino_x": round(M.contraste_local(L, brazos, r=2) / fino0, 3),
+         "detalle_fino_x": round(M.contraste_local(L, objeto, r=2) / fino0, 3),
          "luces_095_pct": c["alto_pct"], "negros_pct": c["cero_pct"], "segundos": round(time.time() - t0, 1)}
     log("nitidez", m)
-    jpg(q, "nitidez_" + nom, recorte=(CEN[0] - 200, CEN[1] - 2200))
+    comun.previas(q, "%s_nitidez_%s" % (VER, nom), Z.cx, Z.cy)
     m["_q"] = q
     res.append(m)
 ok = [m for m in res[1:] if m["ruido_cielo_x"] <= 1.10 and m["luces_095_pct"] <= res[0]["luces_095_pct"] + 0.02]
@@ -82,11 +92,10 @@ dspx.log("ELEGIDO nitidez " + mejor["id"])
 S = mejor["_q"]
 del res, ok, mejor
 img.write(S)
-img.save("M31_DSPX_%s_NL7_nitidez.xisf" % VER)
+img.save("%s_NL7_nitidez.xisf" % VER)
 dspx.clear_undo()
 
 # NL8 estrellas: arcsinh a varios p90, regla 80–90 % visibles
-E = np.load(os.path.join(D, "estrellas.npy")).astype(np.float32)
 Lb = M.lum(E)
 mk = M.px_estrella(Lb)
 ys, xs = debil.picos_estrellas(Lb)
@@ -122,8 +131,7 @@ def asinh_color(p90):
     mx = q.max(axis=0)
     q = np.where(mx > 1, q / np.maximum(mx, 1e-6)[None], q)
     # núcleos casi saturados: el canal dominante se iba a 1 con los otros a la mitad (anillo rojo puro alrededor del
-    # centro blanco recortado, M31 v1f 30-dic). Hacia el centro se pasa al estirado por canal: centro blanco y borde
-    # con su color, como las estrellas brillantes de HDR_v2.
+    # centro blanco recortado). Hacia el centro se pasa al estirado por canal: centro blanco y borde con su color.
     t = np.clip((Lt - 0.35) / 0.5, 0, 1)
     w = (t * t * (3 - 2 * t))[None]
     return ((1 - w) * q + w * asinh(p90)).astype(np.float32)
@@ -134,7 +142,7 @@ def medir_estrellas(F):
     brillantes de la imagen recombinada (como estrellas_final_medir.py)."""
     L = M.lum(F)
     pys, pxs = debil.picos_estrellas(L, kappa=10)
-    ok = (pys > 30) & (pxs > 30) & (pys < H - 30) & (pxs < W - 30) & ~(r2[np.clip(pys, 0, H - 1), 0] < 0)
+    ok = (pys > 30) & (pxs > 30) & (pys < H - 30) & (pxs < W - 30)
     pys, pxs = pys[ok], pxs[ok]
     orden = np.argsort(L[pys, pxs])[::-1]
     yy_, xx_ = np.mgrid[-30:31, -30:31]
@@ -152,14 +160,17 @@ def medir_estrellas(F):
                 continue
             rad.append(float(np.sqrt(((sub - fondo) > amp / 2).sum() / np.pi)))
             vis.append(float(np.sqrt(((sub - fondo) > 0.05).sum() / np.pi)))
-            cc = np.array([float(np.median(F[ch, y - 30:y + 31, x - 30:x + 31][an])) for ch in range(3)]) - fondo
+            cc = np.array([float(np.median(F[ch, y - 30:y + 31, x - 30:x + 31][an])) for ch in range(C)]) - fondo
             sat.append(float((cc.max() - cc.min()) / max(cc.max(), 1e-6)))
+        if not rad:
+            continue
         out[nom] = [round(float(np.median(rad)), 2), round(float(np.median(vis)), 2), round(float(np.median(sat)), 3)]
     return out
 
 
-_obj = os.path.join(D, "objetivo.json")
-OBJ = json.load(open(_obj, encoding="utf-8")) if os.path.exists(_obj) else None
+OBJ = comun.leer_json("objetivo.json")
+
+
 def erosion(q, a):
     """Reducción de estrellas morfológica suave: mezcla con el mínimo 3×3 por canal (quita ~1 px de borde), con peso
     que sube con el brillo (0 por debajo de 0,2 y entero desde 0,6): las débiles no se tocan y siguen visibles (regla
@@ -182,11 +193,9 @@ def estirar(m):
     return erosion(q, m.get("reduccion", 0.0))
 
 
-_cand = os.path.join(D, "estrellas_cand.json")
-if os.path.exists(_cand):
-    CANDS = [dict(c) for c in json.load(open(_cand, encoding="utf-8"))]
-else:
-    CANDS = [{"modo": mo, "p90": p} for mo in ("canal", "color") for p in (0.05, 0.07, 0.10, 0.15, 0.20, 0.30)]
+CANDS = comun.leer_json("estrellas_cand.json")
+if not CANDS:
+    CANDS = [{"modo": mo, "p90": p} for mo in (("canal", "color") if C == 3 else ("canal",)) for p in (0.05, 0.07, 0.10, 0.15, 0.20, 0.30)]
 est = []
 for c in CANDS:
     q = estirar(c)
@@ -207,9 +216,9 @@ if OBJ and "estrellas_medias" in OBJ:
     t = OBJ["estrellas_medias"]
 
     def dist(m):
-        r, v, s_ = m["estrellas_final"]["medias"]
+        r, v, s_ = m["estrellas_final"].get("medias") or (0, 0, 0)
         return abs(r - t[0]) / t[0] + abs(v - t[1]) / t[1] + abs(s_ - t[2])
-    # regla de Rafael: 80–90 % de estrellas visibles (no se rompe sin que él lo pida); dentro, el más cercano a v2
+    # 80–90 % de estrellas visibles; dentro, el más parecido a la imagen objetivo
     rango = [m for m in est if 80.0 <= m["visibles_pct"] <= 90.0]
     if rango:
         elegida, en_rango = min(rango, key=dist), True
@@ -220,12 +229,12 @@ if OBJ and "estrellas_medias" in OBJ:
 else:
     sanos = [m for m in est if m["altos_pct"] < 0.05 and m["modo"] == "canal"]
     elegida, en_rango = debil.elegir_visibles(sanos or est, lambda m: m["visibles_pct"],
-                                              lambda m: m["area_visible_pct"], debil.objetivo_visibles("galaxia"))
+                                              lambda m: m["area_visible_pct"], debil.objetivo_visibles(dspx.params.tipo))
 dspx.log("ELEGIDO estrellas %s (en rango: %s; %d estrellas detectadas)" % (elegida["id"], en_rango, ys.size))
 Es = estirar(elegida)
 del E
 img.write(Es)
-img.save("M31_DSPX_%s_NL8_estrellas_estiradas.xisf" % VER)
+img.save("%s_NL8_estrellas_estiradas.xisf" % VER)
 dspx.clear_undo()
 
 # NL9 recombinación screen
@@ -237,7 +246,7 @@ dspx.log("RECOMBINADA " + json.dumps({"aporte_estrellas_pct": round(aporte, 2), 
                                       "cielo_rgb": [round(float(v), 4) for v in M.cielo_por_canal(F, cF["_celdas"])],
                                       "negros_pct_rgb": [round(100.0 * float((F[k] <= 1e-4).mean()), 4) for k in range(C)],
                                       **rec}, ensure_ascii=False))
-jpg(F, "recombinada")
+comun.previas(F, VER + "_recombinada", Z.cx, Z.cy)
 np.save("final_sin_recorte.npy", F.astype(np.float32))
 img.write(P0)
 dspx.clear_undo()

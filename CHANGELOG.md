@@ -2,6 +2,13 @@
 
 ## Sin publicar
 
+- **AstroPilot para DSPX, para cualquier imagen** (31 dic 2026, Rafael: «los scripts con rutas fijas o zonas concretas no sirven»; `dspx/scripts/`, `guia/SKILL.md`, anexo M, `instalar/instalar.ps1`, `pruebas/guia/indice_tokens.py`, READMEs):
+  - Scripts sin rutas, coordenadas ni objetos fijos: `comun.py` (nuevo) mide en cada imagen el cielo, el objeto y su zona más brillante; el tipo de objeto se elige con `tipo` y el nombre de salida con `prefijo`. StarNet2 se busca solo (`STARNET2_EXE` para indicarlo). Retirados los de un solo uso: `estrellas_nucleo.py`, `ruido_candidatos.py`, `separar_candidatos.py`, `limpiar_centro.py`, `plancha_v2.py`, `vis_comun.py`.
+  - `separar_fuera.py --tipo galaxia` busca el núcleo principal; las compañeras, con `--nucleos`. `gradiente_candidatos.py` deja la imagen como estaba (antes acababa con el último candidato encima).
+  - La skill reconoce DSPX y manda al anexo M; el anexo explica cada script y deja M31 sólo como ejemplo medido.
+  - Instalador: con DSPX, copia a `dspx/scripts` los seis ficheros que usan los scripts y prepara `astro-procesado.zip` para subirlo a Claude.
+  - Probado con imágenes simuladas y un sustituto del módulo de DSPX. **Sin probar en DSPX real ni en Windows.** Hay que resubir la skill a claude.ai.
+
 - **Selección de tomas también entre noches** (30 dic 2026, Rafael: «puedes mejorar el nuestro»; `sas/herramientas/apilado.py`, `sas/pruebas/seleccion_tomas.py`, `lineal/04-preprocesado.md`, anexo K):
   - `_seleccion_entre_noches`: tras la vuelta por noche, cada toma que queda se compara con todas las noches de su grupo; fuera si la FWHM pasa de 1,3 veces la mediana y la nota sin fondo no llega a 0,67; tope del 50 % del grupo entre las dos vueltas; aviso con las tomas quitadas por noche. Una noche borrosa entera antes pasaba, porque cada toma solo se comparaba con las de su noche. Idea de las reglas de Blink de SASpro.
   - Comprobado con las medidas de los 4018 lights de SQA106: las mismas 627 de antes y 194 más (M31 60 s del 7-sep, 66; IC 63 del 11-oct, 43, a 5,1 px frente a 2,2; IC 63 del 8-oct, 19; IC 417 Hα del 28-dic, 18). Las estrellas solas no sirven entre noches: quitaban noches finas con menos estrellas.

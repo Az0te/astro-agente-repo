@@ -30,6 +30,7 @@ To see what it would do without changing anything: `Instalar.cmd -Simular` (or `
    - MCP servers (`sirilastropilot`, `setiastropilot`) in Claude Desktop, Claude Code and Codex, whichever you have. Claude Desktop works even if it was just installed and never opened (it creates `%APPDATA%\Claude`). If the Claude Desktop settings are broken (incomplete JSON), it repairs them; it removes the project's old servers (`pixinsight`, `picopilot`, `piastropilot`) whose file no longer exists.
    - Siril: adds `siril\puente` to the script folders (Siril must be **closed**, because it saves its settings on exit).
    - SASpro: copies the launchers to `%LOCALAPPDATA%\SASpro\scripts` and sets `SETIASTROPILOT_REPO`.
+   - DSPX: registers its MCP server, copies the files the scripts use into `dspx\scripts` and prepares the guide as `astro-procesado.zip` for you to upload to Claude (it tells you where at the end). Run it and upload it again after updating.
 6. Creates `guia/perfil.md` from the example, if it does not exist.
 
 Before touching a settings file it saves a copy with the `.antes-astropilot` extension.
