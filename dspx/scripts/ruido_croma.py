@@ -1,16 +1,20 @@
-"""Ruido lineal con candidatos de crominancia sobre una starless (.npy): NoiseX con la fuerza de luminancia fija y
-varias de color. Mide el ruido de luminancia del cielo y el de color (σ de R−G y B−G en el cielo y en un trozo del bulbo
-de M31, paso alto 8 px), frente al original. Deja cada candidato en .npy.
-Uso: py -3.12 ruido_croma.py starless.npy carpeta '[[nombre, [[lum, color], ...]], ...]'"""
+"""Ruido lineal con candidatos de crominancia sobre una imagen sin estrellas en color (.npy): NoiseX con la fuerza de
+luminancia y la de color por separado. Mide el ruido de luminancia y el de color (σ de R−G y B−G, paso alto 8 px) en el
+cielo y en el objeto, frente al original. Deja cada candidato en .npy.
+Uso: python ruido_croma.py starless.npy carpeta '[["nombre", [[lum, color], ...]], ...]'"""
 import json
 import os
 import sys
-import numpy as np
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "sas", "herramientas"))
-import rc  # noqa: E402
-import cielo  # noqa: E402
-import medidas as M  # noqa: E402
 
+import numpy as np
+
+import comun
+import cielo
+import medidas as M
+import rc
+
+if len(sys.argv) < 4:
+    sys.exit(__doc__)
 _op0 = rc._opciones
 
 
@@ -24,14 +28,10 @@ def _opciones(producto, op):
 
 rc._opciones = _opciones
 p = np.load(sys.argv[1]).astype(np.float32)
-out = sys.argv[2]
-cands = json.loads(sys.argv[3])
-sk = (slice(80, 800), slice(5300, 6100))
-bul = (slice(2047 + 150, 2047 + 350), slice(3022 - 400, 3022 - 100))
-
-
-def mad(x):
-    return 1.4826 * float(np.median(np.abs(x - np.median(x))))
+if p.ndim != 3 or p.shape[0] != 3:
+    sys.exit("Hace falta una imagen en color (3, alto, ancho).")
+Z = comun.Zonas(p)
+ZONAS = {"cielo": Z.celdas_cielo(), "objeto": Z.celdas_objeto()}
 
 
 def hp(x):
@@ -39,21 +39,21 @@ def hp(x):
 
 
 def medir(q):
-    L = M.lum(q)
-    r = {"ruido_lum_cielo": mad(hp(L[sk]))}
-    for z, s in (("cielo", sk), ("bulbo", bul)):
-        r["croma_" + z] = (mad(hp(q[0][s] - q[1][s])) + mad(hp(q[2][s] - q[1][s]))) / 2
-        r["lum_" + z] = mad(hp(L[s]))
+    L, rg, bg = hp(M.lum(q)), hp(q[0] - q[1]), hp(q[2] - q[1])
+    r = {}
+    for nom, cel in ZONAS.items():
+        if cel:
+            r["lum_" + nom] = comun.ruido_celdas(L, cel)
+            r["croma_" + nom] = (comun.ruido_celdas(rg, cel) + comun.ruido_celdas(bg, cel)) / 2
     return r
 
 
 m0 = medir(p)
 print("ORIGINAL", json.dumps({k: round(v, 8) for k, v in m0.items()}))
-for nom, pasos in cands:
+for nom, pasos in json.loads(sys.argv[3]):
     q = p
     for lum, col in pasos:
         q = rc.correr(q, "nxt", denoise=lum, color=col)
     m = medir(q)
-    rel = {k: round(m[k] / m0[k], 3) for k in m}
-    print("CANDIDATO", json.dumps({"id": nom, **rel}, ensure_ascii=False), flush=True)
-    np.save(os.path.join(out, "ruido_%s.npy" % nom), q.astype(np.float32))
+    print("CANDIDATO", json.dumps({"id": nom, **{k: round(m[k] / max(m0[k], 1e-12), 3) for k in m}}, ensure_ascii=False), flush=True)
+    np.save(os.path.join(sys.argv[2], "ruido_%s.npy" % comun.limpiar_nombre(nom)), q.astype(np.float32))

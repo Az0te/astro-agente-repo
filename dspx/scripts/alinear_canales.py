@@ -1,12 +1,16 @@
 """Alinea R y B con G en una capa de estrellas lineal (.npy): mide el desplazamiento de centroide por canal en ~4 000
 estrellas, ajusta un plano por componente (la dispersión atmosférica varía suave en el campo) y desplaza R y B con
-interpolación cúbica. M31 v1f (30-dic): R −0,27…−0,16 px en y, B +0,07…+0,12 px → anillo rojo a un lado de las estrellas
-al estirar conservando el color. Uso: py -3.12 alinear_canales.py entrada.npy salida.npy"""
+interpolación cúbica. Sin esto, unas décimas de píxel entre canales dejan un anillo de color a un lado de las estrellas al
+estirar conservando el color. Uso: python alinear_canales.py entrada.npy salida.npy"""
 import sys
 import numpy as np
 from scipy.ndimage import map_coordinates
+
+import comun  # noqa: F401  (rutas de los módulos)
 import debil
 
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
 E = np.load(sys.argv[1]).astype(np.float32)
 L = E.mean(0)
 H, W = L.shape
@@ -35,7 +39,9 @@ def medir(E):
 
 
 R = medir(E)
-R = R[np.isfinite(R).all(1)]
+R = R[np.isfinite(R).all(1)] if len(R) else R
+if len(R) < 30:
+    sys.exit("Sólo %d estrellas medibles: no hay bastantes para alinear los canales." % len(R))
 A = np.stack([np.ones(len(R)), R[:, 1], R[:, 0]], 1)
 co = []
 for j in range(2, 6):

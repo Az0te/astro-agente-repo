@@ -1,9 +1,13 @@
 """Tamaño y color de las estrellas en una imagen final (TIF): picos en el paso alto, para cada uno el radio a media
-altura sobre el fondo local y la saturación del núcleo. Uso: py -3.12 estrellas_final_medir.py a.tif [b.tif ...]"""
-import sys
+altura sobre el fondo local y la saturación del núcleo. Uso: python estrellas_final_medir.py a.tif [b.tif ...]"""
 import json
+import os
+import sys
+
 import numpy as np
 import tifffile
+
+import comun  # noqa: F401  (rutas de los módulos)
 import debil
 import medidas as M
 
@@ -37,8 +41,10 @@ for f in sys.argv[1:]:
             an = (rr >= 1.5) & (rr < 4)
             cc = np.array([float(np.median(p[ch, y - 30:y + 31, x - 30:x + 31][an])) for ch in range(3)]) - fondo
             sat.append(float((cc.max() - cc.min()) / max(cc.max(), 1e-6)))
+        if not rad:
+            continue
         res[nom] = {"n": len(rad), "radio_media_altura_px": round(float(np.median(rad)), 2),
                     "radio_visible_px(>0,05)": round(float(np.median(halo)), 2),
                     "saturacion_color": round(float(np.median(sat)), 3)}
     res["estrellas_detectadas"] = int(len(ys))
-    print(f.split("\\")[-1], json.dumps(res, ensure_ascii=False))
+    print(os.path.basename(f), json.dumps(res, ensure_ascii=False))

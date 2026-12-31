@@ -42,3 +42,11 @@ package-lock.json
 
 # Datos de trabajo de los scripts de DSPX (capas .npy, candidatos)
 dspx/scripts/tmp/
+
+# Evaluación de DSPX y notas para su autor: solo en local, no se suben
+/dspx/evaluacion_dspx.md
+/dspx/*rogelio*.md
+
+# Guía en ZIP para subirla a Claude (la crea el instalador; lleva el perfil.md del usuario)
+/astro-procesado.zip
+/astro-procesado.zip.tmp
