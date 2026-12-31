@@ -1,6 +1,6 @@
 """Ventana final de gradiente_candidatos.py: previas de cada candidato, fondo que quita, medidas y por qué se recomienda.
 
-Sólo muestra: ni cambia la imagen ni guarda nada. Usa tkinter y numpy (el Python de DSPX no trae Pillow). Si tkinter no se
+Ni cambia la imagen ni guarda nada: devuelve qué candidatos hay que guardar y si se quiere volver a la configuración. Usa tkinter y numpy (el Python de DSPX no trae Pillow). Si tkinter no se
 puede abrir, lamina() monta las mismas previas en una sola imagen para que DSPX la abra."""
 import math
 
@@ -202,17 +202,17 @@ def etiqueta(nombre, m, rec, tope):
 
 
 COLOR = {"Recomendado": VERDE, "Alternativa": AZUL, "No cumple": ROJO}
-COLUMNAS = (("estado", "Resultado", 12), ("grad", "Gradiente que queda", 19), ("irreg", "Cielo desigual", 14), ("obj", "Objeto quitado", 14),
+COLUMNAS = (("estado", "Resultado", 12), ("guardar", "Guardar", 9), ("grad", "Gradiente que queda", 19), ("irreg", "Cielo desigual", 14), ("obj", "Objeto quitado", 14),
             ("rojo", "Rojo quitado", 13), ("copia", "Parecido al objeto", 18), ("mancha", "Peor mancha de color", 20), ("borde", "Peor borde", 11),
             ("neg", "Negativos", 10), ("seg", "Tiempo", 8))
-CORTOS = {"grad": "Gradiente", "irreg": "Desigual", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg."}
+CORTOS = {"grad": "Gradiente", "irreg": "Desigual", "obj": "Objeto", "rojo": "Rojo", "copia": "Parecido", "mancha": "Mancha", "borde": "Borde", "neg": "Neg.", "guardar": "Guardar"}
 AYUDA = ("Cuanto más cerca de cero, mejor. En un campo de nebulosa, la mancha de color puede ser nebulosa. Gradiente que queda: inclinación del fondo; 100 % es la de la original. Cielo desigual: diferencias entre zonas del cielo, también frente a la original; cuenta el peor de los dos. "
          "Objeto quitado: luz del objeto que se va con el fondo. Rojo quitado: color de la nebulosa que se va (sólo en nebulosas; negativo, lo conserva). Peor borde: diferencia con el centro, en σ del ruido; "
          "desde 1 σ se ve como una banda al estirar.")
 
 
 def fila(nombre, m, rec, tope):
-    return (etiqueta(nombre, m, rec, tope), num(_pct(m.get("gradiente_restante")), 0, " %"),
+    return (etiqueta(nombre, m, rec, tope), "", num(_pct(m.get("gradiente_restante")), 0, " %"),
             num(_pct(m.get("irregularidad_cielo")), 0, " %"),
             num(m.get("objeto_quitado_pct"), 1, " %"), num(m.get("rojo_quitado_pct"), 0, " %"), num(m.get("copia_objeto"), 2),
             num(m.get("manchas_peor_pct"), 1, " %"), num(m.get("peor_borde_sigma"), 1, " σ"),
@@ -221,40 +221,26 @@ def fila(nombre, m, rec, tope):
 
 # ---------------------------------------------------------------- ventana
 
-def abrir(titulo, mini, resultados, rec, tope, nota=""):
-    """Abre la ventana y espera a que se cierre. Lanza ImportError o tkinter.TclError si no se puede abrir."""
-    import tkinter as tk
+FONDO, TEXTO = "#2b2b2b", "#e6e6e6"
+
+
+def estilo(root, titulo):
+    """Título, colores y letra comunes a las ventanas del gradiente. Devuelve la letra normal."""
     from tkinter import ttk
     from tkinter import font as tkfont
-    try:                                                    # nítida en pantallas con escala de Windows
-        import ctypes
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except (ImportError, AttributeError, OSError):
-        pass
-
-    root = tk.Tk()
-    try:
-        _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota)
-    except Exception:
-        root.destroy()                                      # que no quede una ventana a medias
-        raise
-    root.mainloop()
-
-
-def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
-    root.withdraw()
-    root.title("Candidatos de gradiente - " + titulo)
-    FONDO, TEXTO = "#2b2b2b", "#e6e6e6"
+    root.title(titulo)
     root.configure(bg=FONDO)
     st = ttk.Style(root)
     st.theme_use("clam")
-    base = tkfont.nametofont("TkDefaultFont")
+    base = tkfont.nametofont("TkDefaultFont", root=root)
     base.configure(size=10)
-    negrita = base.copy()
-    negrita.configure(weight="bold", size=12)
     st.configure(".", background=FONDO, foreground=TEXTO, font=base)
     st.configure("TButton", background="#444444", padding=5)
-    st.map("TButton", background=[("active", "#5a5a5a")])
+    st.map("TButton", background=[("active", "#5a5a5a")], foreground=[("disabled", "#8a8a8a")])
+    st.configure("Fuerte.TButton", background="#2f6b45", padding=(16, 5))
+    st.map("Fuerte.TButton", background=[("disabled", "#3a3a3a"), ("active", "#3b8556")])
+    st.configure("TMenubutton", background="#444444", padding=5, arrowcolor=TEXTO)
+    st.map("TMenubutton", background=[("active", "#5a5a5a")])
     for w in ("TRadiobutton", "TCheckbutton"):
         st.map(w, background=[("active", "#3a3a3a")])
     st.configure("Treeview", background="#232323", fieldbackground="#232323", foreground=TEXTO,
@@ -265,8 +251,65 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
     st.configure("TNotebook", background=FONDO)
     st.configure("TNotebook.Tab", background="#3a3a3a", foreground=TEXTO, padding=(14, 5))
     st.map("TNotebook.Tab", background=[("selected", "#55708c")])
+    st.configure("TLabelframe", background=FONDO, bordercolor="#555555")
+    st.configure("TLabelframe.Label", background=FONDO, foreground=AZUL)
+    st.configure("TScale", background="#5a5a5a", troughcolor="#1e1e1e")
+    st.configure("TEntry", fieldbackground="#3a3a3a", foreground=TEXTO, insertcolor=TEXTO)
     st.configure("TCombobox", fieldbackground="#3a3a3a", background="#444444", foreground=TEXTO, arrowcolor=TEXTO)
     st.map("TCombobox", fieldbackground=[("readonly", "#3a3a3a")], foreground=[("readonly", TEXTO)])
+    return base
+
+
+def nitida():
+    """Ventana nítida en pantallas con escala de Windows. Hay que llamarla antes de abrir la primera."""
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (ImportError, AttributeError, OSError):
+        pass
+
+
+def mostrar(root, ancho, alto):
+    """Coloca la ventana (partes de la pantalla) y la enseña delante de DSPX; luego es una ventana normal."""
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    w, h = int(sw * ancho), int(sh * alto)
+    root.geometry("%dx%d+%d+%d" % (w, h, (sw - w) // 2, max(0, (sh - h) // 3)))
+    root.minsize(min(900, w), min(600, h))
+    root.deiconify()
+    root.lift()
+    root.attributes("-topmost", True)
+    root.after(600, lambda: root.attributes("-topmost", False))
+
+
+def cerrar(root):
+    """Cierra la ventana, también si se quedó a medias o ya no está, y sin tareas suyas pendientes."""
+    import tkinter
+    try:
+        for t in root.tk.splitlist(root.tk.call("after", "info")):
+            root.after_cancel(t)
+        root.destroy()
+    except tkinter.TclError:
+        pass
+
+
+def abrir(titulo, mini, resultados, rec, tope, nota="", marcados=(), configurar=False):
+    """Abre la ventana y espera. Devuelve {"accion": "cerrar" o "configurar", "guardar": candidatos marcados, "elegido": el
+    seleccionado}. Lanza ImportError o tkinter.TclError si no se puede abrir."""
+    import tkinter as tk
+    from tkinter import ttk
+
+    root = tk.Tk()
+    try:
+        return _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, configurar)
+    finally:
+        cerrar(root)
+
+
+def _montar(root, tk, ttk, titulo, mini, resultados, rec, tope, nota, marcados, configurar):
+    root.withdraw()
+    base = estilo(root, "Candidatos de gradiente - " + titulo)
+    negrita = base.copy()
+    negrita.configure(weight="bold", size=12)
 
     prev = Previas(mini)
     orden = ordenar(resultados, rec, tope)
@@ -283,7 +326,19 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
     # pie primero, para que nunca quede fuera de una pantalla baja
     pie = ttk.Frame(root)
     pie.pack(side="bottom", fill="x", padx=12, pady=(4, 10))
-    ttk.Button(pie, text="Cerrar", command=root.destroy).pack(side="right")
+    salida = {"accion": "cerrar"}
+    guardar = set(marcados) & set(nombres)
+
+    def configurar_otra_vez():
+        salida["accion"] = "configurar"
+        root.quit()
+    b_cerrar = ttk.Button(pie, command=root.quit)
+    b_cerrar.pack(side="right")
+    if configurar:
+        ttk.Button(pie, text="Cambiar métodos y valores", style="Fuerte.TButton",
+                   command=configurar_otra_vez).pack(side="right", padx=8)
+    b_guardar = ttk.Button(pie)
+    b_guardar.pack(side="right", padx=(8, 0))
     ttk.Label(pie, text=nota, foreground=GRIS).pack(side="left")
 
     cab = ttk.Label(root, font=negrita, foreground=VERDE,
@@ -412,8 +467,21 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
         pend["id"] = None
         pintar_dos() if pest.index("current") == 0 else pintar_todas()
 
+    def marcas():
+        b_guardar.configure(text="No guardar éste" if sel.get() in guardar else "Guardar éste")
+        b_guardar.state(["disabled"] if sel.get() == "sin tocar" else ["!disabled"])
+        b_cerrar.configure(text="Guardar %d y cerrar" % len(guardar) if guardar else "Cerrar sin guardar")
+        for n in nombres:
+            tabla.set(n, "guardar", "Sí" if n in guardar else "")
+
+    def marcar():
+        guardar.symmetric_difference_update({sel.get()})
+        marcas()
+    b_guardar.configure(command=marcar)
+
     def elegido(*_):
         n = sel.get()
+        marcas()
         porque.configure(text=n + "\n" + "\n".join(razones(n, resultados, rec, tope)),
                          foreground=COLOR.get(etiqueta(n, M[n], rec, tope), TEXTO))
         if tabla.selection() != (n,):
@@ -438,18 +506,14 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
             for t in (crit, ayuda, porque):
                 t.configure(wraplength=max(300, e.width - 30))
     root.bind("<Configure>", ajustar_textos)
-    root.bind("<Escape>", lambda e: root.destroy())
+    root.bind("<Escape>", lambda e: root.quit())
+    root.protocol("WM_DELETE_WINDOW", root.quit)
 
-    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
-    w, h = int(sw * 0.9), int(sh * 0.88)
-    root.geometry("%dx%d+%d+%d" % (w, h, (sw - w) // 2, max(0, (sh - h) // 3)))
-    root.minsize(min(900, w), min(600, h))
     elegido()
-    root.deiconify()
-    root.lift()
-    root.attributes("-topmost", True)                       # delante de DSPX al abrirse, y luego una ventana normal
-    root.after(600, lambda: root.attributes("-topmost", False))
+    mostrar(root, 0.9, 0.88)
     root.after(150, lambda: tabla.yview_moveto(0))
+    root.mainloop()
+    return {**salida, "guardar": [n for n in nombres if n in guardar], "elegido": sel.get()}
 
 
 # ---------------------------------------------------------------- sin ventana
