@@ -86,7 +86,8 @@ def encajar(a, ancho, alto):
 # ---------------------------------------------------------------- razones
 
 def num(v, dec=1, sufijo=""):
-    return "–" if v is None else (("%." + str(dec) + "f") % v).replace(".", ",") + sufijo
+    # + 0.0: que un −0,04 redondeado no salga como «-0,0»
+    return "–" if v is None else (("%." + str(dec) + "f") % (round(v, dec) + 0.0)).replace(".", ",") + sufijo
 
 
 def _pct(v):
@@ -277,6 +278,7 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
         dos.columnconfigure(i, weight=1, uniform="v")
         c = ttk.Combobox(dos, textvariable=var, values=nombres, state="readonly")
         c.grid(row=0, column=i, sticky="ew", padx=4, pady=6)
+        var.trace_add("write", lambda *_, c=c: c.after_idle(c.selection_clear))    # sin restos de texto marcado
         lz = tk.Canvas(dos, bg="#181818", highlightthickness=0, width=200, height=120)
         lz.grid(row=1, column=i, sticky="nsew", padx=4, pady=(0, 6))
         lienzos.append((lz, var))
@@ -306,7 +308,9 @@ def _montar(root, tk, ttk, tkfont, titulo, mini, resultados, rec, tope, nota):
         if estrecha:                                        # que quepan todas las columnas en un portátil
             tit, n = CORTOS.get(cid, tit), 14 if cid == "estado" else 8
         tabla.heading(cid, text=tit)
-        tabla.column(cid, width=max(letra * n, base.measure(tit) + 2 * letra), anchor="center", stretch=False)
+        textos = [tit] + ([*COLOR] if cid == "estado" else [])
+        tabla.column(cid, width=max(letra * n, max(base.measure(t) for t in textos) + 3 * letra), anchor="center",
+                     stretch=False)
     for t, col in COLOR.items():
         tabla.tag_configure(t, foreground=col)
     for x in orden:
