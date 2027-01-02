@@ -78,7 +78,7 @@ Status: **beta**. The chain was tested end to end with an M31 HDR master (30 Dec
 
 ### DSPX with a local AI (LM Studio)
 
-LM Studio (0.3.17 or later) connects straight to DSPX's MCP server, with no Claude and without sending images to the internet. You need a model that can use tools and plenty of context: DSPX offers about 40 tools and the guide adds about 12,000 tokens.
+LM Studio (0.3.17 or later) connects straight to DSPX's MCP server, with no Claude and without sending images to the internet. You need a model that can use tools and plenty of context: DSPX offers about 40 tools and the guide adds about 8,000 tokens.
 
 1. In DSPX, turn on *Edit > Preferences > Assistants (MCP) > Let AI assistants connect to DSPX*.
 2. In an LM Studio chat, click the hammer (*Integrations*), then **+**, and edit `mcp.json`. Use your own paths, with double backslashes:
@@ -105,8 +105,8 @@ LM Studio (0.3.17 or later) connects straight to DSPX's MCP server, with no Clau
 
 | Tool | What it does |
 |---|---|
-| `empezar` | Gives the guide, Annex M and your `perfil.md`, if you have one |
-| `ficha` | Gives the sheet for a step (L1 to L17, NL1 to NL11) or an annex |
+| `empezar` | Gives the guide and the start of Annex M |
+| `ficha` | Gives the sheet for a step (L1 to L17, NL1 to NL11), an annex or your `perfil.md`, if you have one |
 | `lanzar_script` | Runs the gradient, stretch or enhancement candidates on a saved file, with no window |
 | `trabajo` | Status, measurements and files of that script |
 

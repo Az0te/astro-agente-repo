@@ -78,7 +78,7 @@ Estado: **beta**. La cadena se probó de principio a fin con un master HDR de M3
 
 ### DSPX con una IA local (LM Studio)
 
-LM Studio (0.3.17 o posterior) se conecta directamente al MCP de DSPX, sin Claude y sin mandar las imágenes a internet. Hace falta un modelo que sepa usar herramientas y bastante contexto: DSPX ofrece unas 40 herramientas y la guía añade unos 12 000 tokens.
+LM Studio (0.3.17 o posterior) se conecta directamente al MCP de DSPX, sin Claude y sin mandar las imágenes a internet. Hace falta un modelo que sepa usar herramientas y bastante contexto: DSPX ofrece unas 40 herramientas y la guía añade unos 8 000 tokens.
 
 1. En DSPX, activa *Edit > Preferences > Assistants (MCP) > Let AI assistants connect to DSPX*.
 2. En un chat de LM Studio, pulsa el martillo (*Integrations*), luego el **+**, y edita `mcp.json`. Cambia las rutas por las tuyas, con doble barra:
@@ -105,8 +105,8 @@ LM Studio (0.3.17 o posterior) se conecta directamente al MCP de DSPX, sin Claud
 
 | Herramienta | Qué hace |
 |---|---|
-| `empezar` | Da la guía, el Anexo M y tu `perfil.md`, si lo tienes |
-| `ficha` | Da la ficha de un paso (L1 a L17, NL1 a NL11) o un anexo |
+| `empezar` | Da la guía y el arranque del Anexo M |
+| `ficha` | Da la ficha de un paso (L1 a L17, NL1 a NL11), un anexo o tu `perfil.md`, si lo tienes |
 | `lanzar_script` | Lanza sin ventana los candidatos de gradiente, estirado o realces sobre un archivo guardado |
 | `trabajo` | Estado, medidas y archivos de ese script |
 

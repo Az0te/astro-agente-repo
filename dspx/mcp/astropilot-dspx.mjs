@@ -38,13 +38,18 @@ function fichas() {
       if (n) m[letra + (/\d/.test(n[1]) ? Number(n[1]) : n[1])] = join(GUIA, carpeta, f);
     }
   };
+  if (existsSync(join(GUIA, "perfil.md"))) m.PERFIL = join(GUIA, "perfil.md");
   poner("lineal", "L"); poner("no-lineal", "NL"); poner("anexos", "ANEXO-");
   return m;
 }
 
 function empezar() {
-  const skill = leer(join(GUIA, "SKILL.md")).replace(/^---\n[\s\S]*?\n---\n/, "").replace(/\n## Índice[\s\S]*$/, "\n");
-  const perfil = join(GUIA, "perfil.md");
+  const skill = leer(join(GUIA, "SKILL.md")).replace(/^---\n[\s\S]*?\n---\n/, "").replace(/\n## Índice[\s\S]*$/, "\n")
+    .replace(/\n## (Internet|Sesiones por fase)\n[\s\S]*?(?=\n## )/g, "");
+  // Del anexo M sólo el arranque: los scripts y el ejemplo medido se piden con ficha("ANEXO-M"). Igual el perfil.
+  const anexo = leer(join(GUIA, "anexos", "M-dspx.md"));
+  const corte = anexo.indexOf('<a id="scripts">');
+  const perfil = existsSync(join(GUIA, "perfil.md"));
   return [
     "# Cómo usar esta guía aquí",
     "- Trabajas en DSPX. Las imágenes abiertas se leen y se cambian solo con las herramientas de DSPX (list_images, get_image_statistics, run_process, run_candidates, get_preview...).",
@@ -53,9 +58,10 @@ function empezar() {
     "- Los demás scripts del anexo M y las herramientas de Siril, SASpro o internet no están disponibles aquí. Si un paso las necesita, dilo.",
     "- Mira la imagen con get_preview antes de empezar y después de los pasos importantes. Si no te llega ninguna imagen, dilo: nunca describas una que no has visto.",
     "- Propón un solo cambio cada vez y espera con wait_job.",
+    "- Ahorra contexto: no llames a get_guide (esta guía lo cubre), no repitas empezar ni una ficha ya leída, pide describe_process solo del proceso que vas a usar, una previa por paso, y responde breve.",
+    ...(perfil ? ["- El usuario tiene un perfil (equipo, filtros, gustos): ficha(\"PERFIL\"). Léelo antes de calibrar el color y antes de los pasos estéticos."] : []),
     "", skill,
-    "\n# ANEXO M: DSPX\n", leer(join(GUIA, "anexos", "M-dspx.md")),
-    existsSync(perfil) ? "\n# PERFIL DEL USUARIO\n\n" + leer(perfil) : "",
+    "\n# ANEXO M: DSPX\n", corte > 0 ? anexo.slice(0, corte) : anexo,
   ].join("\n");
 }
 
@@ -129,8 +135,8 @@ async function trabajo({ id, esperar_s = 45 }) {
 
 const txt = (d) => ({ type: "string", description: d });
 const HERRAMIENTAS = {
-  empezar: { f: empezar, d: "Guía astro-procesado de AstroPilot para DSPX: reglas, orden de los pasos, procesos de DSPX por paso y perfil del usuario. Llámala UNA vez, antes de cualquier otra herramienta, cuando se vaya a analizar o procesar una imagen.", p: {}, lee: true },
-  ficha: { f: ficha, d: "Ficha detallada de un paso de la guía. Léela antes de hacer ese paso. Códigos: L1 a L17 (lineal), NL1 a NL11 (no lineal), ANEXO-B a ANEXO-M.", p: { codigo: txt("Código, por ejemplo L9, NL1 o ANEXO-D") }, r: ["codigo"], lee: true },
+  empezar: { f: empezar, d: "Guía astro-procesado de AstroPilot para DSPX: reglas, orden de los pasos, y procesos de DSPX por paso. Llámala UNA vez, antes de cualquier otra herramienta, cuando se vaya a analizar o procesar una imagen.", p: {}, lee: true },
+  ficha: { f: ficha, d: "Ficha detallada de un paso de la guía. Léela antes de hacer ese paso. Códigos: L1 a L17 (lineal), NL1 a NL11 (no lineal), ANEXO-B a ANEXO-M, y PERFIL (equipo y gustos del usuario).", p: { codigo: txt("Código, por ejemplo L9, NL1 o ANEXO-D") }, r: ["codigo"], lee: true },
   lanzar_script: { f: lanzarScript, d: "Lanza sin ventana un script de AstroPilot en DSPX que compara candidatos, los mide y guarda el elegido en una carpeta nueva. No cambia el archivo de partida. " + Object.entries(SCRIPTS).map(([k, v]) => `${k} = ${v.que}`).join(". ") + ".",
     p: { script: { type: "string", enum: Object.keys(SCRIPTS) }, imagen: txt("Ruta completa del archivo XISF, FITS o TIFF"), carpeta: txt("Ruta completa de la carpeta de trabajo; dentro se crea una nueva"),
       tipo: { type: "string", enum: TIPOS, description: "Tipo de objeto. Obligatorio en gradiente y estirado" }, graxpert: { type: "boolean", description: "Solo en gradiente: incluir GraXpert (por defecto sí)" }, prefijo: txt("Prefijo de los archivos (opcional)") }, r: ["script", "imagen", "carpeta"] },
