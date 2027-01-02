@@ -40,7 +40,8 @@ script de candidatos (abajo).
 
 **Previas.** `get_preview` (≤ 1024 px; `stretch: auto|screen|none`). Cada previa cuenta como exportación para la
 licencia. En lineal con los canales muy descompensados (Triband antes de la SPCC) la previa `auto` sale azul y plana:
-para comparar gradientes valen las métricas; las previas, a partir del color calibrado.
+para ver el objeto, `set_screen_stretch` con `auto_unlinked` (sólo cambia la pantalla) y `get_preview` con `screen`. Sus
+colores no son reales: para comparar gradientes valen las métricas, y el color se juzga ya calibrado, con `auto_linked`.
 
 **Internet.** DSPX no consulta objetos. La ficha del objeto (L1) sale de nuestros MCP de SAS o Siril (`simbad`,
 `wikipedia`, `documentarObjeto`, `imagenCatalogo`, `leerWeb`) con el OBJECT de `get_image_info`; DSPX procesa.

@@ -56,6 +56,7 @@ function empezar() {
     "- Antes de cada paso llama a ficha(codigo), por ejemplo ficha(\"L9\"), y lee solo esa. Los enlaces de la guía a otros ficheros se abren igual: anexo D = ficha(\"ANEXO-D\").",
     "- Nuestros scripts (" + Object.keys(SCRIPTS).join(", ") + ") se lanzan con lanzar_script y se recogen con trabajo. Trabajan sobre un archivo guardado, no sobre la imagen abierta: guarda antes una copia con save_image y abre el resultado con open_image.",
     "- Los demás scripts del anexo M y las herramientas de Siril, SASpro o internet no están disponibles aquí. Si un paso las necesita, dilo.",
+    "- Para VER una imagen lineal: primero set_screen_stretch con mode auto_unlinked (solo cambia la pantalla, no los píxeles) y luego get_preview con stretch screen. Con stretch auto puede salir casi negra o azul. Los colores de esa previa no son reales: el color se juzga con medidas y tras la SPCC, ya con auto_linked. En una imagen ya estirada, set_screen_stretch con mode reset antes de la previa.",
     "- Mira la imagen con get_preview antes de empezar y después de los pasos importantes. Si no te llega ninguna imagen, dilo: nunca describas una que no has visto.",
     "- Propón un solo cambio cada vez y espera con wait_job.",
     "- Ahorra contexto: no llames a get_guide (esta guía lo cubre), no repitas empezar ni una ficha ya leída, pide describe_process solo del proceso que vas a usar, una previa por paso, y responde breve.",
