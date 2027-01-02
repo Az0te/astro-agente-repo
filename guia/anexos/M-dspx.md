@@ -43,6 +43,11 @@ licencia. En lineal con los canales muy descompensados (Triband antes de la SPCC
 para ver el objeto, `set_screen_stretch` con `auto_unlinked` (sólo cambia la pantalla) y `get_preview` con `screen`. Sus
 colores no son reales: para comparar gradientes valen las métricas, y el color se juzga ya calibrado, con `auto_linked`.
 
+**No describir de memoria.** Con una M31 a la que se le habían borrado M32 y M110, dos modelos las dieron por presentes. Antes
+de describir, `get_history` (CloneStamp, recortes). Cada objeto difuso que se diga ver se comprueba con `get_image_statistics`:
+la mediana de un cuadro de ~120 px ahí tiene que superar a la de los cuatro cuadros vecinos, a ~200 px. Donde se borró M32 no
+la supera. Falta probarlo con una compañera que sí esté.
+
 **Internet.** DSPX no consulta objetos. La ficha del objeto (L1) sale de nuestros MCP de SAS o Siril (`simbad`,
 `wikipedia`, `documentarObjeto`, `imagenCatalogo`, `leerWeb`) con el OBJECT de `get_image_info`; DSPX procesa.
 
