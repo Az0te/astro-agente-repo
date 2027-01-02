@@ -40,7 +40,13 @@ script de candidatos (abajo).
 
 **Previas.** `get_preview` (≤ 1024 px; `stretch: auto|screen|none`). Cada previa cuenta como exportación para la
 licencia. En lineal con los canales muy descompensados (Triband antes de la SPCC) la previa `auto` sale azul y plana:
-para comparar gradientes valen las métricas; las previas, a partir del color calibrado.
+para ver el objeto, `set_screen_stretch` con `auto_unlinked` (sólo cambia la pantalla) y `get_preview` con `screen`. Sus
+colores no son reales: para comparar gradientes valen las métricas, y el color se juzga ya calibrado, con `auto_linked`.
+
+**No describir de memoria.** Con una M31 a la que se le habían borrado M32 y M110, dos modelos las dieron por presentes. Antes
+de describir, `get_history` (CloneStamp, recortes). Cada objeto difuso que se diga ver se comprueba con `get_image_statistics`:
+la mediana de un cuadro de ~120 px ahí tiene que superar a la de los cuatro cuadros vecinos, a ~200 px. Donde se borró M32 no
+la supera. Falta probarlo con una compañera que sí esté.
 
 **Internet.** DSPX no consulta objetos. La ficha del objeto (L1) sale de nuestros MCP de SAS o Siril (`simbad`,
 `wikipedia`, `documentarObjeto`, `imagenCatalogo`, `leerWeb`) con el OBJECT de `get_image_info`; DSPX procesa.
@@ -79,7 +85,7 @@ para comparar gradientes valen las métricas; las previas, a partir del color ca
 **Límites conocidos (Beta 58).** Los scripts de DSPX no pueden lanzar otros programas (RC Astro y StarNet2 por línea de
 comandos van fuera). Sin herramienta de candidatos ni copia de imagen en el MCP; tarjeta por cambio fuera
 de las rutas; previas y guardados cuentan para la licencia; los scripts no tienen red y sólo leen su carpeta; sin
-filtros Triband ni Astrodon en la biblioteca; sin chat propio ni IA local.
+filtros Triband ni Astrodon en la biblioteca; sin chat ni IA local propios (un modelo local entra por MCP desde LM Studio: README, «DSPX con una IA local»).
 
 <a id="scripts"></a>
 ## Scripts
