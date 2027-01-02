@@ -110,7 +110,7 @@ LM Studio (0.3.17 o posterior) se conecta directamente al MCP de DSPX, sin Claud
 | `lanzar_script` | Lanza sin ventana los candidatos de gradiente, estirado o realces sobre un archivo guardado |
 | `trabajo` | Estado, medidas y archivos de ese script |
 
-Estado: la conexión de LM Studio con DSPX funciona en DSPX real (Beta 61). `astropilot-dspx` sólo está probado con programas simulados, y falta comprobar que las previas de DSPX (`get_preview`) le lleguen al modelo como imagen.
+Estado: la conexión de LM Studio con DSPX funciona en DSPX real (Beta 61). Con Qwen4-35B, la guía y las previas (`get_preview`) también le llegan al modelo. Ve a grandes rasgos: acierta la orientación y las estrellas brillantes, pero puede describir objetos que no están (en una prueba, dos galaxias borradas a propósito), así que las decisiones van con medidas y con tu ojo. `lanzar_script` sólo está probado con un DSPX simulado.
 
 ## Qué IA usar y cómo configurarla
 

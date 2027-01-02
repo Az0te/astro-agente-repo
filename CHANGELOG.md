@@ -4,7 +4,7 @@
 
 - **DSPX con una IA local en LM Studio** (2 ene 2027; `dspx/mcp/astropilot-dspx.mjs` nuevo, README, anexo M): LM Studio se conecta al MCP de DSPX y, con este segundo servidor, el modelo recibe la guía (`empezar`, `ficha`) y puede lanzar los candidatos de gradiente, estirado y realces (`lanzar_script`, `trabajo`).
   - Los scripts se ejecutan desde una copia sin `tmp/`, para que no entren ajustes de otro objeto.
-  - Probado con un DSPX simulado. Falta probarlo en LM Studio con DSPX real.
+  - Probado en LM Studio con DSPX real: la conexión, la guía y las previas (con Qwen4-35B, que llegó a describir dos galaxias borradas a propósito). `lanzar_script`, sólo con un DSPX simulado.
 
 - **Gradiente configurable en DSPX** (31 dic 2026, Rafael: «decirle qué métodos lanzar, añadir y quitar, seleccionar valores», «candidatos diferentes dependiendo del tipo», «exportar importar candidatos»; `dspx/scripts/config_gradiente.py` nuevo, `gradiente_candidatos.py`, `ventana_gradiente.py`, anexo M): antes de empezar se abre una ventana con diez métodos (Background Extraction, GraXpert y los propios), sus valores y pasos encadenados.
   - Pregunta el tipo de objeto y propone una lista distinta para cada uno, con lo que dice `lineal/09`: en galaxia, las cadenas con el cielo con máscara; en nebulosa y polvo, el plano en las zonas oscuras (`cielo.plano_oscuras`, nuevo en DSPX) y la crominancia que respeta el rojo; en cúmulo, modelos más flexibles. La lista de cúmulo es una propuesta sin medidas detrás.

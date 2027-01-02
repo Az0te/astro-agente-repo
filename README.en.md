@@ -110,7 +110,7 @@ LM Studio (0.3.17 or later) connects straight to DSPX's MCP server, with no Clau
 | `lanzar_script` | Runs the gradient, stretch or enhancement candidates on a saved file, with no window |
 | `trabajo` | Status, measurements and files of that script |
 
-Status: the LM Studio connection works with real DSPX (Beta 61). `astropilot-dspx` has only been tested with simulated programs, and it is still to be checked that DSPX previews (`get_preview`) reach the model as images.
+Status: the LM Studio connection works with real DSPX (Beta 61). With Qwen4-35B, the guide and the previews (`get_preview`) also reach the model. It sees in broad strokes: it gets the orientation and bright stars right but it can describe objects that are not there (in one test, two galaxies erased on purpose), so decide with measurements and your own eye. `lanzar_script` has only been tested with a simulated DSPX.
 
 ## Which AI to use and how to set it up
 

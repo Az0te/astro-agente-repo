@@ -58,6 +58,7 @@ function empezar() {
     "- Los demás scripts del anexo M y las herramientas de Siril, SASpro o internet no están disponibles aquí. Si un paso las necesita, dilo.",
     "- Para VER una imagen lineal: primero set_screen_stretch con mode auto_unlinked (solo cambia la pantalla, no los píxeles) y luego get_preview con stretch screen. Con stretch auto puede salir casi negra o azul. Los colores de esa previa no son reales: el color se juzga con medidas y tras la SPCC, ya con auto_linked. En una imagen ya estirada, set_screen_stretch con mode reset antes de la previa.",
     "- Mira la imagen con get_preview antes de empezar y después de los pasos importantes. Si no te llega ninguna imagen, dilo: nunca describas una que no has visto.",
+    "- Tu vista es aproximada: úsala para orientación, gradientes claros y fallos evidentes. No sitúes ni nombres objetos pequeños o débiles por la previa, aunque sepas que deberían estar: di que no los distingues. Para decidir, usa medidas; entre candidatos parecidos, enséñaselos al usuario y que elija.",
     "- Propón un solo cambio cada vez y espera con wait_job.",
     "- Ahorra contexto: no llames a get_guide (esta guía lo cubre), no repitas empezar ni una ficha ya leída, pide describe_process solo del proceso que vas a usar, una previa por paso, y responde breve.",
     ...(perfil ? ["- El usuario tiene un perfil (equipo, filtros, gustos): ficha(\"PERFIL\"). Léelo antes de calibrar el color y antes de los pasos estéticos."] : []),
