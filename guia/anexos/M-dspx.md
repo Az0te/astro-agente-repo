@@ -79,7 +79,7 @@ para comparar gradientes valen las métricas; las previas, a partir del color ca
 **Límites conocidos (Beta 58).** Los scripts de DSPX no pueden lanzar otros programas (RC Astro y StarNet2 por línea de
 comandos van fuera). Sin herramienta de candidatos ni copia de imagen en el MCP; tarjeta por cambio fuera
 de las rutas; previas y guardados cuentan para la licencia; los scripts no tienen red y sólo leen su carpeta; sin
-filtros Triband ni Astrodon en la biblioteca; sin chat propio ni IA local.
+filtros Triband ni Astrodon en la biblioteca; sin chat ni IA local propios (un modelo local entra por MCP desde LM Studio: README, «DSPX con una IA local»).
 
 <a id="scripts"></a>
 ## Scripts

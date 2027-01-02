@@ -74,7 +74,43 @@ Also in [`dspx/`](dspx/) (Spanish):
 
 - `dspx/scripts/`: Python scripts for any image, with no fixed paths or coordinates. They find the sky and the object themselves, and you tell them the type (`galaxia`, `nebulosa`, `oscura` for dark nebulae, or `cumulo`). Some run inside DSPX (gradient, stretch, enhancement and final candidates) and others outside (separation with StarX, StarNet2 and Deep Star Removal; noise; BlurX on stars only; measurements of the final). How to use each one: [Annex M, Scripts](guia/anexos/M-dspx.md#scripts). The installer copies the six files they need from `sas/herramientas/` into that folder.
 
-Status: **beta**. The chain was tested end to end with an M31 HDR master (30 Dec 2026); the scripts were made general afterwards, and that version has been tested with simulated images (galaxy, nebula and cluster). In real DSPX only the gradient script has been tested, on a field with dark nebulae; the others are still to be tested. Known limits: StarX, NoiseX and StarNet2 cannot be run from DSPX scripts (they run outside, with `sas/herramientas/rc.py` and the StarNet2 command line); Deep Star Removal can eat small galaxies; there is no bulk approval (one card per step or per route), and DSPX does not support local AI yet (Ollama, Pyroclast): commercial assistants only.
+Status: **beta**. The chain was tested end to end with an M31 HDR master (30 Dec 2026); the scripts were made general afterwards, and that version has been tested with simulated images (galaxy, nebula and cluster). In real DSPX only the gradient script has been tested, on a field with dark nebulae; the others are still to be tested. Known limits: StarX, NoiseX and StarNet2 cannot be run from DSPX scripts (they run outside, with `sas/herramientas/rc.py` and the StarNet2 command line); Deep Star Removal can eat small galaxies; there is no bulk approval (one card per step or per route), and DSPX has no chat or local AI of its own: for that, use [LM Studio](#dspx-with-a-local-ai-lm-studio).
+
+### DSPX with a local AI (LM Studio)
+
+LM Studio (0.3.17 or later) connects straight to DSPX's MCP server, with no Claude and without sending images to the internet. You need a model that can use tools and plenty of context: DSPX offers about 40 tools and the guide adds about 12,000 tokens.
+
+1. In DSPX, turn on *Edit > Preferences > Assistants (MCP) > Let AI assistants connect to DSPX*.
+2. In an LM Studio chat, click the hammer (*Integrations*), then **+**, and edit `mcp.json`. Use your own paths, with double backslashes:
+
+```json
+{
+  "mcpServers": {
+    "dspx-beta": {
+      "command": "C:\\Users\\YOUR_USER\\AppData\\Local\\Programs\\DSPX Beta\\app\\DSPX.exe",
+      "args": ["--mcp"]
+    },
+    "astropilot-dspx": {
+      "command": "node",
+      "args": ["C:\\path\\astro-agente-repo\\dspx\\mcp\\astropilot-dspx.mjs"]
+    }
+  }
+}
+```
+
+3. Turn both on in the hammer menu, with DSPX open, and accept the connection in DSPX.
+4. In a new chat: "Call empezar, look at the open image and tell me the first step".
+
+`dspx-beta` is DSPX's own server. `astropilot-dspx` ([`dspx/mcp/`](dspx/mcp/astropilot-dspx.mjs), needs Node.js 18 or later) adds our guide (in Spanish) and three of the scripts:
+
+| Tool | What it does |
+|---|---|
+| `empezar` | Gives the guide, Annex M and your `perfil.md`, if you have one |
+| `ficha` | Gives the sheet for a step (L1 to L17, NL1 to NL11) or an annex |
+| `lanzar_script` | Runs the gradient, stretch or enhancement candidates on a saved file, with no window |
+| `trabajo` | Status, measurements and files of that script |
+
+Status: the LM Studio connection works with real DSPX (Beta 61). `astropilot-dspx` has only been tested with simulated programs, and it is still to be checked that DSPX previews (`get_preview`) reach the model as images.
 
 ## Which AI to use and how to set it up
 

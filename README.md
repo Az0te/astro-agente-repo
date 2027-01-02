@@ -74,7 +74,43 @@ Además, en [`dspx/`](dspx/):
 
 - `dspx/scripts/`: scripts de Python para cualquier imagen, sin rutas ni coordenadas fijas. Buscan solos el cielo y el objeto, y se les dice el tipo (galaxia, nebulosa, nebulosa oscura o cúmulo). Unos se lanzan dentro de DSPX (candidatos de gradiente, estirado, realces y final) y otros fuera (separación con StarX, StarNet2 y Deep Star Removal; ruido; BlurX sólo en estrellas; medidas de la final). Cómo se usa cada uno: [Anexo M, Scripts](guia/anexos/M-dspx.md#scripts). El instalador copia a esa carpeta los seis ficheros de `sas/herramientas/` que necesitan.
 
-Estado: **beta**. La cadena se probó de principio a fin con un master HDR de M31 (30-dic-2026); los scripts se han hecho generales después y esa versión está probada con imágenes simuladas (galaxia, nebulosa y cúmulo). En DSPX real se ha probado el de gradiente, con un campo de nebulosas oscuras; faltan los demás. Límites conocidos: StarX, NoiseX y StarNet2 no se pueden lanzar desde los scripts de DSPX (se usan fuera, con `sas/herramientas/rc.py` y la línea de comandos de StarNet2); Deep Star Removal puede comerse galaxias pequeñas; no hay aprobación en bloque (una tarjeta por paso o por ruta) y DSPX aún no admite IA local (Ollama, Pyroclast): sólo asistentes comerciales.
+Estado: **beta**. La cadena se probó de principio a fin con un master HDR de M31 (30-dic-2026); los scripts se han hecho generales después y esa versión está probada con imágenes simuladas (galaxia, nebulosa y cúmulo). En DSPX real se ha probado el de gradiente, con un campo de nebulosas oscuras; faltan los demás. Límites conocidos: StarX, NoiseX y StarNet2 no se pueden lanzar desde los scripts de DSPX (se usan fuera, con `sas/herramientas/rc.py` y la línea de comandos de StarNet2); Deep Star Removal puede comerse galaxias pequeñas; no hay aprobación en bloque (una tarjeta por paso o por ruta) y DSPX no trae chat ni IA local propios: para eso, [LM Studio](#dspx-con-una-ia-local-lm-studio).
+
+### DSPX con una IA local (LM Studio)
+
+LM Studio (0.3.17 o posterior) se conecta directamente al MCP de DSPX, sin Claude y sin mandar las imágenes a internet. Hace falta un modelo que sepa usar herramientas y bastante contexto: DSPX ofrece unas 40 herramientas y la guía añade unos 12 000 tokens.
+
+1. En DSPX, activa *Edit > Preferences > Assistants (MCP) > Let AI assistants connect to DSPX*.
+2. En un chat de LM Studio, pulsa el martillo (*Integrations*), luego el **+**, y edita `mcp.json`. Cambia las rutas por las tuyas, con doble barra:
+
+```json
+{
+  "mcpServers": {
+    "dspx-beta": {
+      "command": "C:\\Users\\TU_USUARIO\\AppData\\Local\\Programs\\DSPX Beta\\app\\DSPX.exe",
+      "args": ["--mcp"]
+    },
+    "astropilot-dspx": {
+      "command": "node",
+      "args": ["C:\\ruta\\astro-agente-repo\\dspx\\mcp\\astropilot-dspx.mjs"]
+    }
+  }
+}
+```
+
+3. Activa los dos en el martillo, con DSPX abierto, y acepta la conexión en DSPX.
+4. En un chat nuevo: «Llama a empezar, mira la imagen abierta y dime cuál es el primer paso».
+
+`dspx-beta` es el servidor de DSPX. `astropilot-dspx` ([`dspx/mcp/`](dspx/mcp/astropilot-dspx.mjs), necesita Node.js 18 o posterior) añade nuestra guía y tres de los scripts:
+
+| Herramienta | Qué hace |
+|---|---|
+| `empezar` | Da la guía, el Anexo M y tu `perfil.md`, si lo tienes |
+| `ficha` | Da la ficha de un paso (L1 a L17, NL1 a NL11) o un anexo |
+| `lanzar_script` | Lanza sin ventana los candidatos de gradiente, estirado o realces sobre un archivo guardado |
+| `trabajo` | Estado, medidas y archivos de ese script |
+
+Estado: la conexión de LM Studio con DSPX funciona en DSPX real (Beta 61). `astropilot-dspx` sólo está probado con programas simulados, y falta comprobar que las previas de DSPX (`get_preview`) le lleguen al modelo como imagen.
 
 ## Qué IA usar y cómo configurarla
 
